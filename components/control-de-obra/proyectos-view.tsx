@@ -5,6 +5,7 @@ import type { FilaProyectoDashboard } from "@/lib/server/dashboard";
 import type { EstatusProyecto } from "@/lib/generated/prisma/client";
 import {
   FILTROS_PROYECTOS,
+  VISTA_PROYECTOS_PREDETERMINADA,
   hrefListado,
   resumenEstatus,
   type EstatusListado,
@@ -144,7 +145,7 @@ export function ProyectosView({
 
           <form action="/control-de-obra" method="get" role="search" className="flex min-h-12 min-w-[220px] flex-[1_1_260px] items-center gap-2.5 rounded-full bg-[var(--i-tarjeta)] pr-2 pl-4 text-[var(--i-tinta-3)] shadow-[var(--i-sombra)] focus-within:outline-2 focus-within:outline-[var(--marca-tinta)]">
             {filtro !== "activos" && <input type="hidden" name="estatus" value={filtro} />}
-            {vista !== "tarjetas" && <input type="hidden" name="vista" value={vista} />}
+            {vista !== VISTA_PROYECTOS_PREDETERMINADA && <input type="hidden" name="vista" value={vista} />}
             <Search size={16} aria-hidden className="shrink-0" />
             <label htmlFor="buscar-proyecto" className="sr-only">
               Buscar proyecto
