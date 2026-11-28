@@ -12,6 +12,7 @@ import type { UsuarioSesion } from "@/lib/server/session";
 import { filtroObrasVisibles } from "./obras-visibles";
 import { NOMBRE_PARTIDA_ADITIVAS, ORDEN_PARTIDA_ADITIVAS } from "@/lib/control-de-obra/partida-aditivas";
 import type { EstatusProyecto } from "@/lib/generated/prisma/enums";
+import type { Prisma } from "@/lib/generated/prisma/client";
 
 export class SinPermisoError extends Error {
   constructor() {
@@ -152,6 +153,59 @@ export const obtenerProyecto = cache(async (usuario: UsuarioSesion, id: string) 
   if (!proyecto) throw new ProyectoNoEncontradoError();
   return proyecto;
 });
+
+// Proyección para serializar un proyecto fuera del servidor (API JSON,
+// noviembre 2026). obtenerProyecto devuelve la fila completa y es solo para
+// uso interno; una respuesta nunca debe serializarla tal cual, porque incluye
+// configuración de la capa privada. Lista explícita: un campo nuevo del
+// modelo no se expone hasta que se agregue aquí a propósito.
+const SELECT_PROYECTO_OPERATIVO = {
+  id: true,
+  empresaId: true,
+  nombre: true,
+  tipo: true,
+  estatus: true,
+  fechaInicio: true,
+  fechaCierre: true,
+  cliente: true,
+  ubicacion: true,
+  numeroContrato: true,
+  descripcion: true,
+  notas: true,
+  fechaEstimadaTermino: true,
+  supervisorUsuarioId: true,
+  imagenRef: true,
+  imagenNombre: true,
+  esquemaContractual: true,
+  // % Administración del Contrato General operativo: no es privado (visible
+  // al Supervisor en Contrato General, sección 49.9).
+  porcentajeAdministracionDefault: true,
+  motivoBloqueoEstimaciones: true,
+  ultimoNumeroEstimacionOperativo: true,
+  createdAt: true,
+  updatedAt: true,
+} as const satisfies Prisma.ProyectoSelect;
+
+// Solo con puedeVerContratoGeneralPrivado: % Utilidad (100 % privado), %
+// Administración privado y el folio de Cliente Priv.
+const SELECT_PROYECTO_PRIVADO = {
+  ...SELECT_PROYECTO_OPERATIVO,
+  porcentajeUtilidadDefault: true,
+  porcentajeAdministracionPrivadoDefault: true,
+  ultimoNumeroEstimacionPrivado: true,
+} as const satisfies Prisma.ProyectoSelect;
+
+// Mismo control de acceso que obtenerProyecto (empresa + obras visibles del
+// Supervisor), pero con la proyección según el permiso privado.
+export async function obtenerProyectoParaRespuesta(usuario: UsuarioSesion, id: string) {
+  const empresaId = requerirEmpresa(usuario);
+  const where = { id, empresaId, ...filtroObrasVisibles(usuario) };
+  const proyecto = puedeVerContratoGeneralPrivado(usuario)
+    ? await db.proyecto.findFirst({ where, select: SELECT_PROYECTO_PRIVADO })
+    : await db.proyecto.findFirst({ where, select: SELECT_PROYECTO_OPERATIVO });
+  if (!proyecto) throw new ProyectoNoEncontradoError();
+  return proyecto;
+}
 
 // Un proyecto se considera "ya iniciado contractualmente" si existe cualquiera
 // de estas dependencias (sección E de la propuesta de rediseño, agosto 2026).

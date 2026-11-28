@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import * as z from "zod";
 import { verifySession } from "@/lib/server/auth/dal";
 import {
-  obtenerProyecto,
+  obtenerProyectoParaRespuesta,
   editarProyecto,
   SinPermisoError,
   ProyectoNoEncontradoError,
@@ -18,8 +18,10 @@ export async function GET(
   }
   const { id } = await ctx.params;
 
+  // Proyección explícita: los campos de la capa privada solo llegan con
+  // puedeVerContratoGeneralPrivado (ver obtenerProyectoParaRespuesta).
   try {
-    const proyecto = await obtenerProyecto(usuario, id);
+    const proyecto = await obtenerProyectoParaRespuesta(usuario, id);
     return NextResponse.json({ proyecto });
   } catch (error) {
     if (error instanceof ProyectoNoEncontradoError) {
@@ -41,7 +43,9 @@ export async function PATCH(
   const body = await request.json().catch(() => null);
 
   try {
-    const proyecto = await editarProyecto(usuario, id, body);
+    await editarProyecto(usuario, id, body);
+    // Misma proyección que GET: editarProyecto devuelve la fila completa.
+    const proyecto = await obtenerProyectoParaRespuesta(usuario, id);
     return NextResponse.json({ proyecto });
   } catch (error) {
     if (error instanceof SinPermisoError) {
