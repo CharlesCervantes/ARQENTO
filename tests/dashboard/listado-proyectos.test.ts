@@ -10,6 +10,7 @@ import {
   hrefListado,
   ordenarProyectos,
   resumenEstatus,
+  VISTA_PROYECTOS_PREDETERMINADA,
   type EstatusListado,
 } from "@/lib/control-de-obra/listado-proyectos";
 
@@ -65,9 +66,16 @@ describe("Proyectos: búsqueda, orden y enlaces", () => {
   });
 
   test("la URL omite los valores por omisión y conserva los demás", () => {
-    assert.equal(hrefListado({ filtro: "activos", vista: "tarjetas", busqueda: "" }), "/control-de-obra");
-    assert.equal(hrefListado({ filtro: "pausados", vista: "lista", busqueda: "río" }), "/control-de-obra?estatus=pausados&vista=lista&q=r%C3%ADo");
-    assert.equal(aVistaProyectos("lista"), "lista");
-    assert.equal(aVistaProyectos("otra"), "tarjetas");
+    assert.equal(hrefListado({ filtro: "activos", vista: "lista", busqueda: "" }), "/control-de-obra");
+    assert.equal(hrefListado({ filtro: "pausados", vista: "tarjetas", busqueda: "río" }), "/control-de-obra?estatus=pausados&vista=tarjetas&q=r%C3%ADo");
+  });
+
+  test("Lista es la vista por omisión; Tarjetas solo con ?vista=tarjetas", () => {
+    assert.equal(VISTA_PROYECTOS_PREDETERMINADA, "lista");
+    assert.equal(aVistaProyectos(undefined), "lista");
+    assert.equal(aVistaProyectos("otra"), "lista");
+    assert.equal(aVistaProyectos("lista"), "lista"); // enlaces guardados con ?vista=lista siguen funcionando
+    assert.equal(aVistaProyectos("tarjetas"), "tarjetas");
+    assert.equal(hrefListado({ filtro: "activos", vista: "tarjetas", busqueda: "" }), "/control-de-obra?vista=tarjetas");
   });
 });

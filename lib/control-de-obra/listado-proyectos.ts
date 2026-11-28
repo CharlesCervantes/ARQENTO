@@ -9,6 +9,11 @@ export type EstatusListado = "ACTIVO" | "PAUSADO" | "CERRADO" | "CANCELADO";
 export type FiltroProyectos = "activos" | "todos" | "pausados" | "cancelados";
 export type VistaProyectos = "tarjetas" | "lista";
 
+// Vista con la que abre Proyectos cuando la URL no trae ?vista= (noviembre
+// 2026: Lista por omisión; Tarjetas se elige con ?vista=tarjetas). La URL
+// omite el parámetro cuando coincide con esta vista.
+export const VISTA_PROYECTOS_PREDETERMINADA: VistaProyectos = "lista";
+
 export const FILTROS_PROYECTOS: { clave: FiltroProyectos; etiqueta: string; vacio: string }[] = [
   { clave: "activos", etiqueta: "Activos", vacio: "No hay proyectos activos." },
   { clave: "todos", etiqueta: "Todos", vacio: "Todavía no hay proyectos." },
@@ -28,7 +33,7 @@ export function aFiltroProyectos(valor: string | string[] | undefined): FiltroPr
 }
 
 export function aVistaProyectos(valor: string | string[] | undefined): VistaProyectos {
-  return valor === "lista" ? "lista" : "tarjetas";
+  return valor === "tarjetas" || valor === "lista" ? valor : VISTA_PROYECTOS_PREDETERMINADA;
 }
 
 export function aBusqueda(valor: string | string[] | undefined): string {
@@ -86,7 +91,7 @@ export function resumenEstatus(conteos: Record<FiltroProyectos, number>): string
 export function hrefListado(estado: { filtro: FiltroProyectos; vista: VistaProyectos; busqueda: string }): string {
   const parametros = new URLSearchParams();
   if (estado.filtro !== "activos") parametros.set("estatus", estado.filtro);
-  if (estado.vista !== "tarjetas") parametros.set("vista", estado.vista);
+  if (estado.vista !== VISTA_PROYECTOS_PREDETERMINADA) parametros.set("vista", estado.vista);
   if (estado.busqueda) parametros.set("q", estado.busqueda);
   const texto = parametros.toString();
   return texto ? `/control-de-obra?${texto}` : "/control-de-obra";
