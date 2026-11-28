@@ -59,11 +59,20 @@ export async function obtenerEstructuraContractual(
   proyectoId: string
 ) {
   // obtenerProyecto ya valida que el proyecto pertenezca a la empresa del
-  // usuario — a partir de aquí proyectoId es de confianza.
+  // usuario (y, para un Supervisor, que tenga acceso a la obra) — a partir de
+  // aquí proyectoId es de confianza.
   await obtenerProyecto(usuario, proyectoId);
 
+  // La estructura completa trae los campos privados del concepto (P.U.,
+  // cantidad y descripción privados, %, Indirectos/Herramienta). Se decide
+  // ANTES de consultar: sin permiso privado se devuelve la misma proyección
+  // operativa de Contrato General (partidasConConceptosOperativo), nunca la
+  // fila completa (GET /api/control-de-obra/proyectos/[id]/estructura,
+  // noviembre 2026).
   const [partidas, contratos] = await Promise.all([
-    partidasConConceptos(proyectoId),
+    puedeVerContratoGeneralPrivado(usuario)
+      ? partidasConConceptos(proyectoId)
+      : partidasConConceptosOperativo(proyectoId),
     contratosConConceptos(proyectoId),
   ]);
 

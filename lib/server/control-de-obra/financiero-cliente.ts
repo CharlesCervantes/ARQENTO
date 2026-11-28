@@ -502,12 +502,23 @@ export async function obtenerOFijarCorteDocumento(
   });
 }
 
+// La capa privada (Cliente Priv.) exige su permiso también en el servicio,
+// no solo en la página o la ruta que lo llama (noviembre 2026): monto de
+// contrato, estimado y saldo privados son información privada aunque el
+// bloque `financiero` venga en null. Mismo criterio que las páginas y el PDF
+// privados (puedeVerFinancieroCliente = puedeVerContratoGeneralPrivado). La
+// capa operativa no cambia.
+function exigirPermisoCapa(usuario: UsuarioSesion, capa: CapaValorizacion) {
+  if (capa === "privado" && !puedeVerFinancieroCliente(usuario)) throw new SinPermisoError();
+}
+
 export async function obtenerControlContractual(
   usuario: UsuarioSesion,
   proyectoId: string,
   capa: CapaValorizacion,
   corte?: CorteHistorico
 ): Promise<ControlContractual> {
+  exigirPermisoCapa(usuario, capa);
   const proyecto = await obtenerProyecto(usuario, proyectoId);
   const porcentajesDefault: PorcentajesDefaultProyecto = {
     utilidad: numOrNull(proyecto.porcentajeUtilidadDefault),
@@ -659,6 +670,7 @@ export async function obtenerHistorialEstimacionesCliente(
   capa: CapaValorizacion,
   corte?: CorteHistorico
 ): Promise<FilaHistorialEstimacion[]> {
+  exigirPermisoCapa(usuario, capa);
   await obtenerProyecto(usuario, proyectoId);
   const puedeVerFinanciero =
     capa === "privado" ? puedeVerFinancieroCliente(usuario) : puedeVerFinancieroClienteOperativo(usuario);
