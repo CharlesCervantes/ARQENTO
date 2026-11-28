@@ -18,6 +18,8 @@ type Handler = (request: Request, ctx: { params: Promise<{ id: string }> }) => P
 let getProyecto: Handler;
 let patchProyecto: Handler;
 let getEstructura: Handler;
+let getListado: () => Promise<Response>;
+let postListado: (request: Request) => Promise<Response>;
 let financiero: typeof import("@/lib/server/control-de-obra/financiero-cliente");
 let SinPermisoError: typeof import("@/lib/server/control-de-obra/proyectos").SinPermisoError;
 let ProyectoNoEncontradoError: typeof import("@/lib/server/control-de-obra/proyectos").ProyectoNoEncontradoError;
@@ -34,6 +36,7 @@ const CAMPOS_PRIVADOS_PROYECTO = ["porcentajeUtilidadDefault", "porcentajeAdmini
 before(async () => {
   ({ GET: getProyecto, PATCH: patchProyecto } = (await import("@/app/api/control-de-obra/proyectos/[id]/route")) as unknown as { GET: Handler; PATCH: Handler });
   ({ GET: getEstructura } = (await import("@/app/api/control-de-obra/proyectos/[id]/estructura/route")) as unknown as { GET: Handler });
+  ({ GET: getListado, POST: postListado } = (await import("@/app/api/control-de-obra/proyectos/route")) as unknown as { GET: () => Promise<Response>; POST: (r: Request) => Promise<Response> });
   financiero = await import("@/lib/server/control-de-obra/financiero-cliente");
   ({ SinPermisoError, ProyectoNoEncontradoError } = await import("@/lib/server/control-de-obra/proyectos"));
 });
@@ -164,6 +167,67 @@ describe("GET /api/control-de-obra/proyectos/[id]", () => {
     assert.deepEqual(sinCampos(p, CAMPOS_PRIVADOS_PROYECTO), []);
     const autorizado = await llamar(patchProyecto, admin.id, cuerpoPatch);
     assert.equal(Number((autorizado.cuerpo.proyecto as Record<string, unknown>).porcentajeAdministracionPrivadoDefault), 15);
+  });
+});
+
+describe("GET y POST /api/control-de-obra/proyectos (listado)", () => {
+  async function listado(usuarioId: string | null) {
+    cerrarSesionSimulada();
+    if (usuarioId) await iniciarSesionSimulada(usuarioId);
+    const res = await getListado();
+    const cuerpo = (await res.json()) as { proyectos?: Record<string, unknown>[] };
+    return { status: res.status, proyectos: cuerpo.proyectos ?? [] };
+  }
+
+  for (const [perfil, usuarioId] of [["Supervisor con acceso a la obra", supervisor.id], ["Administrador con Vista privada apagada", ADMIN_SIN_VISTA]] as const) {
+    test(`${perfil}: ve la obra sin campos privados`, async () => {
+      const { status, proyectos } = await listado(usuarioId);
+      assert.equal(status, 200);
+      const p = proyectos.find((x) => x.id === PROYECTO);
+      assert.ok(p, "la obra debe aparecer");
+      for (const x of proyectos) assert.deepEqual(sinCampos(x, CAMPOS_PRIVADOS_PROYECTO), [], String(x.id));
+      assert.equal(p.nombre, "Obra Prueba");
+      assert.equal(p.esquemaContractual, "ADMINISTRACION");
+      assert.equal(Number(p.porcentajeAdministracionDefault), 12);
+      assert.equal(p.ultimoNumeroEstimacionOperativo, 5);
+    });
+  }
+
+  test("Administrador autorizado: la obra con los campos privados", async () => {
+    const { status, proyectos } = await listado(admin.id);
+    assert.equal(status, 200);
+    const p = proyectos.find((x) => x.id === PROYECTO)!;
+    assert.equal(Number(p.porcentajeAdministracionPrivadoDefault), 15);
+    assert.equal(Number(p.porcentajeUtilidadDefault), 20);
+    assert.equal(p.ultimoNumeroEstimacionPrivado, 7);
+  });
+
+  test("sin acceso: el Supervisor sin acceso y el Administrador de otra empresa no ven la obra; sin sesión: 401", async () => {
+    for (const usuarioId of [SUPERVISOR_SIN_ACCESO, adminAjeno.id]) {
+      const { status, proyectos } = await listado(usuarioId);
+      assert.equal(status, 200, usuarioId);
+      assert.equal(proyectos.some((x) => x.id === PROYECTO), false, usuarioId);
+    }
+    assert.equal((await listado(null)).status, 401);
+  });
+
+  test("POST: la respuesta usa la misma proyección", async () => {
+    const crear = async (usuarioId: string, nombre: string) => {
+      cerrarSesionSimulada();
+      await iniciarSesionSimulada(usuarioId);
+      const res = await postListado(new Request("http://prueba.invalid/api/control-de-obra/proyectos", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ nombre, tipo: "FORMAL", esquemaContractual: "ADMINISTRACION", porcentajeAdministracionDefault: 10, porcentajeAdministracionPrivadoDefault: 13 }),
+      }));
+      return { status: res.status, proyecto: ((await res.json()) as { proyecto: Record<string, unknown> }).proyecto };
+    };
+    const sinVista = await crear(ADMIN_SIN_VISTA, "Obra nueva sin vista");
+    assert.equal(sinVista.status, 201);
+    assert.equal(sinVista.proyecto.nombre, "Obra nueva sin vista");
+    assert.deepEqual(sinCampos(sinVista.proyecto, CAMPOS_PRIVADOS_PROYECTO), []);
+    const autorizado = await crear(admin.id, "Obra nueva autorizada");
+    assert.equal(autorizado.status, 201);
+    assert.equal(Number(autorizado.proyecto.porcentajeAdministracionPrivadoDefault), 13);
   });
 });
 
