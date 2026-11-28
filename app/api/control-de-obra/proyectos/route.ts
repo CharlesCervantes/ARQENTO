@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import * as z from "zod";
 import { verifySession } from "@/lib/server/auth/dal";
 import {
-  listarProyectos,
+  listarProyectosParaRespuesta,
+  obtenerProyectoParaRespuesta,
   crearProyecto,
   SinPermisoError,
 } from "@/lib/server/control-de-obra/proyectos";
@@ -13,8 +14,10 @@ export async function GET() {
     return NextResponse.json({ error: "No autenticado." }, { status: 401 });
   }
 
+  // Proyección explícita: los campos de la capa privada solo llegan con
+  // puedeVerContratoGeneralPrivado (ver listarProyectosParaRespuesta).
   try {
-    const proyectos = await listarProyectos(usuario);
+    const proyectos = await listarProyectosParaRespuesta(usuario);
     return NextResponse.json({ proyectos });
   } catch (error) {
     if (error instanceof SinPermisoError) {
@@ -33,7 +36,9 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
 
   try {
-    const proyecto = await crearProyecto(usuario, body);
+    const creado = await crearProyecto(usuario, body);
+    // Misma proyección que GET: crearProyecto devuelve la fila completa.
+    const proyecto = await obtenerProyectoParaRespuesta(usuario, creado.id);
     return NextResponse.json({ proyecto }, { status: 201 });
   } catch (error) {
     if (error instanceof SinPermisoError) {

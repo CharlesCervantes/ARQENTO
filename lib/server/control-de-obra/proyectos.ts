@@ -207,6 +207,18 @@ export async function obtenerProyectoParaRespuesta(usuario: UsuarioSesion, id: s
   return proyecto;
 }
 
+// Mismo filtro que listarProyectos (empresa, sin Gastos de Empresa, obras
+// visibles del Supervisor) con la misma proyección que
+// obtenerProyectoParaRespuesta — para GET /api/control-de-obra/proyectos.
+export async function listarProyectosParaRespuesta(usuario: UsuarioSesion) {
+  const empresaId = requerirEmpresa(usuario);
+  const where = { AND: [{ empresaId, tipo: { not: "OFICINA" as const } }, filtroObrasVisibles(usuario)] };
+  const orderBy = { nombre: "asc" as const };
+  return puedeVerContratoGeneralPrivado(usuario)
+    ? db.proyecto.findMany({ where, orderBy, select: SELECT_PROYECTO_PRIVADO })
+    : db.proyecto.findMany({ where, orderBy, select: SELECT_PROYECTO_OPERATIVO });
+}
+
 // Un proyecto se considera "ya iniciado contractualmente" si existe cualquiera
 // de estas dependencias (sección E de la propuesta de rediseño, agosto 2026).
 // No incluye BeneficiarioProyecto.montoContrato/concepto (texto libre de
