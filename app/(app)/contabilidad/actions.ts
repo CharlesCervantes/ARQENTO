@@ -47,6 +47,7 @@ import {
 } from "@/lib/server/contabilidad/documentos/confirmar-propuesta";
 import { SinPermisoError, ValidacionError, ProyectoNoEncontradoError } from "@/lib/server/control-de-obra/proyectos";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
+import { avisoGastoRegistrado } from "@/lib/control-de-obra/corte-gastos";
 
 function mensajeError(error: unknown): string {
   if (error instanceof z.ZodError) return error.issues[0]?.message ?? "Datos inválidos.";
@@ -477,7 +478,7 @@ export async function obtenerDocumentosDelLoteAction(loteId: string) {
   return obtenerDocumentosDelLote(usuario, loteId);
 }
 
-export type ConfirmarPropuestaFormState = { error?: string; guardado?: boolean } | undefined;
+export type ConfirmarPropuestaFormState = { error?: string; guardado?: boolean; aviso?: string } | undefined;
 
 export async function confirmarComoGastoNuevoAction(
   documentoEgresoId: string,
@@ -486,12 +487,13 @@ export async function confirmarComoGastoNuevoAction(
 ): Promise<ConfirmarPropuestaFormState> {
   const usuario = await requireSession();
   try {
-    await confirmarComoGastoNuevo(usuario, documentoEgresoId, Object.fromEntries(formData));
+    const r = await confirmarComoGastoNuevo(usuario, documentoEgresoId, Object.fromEntries(formData));
+    revalidarContabilidad();
+    // Corte semanal de gastos: confirma la semana asignada.
+    return { guardado: true, aviso: avisoGastoRegistrado(r.corte) };
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidarContabilidad();
-  return { guardado: true };
 }
 
 export async function confirmarVinculadoAExistenteAction(

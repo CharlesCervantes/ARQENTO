@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   LogOut,
   Receipt,
+  Settings,
   ShoppingCart,
   Store,
   type LucideIcon,
@@ -249,6 +250,17 @@ export function Sidebar(props: SidebarProps) {
       </nav>
 
       <div className="shrink-0 border-t border-[var(--border)] px-3.5 pt-3 pb-2">
+        {/* Configuración de la Empresa (noviembre 2026): solo en el sidebar
+            general, justo arriba del perfil; visible para todo usuario de la
+            Empresa (los demás roles la ven en modo lectura). Dentro de un
+            proyecto no aparece. */}
+        {props.variant === "global" && (
+          <div className="mb-1">
+            <NavLink href="/configuracion" active={pathname.startsWith("/configuracion")} icono={Settings}>
+              Configuración
+            </NavLink>
+          </div>
+        )}
         <Link
           href="/perfil"
           className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors duration-150 ease-out hover:bg-black/[0.04]"

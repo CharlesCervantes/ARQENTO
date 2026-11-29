@@ -20,6 +20,7 @@ import { asignarGastoAReposicionTx } from "./reposiciones";
 import { asegurarEstimacionDeSemanaCerradaTx, intentarReclamarGastoParaCapas } from "./estimacion-cliente";
 import { EMPRESA_PROYECTO_LABEL } from "./proyecto-oficina";
 import { filtroGastosVisibles, limitadoASusObras } from "./obras-visibles";
+import { aplicarCorteAlRegistrarGasto, describirSemanaGuardada } from "@/lib/server/configuracion/corte-gastos";
 
 function requerirEmpresa(usuario: UsuarioSesion): string {
   if (!usuario.empresa) throw new SinPermisoError();
@@ -142,11 +143,17 @@ async function resolverPagadorBeneficiarioId(
   return beneficiario.id;
 }
 
+// `semanaId` es la semana que pide el flujo (la actual, o la que se ve en
+// Proyecto → Gastos). Si la empresa tiene corte semanal configurado, la
+// semana final la decide aplicarCorteAlRegistrarGasto con la hora del
+// servidor (`opciones.ahora` solo existe para las pruebas). La fecha del
+// comprobante (`datos.fecha`) se guarda aparte y nunca decide la semana.
 export async function crearGasto(
   usuario: UsuarioSesion,
   proyectoId: string,
   semanaId: string,
-  datosCrudos: unknown
+  datosCrudos: unknown,
+  opciones: { ahora?: Date } = {}
 ) {
   if (!puedeCapturarGastos(usuario)) throw new SinPermisoError();
   const empresaId = requerirEmpresa(usuario);
@@ -161,8 +168,11 @@ export async function crearGasto(
   const tratamientoCliente = tratamientoAGuardar(datos.tratamientoCliente, null, puedeVerInformacionPrivada(usuario));
   if (!tratamientoCliente) throw new SinPermisoError();
 
-  const semana = await db.semana.findFirst({ where: { id: semanaId, empresaId } });
-  if (!semana) throw new RegistroNoEncontradoError("La semana");
+  const semanaSolicitada = await db.semana.findFirst({ where: { id: semanaId, empresaId } });
+  if (!semanaSolicitada) throw new RegistroNoEncontradoError("La semana");
+  // Corte semanal de gastos (Configuración, noviembre 2026): mismo criterio
+  // para todos los roles y aunque la semana actual siga abierta.
+  const asignacion = await aplicarCorteAlRegistrarGasto(empresaId, semanaSolicitada, opciones.ahora ?? new Date());
 
   const pagadorBeneficiarioId = await resolverPagadorBeneficiarioId(usuario, empresaId, datos);
   const tieneDetalle = (datos.detalle?.length ?? 0) > 0;
@@ -178,7 +188,7 @@ export async function crearGasto(
       data: {
         empresaId,
         proyectoId,
-        semanaId,
+        semanaId: asignacion.semanaId,
         fecha: datos.fecha,
         descripcion,
         categoria: datos.categoria,
@@ -217,10 +227,21 @@ export async function crearGasto(
     entidad: "GastoObra",
     entidadId: gasto.id,
     accion: "CREAR",
-    valorNuevo: { descripcion: gasto.descripcion, monto, categoria: gasto.categoria },
+    valorNuevo: {
+      descripcion: gasto.descripcion,
+      monto,
+      categoria: gasto.categoria,
+      ...(asignacion.movidoPorCorte && {
+        semanaSolicitada: { numero: semanaSolicitada.numero, anio: semanaSolicitada.anio },
+        semanaAsignada: { numero: asignacion.semana.numero, anio: asignacion.semana.anio },
+        motivo: "Registrado después del corte semanal de gastos",
+      }),
+    },
   });
 
-  return gasto;
+  return Object.assign(gasto, {
+    corte: { movidoPorCorte: asignacion.movidoPorCorte, semanaAsignada: describirSemanaGuardada(asignacion.semana) },
+  });
 }
 
 export async function editarGasto(usuario: UsuarioSesion, gastoId: string, datosCrudos: unknown) {

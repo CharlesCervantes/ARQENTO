@@ -15,6 +15,7 @@ import {
 import { SinPermisoError, ValidacionError, ProyectoNoEncontradoError } from "@/lib/server/control-de-obra/proyectos";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
 import { datosGastoDesdeFormData } from "@/lib/control-de-obra/gasto-form-data";
+import { avisoGastoRegistrado } from "@/lib/control-de-obra/corte-gastos";
 
 function mensajeError(error: unknown): string {
   if (error instanceof z.ZodError) return error.issues[0]?.message ?? "Datos inválidos.";
@@ -52,7 +53,8 @@ async function resolverProyectoDestino(empresaId: string, formData: FormData): P
   return proyectoId;
 }
 
-export type GastoGlobalFormState = { error?: string; guardado?: boolean } | undefined;
+// `aviso`: confirmación de la semana asignada (corte semanal de gastos).
+export type GastoGlobalFormState = { error?: string; guardado?: boolean; aviso?: string } | undefined;
 
 export async function crearGastoGlobalAction(
   _state: GastoGlobalFormState,
@@ -75,17 +77,17 @@ export async function crearGastoGlobalAction(
       ticketNombre = subido.nombre;
     }
 
-    await crearGasto(usuario, proyectoId, semana.id, {
+    const gasto = await crearGasto(usuario, proyectoId, semana.id, {
       ...datosGastoDesdeFormData(formData),
       ticketRef,
       ticketNombre,
     });
+    revalidatePath("/gastos");
+    revalidatePath("/reporte-general");
+    return { guardado: true, aviso: avisoGastoRegistrado(gasto.corte) };
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath("/gastos");
-  revalidatePath("/reporte-general");
-  return { guardado: true };
 }
 
 export async function editarGastoGlobalAction(

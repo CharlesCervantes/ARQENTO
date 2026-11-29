@@ -22,6 +22,7 @@ import { obtenerBeneficiarioVinculado } from "@/lib/server/catalogos";
 import { NavegacionSemana } from "@/components/control-de-obra/navegacion-semana";
 import { GastosReposicionesView } from "@/components/control-de-obra/gastos-reposiciones-view";
 import { Card } from "@/components/ui/card";
+import { vistaPreviaCorteGastos } from "@/lib/server/configuracion/corte-gastos";
 
 export default async function ReposicionesPage({
   params,
@@ -55,11 +56,12 @@ export default async function ReposicionesPage({
   // (Gastos transversal — recurrentes, septiembre 2026).
   await asegurarGastosRecurrentesGenerados(usuario.empresa.id, semana.id);
 
-  const [gastos, reposiciones, beneficiarios, beneficiarioVinculado] = await Promise.all([
+  const [gastos, reposiciones, beneficiarios, beneficiarioVinculado, corte] = await Promise.all([
     obtenerGastos(usuario, id, semana.id),
     obtenerReposiciones(usuario, id, semana.id),
     listarBeneficiariosParaGasto(usuario),
     obtenerBeneficiarioVinculado(usuario),
+    vistaPreviaCorteGastos(usuario.empresa.id),
   ]);
   const dashboard = calcularDashboardGastos(gastos);
 
@@ -89,6 +91,8 @@ export default async function ReposicionesPage({
         verPrivado={puedeVerInformacionPrivada(usuario)}
         proyectoId={id}
         semanaId={semana.id}
+        semana={{ numero: semana.numero, anio: semana.anio }}
+        corte={corte.corte}
         gastos={gastos}
         reposiciones={reposiciones}
         beneficiarios={beneficiarios}
