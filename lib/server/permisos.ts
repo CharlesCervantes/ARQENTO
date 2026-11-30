@@ -146,9 +146,20 @@ export function puedeAprobarExcedente(usuario: UsuarioSesion): boolean {
 
 /**
  * Asignar o quitar conceptos en el contrato de un contratista. Incluye al
- * Supervisor (en sus obras); crear contratistas y contratos no.
+ * Supervisor (en sus obras). Quitar un concepto con avance aprobado sigue
+ * siendo de Administración/Dirección (ver quitarConceptoAsignado).
  */
 export function puedeAsignarConceptos(usuario: UsuarioSesion): boolean {
+  return usuario.rol === "SUPERVISOR" || puedeAdministrarProyectos(usuario);
+}
+
+/**
+ * Gestión de contratistas de una obra: agregar un contratista (existente del
+ * catálogo o nuevo) creando su contrato, y editar los datos del contrato.
+ * Desde diciembre 2026 (decisión de Charles) incluye al Supervisor, solo en
+ * sus obras (cada operación pasa por filtroObrasVisibles).
+ */
+export function puedeGestionarContratistas(usuario: UsuarioSesion): boolean {
   return usuario.rol === "SUPERVISOR" || puedeAdministrarProyectos(usuario);
 }
 
@@ -257,16 +268,21 @@ export function puedeCapturarEstimadoPrivado(usuario: UsuarioSesion): boolean {
  * de sus contratistas sin depender de ese interruptor — septiembre 2026). El
  * Ver y descargar: ADMINISTRADOR, DIRECTOR y, desde noviembre 2026 (decisión
  * de Charles), también el SUPERVISOR — solo de sus obras (cada lectura pasa
- * por filtroObrasVisibles). Generar recibos y subir el firmado sigue siendo
- * solo de Administrador/Director: ver puedeGestionarRecibos.
+ * por filtroObrasVisibles). Generar recibos y subir el firmado: ver
+ * puedeGestionarRecibos (también el Supervisor desde diciembre 2026).
  */
 export function puedeVerRecibosFinancieros(usuario: UsuarioSesion): boolean {
   return puedeCerrarSemana(usuario) || usuario.rol === "SUPERVISOR";
 }
 
-/** Generar un recibo y subir su evidencia firmada: Administrador/Director. */
+/**
+ * Generar un recibo (asigna el siguiente folio de la empresa) y subir su
+ * evidencia firmada: Administrador/Director y, desde diciembre 2026
+ * (decisión de Charles), el Supervisor, solo en sus obras. Queda en bitácora
+ * quién lo generó y quién subió el firmado.
+ */
 export function puedeGestionarRecibos(usuario: UsuarioSesion): boolean {
-  return puedeCerrarSemana(usuario);
+  return puedeCerrarSemana(usuario) || usuario.rol === "SUPERVISOR";
 }
 
 /**

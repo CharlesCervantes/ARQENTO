@@ -1,5 +1,5 @@
 import { requireSession } from "@/lib/server/auth/dal";
-import { puedeAdministrarProyectos, puedeAsignarConceptos, puedeGestionarRecibos, puedeVerRecibosFinancieros } from "@/lib/server/permisos";
+import { puedeAsignarConceptos, puedeGestionarContratistas, puedeGestionarRecibos, puedeVerRecibosFinancieros } from "@/lib/server/permisos";
 import {
   obtenerContratistasProyecto,
   listarContratistasDisponibles,
@@ -16,7 +16,8 @@ export default async function ContratistasPage({
 }: PageProps<"/control-de-obra/[id]/ejecucion/contratistas">) {
   const usuario = await requireSession();
   const { id } = await params;
-  const puedeAdministrar = puedeAdministrarProyectos(usuario);
+  // «+ Agregar contratista»: Administración y el Supervisor en sus obras.
+  const puedeAdministrar = puedeGestionarContratistas(usuario);
   const puedeVerRecibos = puedeVerRecibosFinancieros(usuario);
 
   const [

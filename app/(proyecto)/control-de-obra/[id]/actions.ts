@@ -35,6 +35,7 @@ import {
 import {
   generarRecibo,
   registrarEvidenciaRecibo,
+  exigirReciboParaEvidencia,
   obtenerDetalleCorte,
   type DetalleCorte,
 } from "@/lib/server/control-de-obra/recibos";
@@ -635,6 +636,7 @@ export async function subirEvidenciaReciboAction(
   }
 
   try {
+    await exigirReciboParaEvidencia(usuario, reciboId);
     const { ref, nombre } = await subirArchivo(`recibos/${reciboId}`, archivo);
     await registrarEvidenciaRecibo(usuario, reciboId, {
       archivoEvidenciaRef: ref,
