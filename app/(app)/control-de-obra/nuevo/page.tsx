@@ -1,6 +1,12 @@
 import Link from "next/link";
 import { requireSession } from "@/lib/server/auth/dal";
-import { puedeAdministrarProyectos, puedeVerContratoGeneralPrivado } from "@/lib/server/permisos";
+import {
+  puedeAdministrarProyectos,
+  puedeGestionarAdministracionInterna,
+  puedeVerContratoGeneralPrivado,
+} from "@/lib/server/permisos";
+import { listarSupervisoresDisponibles } from "@/lib/server/control-de-obra/proyectos";
+import { obtenerOpcionesAdministracionInterna } from "@/lib/server/reporte-general/administracion-interna";
 import { Card } from "@/components/ui/card";
 import { ProyectoForm } from "@/components/control-de-obra/proyecto-form";
 import { crearProyectoAction } from "../actions";
@@ -15,6 +21,11 @@ export default async function NuevoProyectoPage() {
       </Card>
     );
   }
+
+  const [supervisoresDisponibles, opcionesAdministracion] = await Promise.all([
+    listarSupervisoresDisponibles(usuario),
+    puedeGestionarAdministracionInterna(usuario) ? obtenerOpcionesAdministracionInterna(usuario) : Promise.resolve(null),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -37,6 +48,10 @@ export default async function NuevoProyectoPage() {
           modo="crear"
           textoBoton="Crear proyecto"
           puedeVerPrivado={puedeVerContratoGeneralPrivado(usuario)}
+          supervisoresDisponibles={supervisoresDisponibles}
+          administracionInterna={
+            opcionesAdministracion ? { ...opcionesAdministracion, vigente: null, historial: [] } : null
+          }
         />
       </Card>
     </div>

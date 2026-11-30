@@ -38,6 +38,14 @@ resumen consolidado, evitando la mezcla actual de datos y comentarios en una sol
 - **Cerrado** → pasa a un histórico; se puede seguir consultando pero ya no aparece en la vista operativa del día a día.
 - **Cancelado** → estatus adicional para proyectos que no se concluyeron (distinto de "cerrado" porque cerrado implica que sí se terminó).
 
+**Formulario de proyecto (diciembre 2026):** Nuevo proyecto y Editar proyecto usan el mismo formulario, con las mismas etiquetas, orden y validaciones. Secciones:
+1. Datos del proyecto (incluye Supervisor responsable, salvo en Oficina).
+2. Contrato General (esquema y porcentajes, con las mismas reglas en ambas pantallas).
+3. Administración interna (ver 2.6.2; solo Administrador/Director, salvo en Oficina).
+4. Descripción y notas.
+
+Al editar se conservan los bloqueos del esquema contractual cuando ya hay información de contrato. Se retiró «Imagen de portada» de ambos formularios. Las imágenes ya guardadas y sus archivos se conservan; ninguna pantalla las muestra hoy.
+
 ---
 
 ### 2.2 Beneficiario — identidad única de a quién se le paga
@@ -140,6 +148,35 @@ edita el existente.
 
 Todos los totales (pagado, saldo, resumen semanal, resumen por obra) se calculan
 **solo con movimientos en estado de aprobación `Aprobado`**.
+
+### 2.6.1 Liquidar con monto pagado (diciembre 2026)
+
+El modal **Liquidar pago** pide **Monto pagado**, precargado con el saldo pendiente, además de fecha, método, referencia y notas. Aplica a todo pago que se liquida desde el Reporte General.
+
+- **Igual al pendiente:** liquida.
+- **Mayor:** liquida y registra el monto completo que salió. El importe original no cambia y la diferencia queda visible (ej. pendiente $2,850.00, pagado $2,900.00, diferencia $50.00, saldo $0.00).
+- **Menor:** antes de guardar muestra pendiente, pagado y diferencia, y ofrece:
+  - **Liquidar con este monto:** registra lo pagado y cierra el saldo por decisión del usuario. La diferencia queda en el historial, no como dinero pagado.
+  - **Pasar saldo a la siguiente semana:** registra lo pagado y crea un movimiento «Saldo trasladado» Pendiente de pago por la diferencia, ligado al original. Va a la semana siguiente a la fecha de pago, y nunca antes de la siguiente a la del movimiento. Si ese saldo se vuelve a pagar por menos, puede trasladarse otra vez.
+  - **Cancelar:** regresa al formulario sin guardar.
+- Reposiciones: igual o mayor se liquidan como siempre (abono final por el saldo). Para pagar menos se usa el abono parcial de Gastos → Reposiciones, que ya deja el saldo pendiente ahí.
+- El servidor valida monto positivo con hasta dos decimales y el saldo vigente al guardar. Pago, decisión y traslado se registran en una sola transacción. Reintentar no paga ni traslada dos veces.
+- **Detalle del pago** (Estado → «Ver pago» / «Pagado $…»): importe original, monto pagado, diferencia, saldo pendiente y a qué semana pasó el saldo.
+- **Totales:** un movimiento liquidado con monto cuenta en la columna y en los totales por lo que realmente se pagó. Así un saldo trasladado aparece una sola vez, en la semana a la que pasó. Inicio (dinero que salió) y el «Pagado acumulado» de los recibos de contratistas usan el monto real. El «Pagado acumulado» de la tabla de Contratistas del Reporte General sigue contando el importe de los cortes aprobados (como antes) y nunca suma un saldo trasladado.
+- Los movimientos liquidados antes de este cambio no tienen monto registrado: se toman por su importe.
+
+### 2.6.2 Administración interna por obra (diciembre 2026)
+
+Reparto de la administración de la estimación General entre personas de Administración. Se configura en **Nuevo proyecto / Editar proyecto → Administración interna**. Solo Administrador y Director la consultan y editan (también en servidor); Master y Supervisor no.
+
+- Cada renglón: un beneficiario activo de tipo Administración de la empresa y su porcentaje, con decimales. Validaciones: porcentaje mayor a 0, sin personas repetidas, suma de 100 % como máximo. Se muestran asignado y disponible. Una obra puede guardarse sin participantes.
+- El porcentaje se aplica sobre el **importe de administración de la estimación General de la semana** (administración de trabajos + de gastos, el mismo renglón «Administración» del documento). Es independiente del porcentaje de administración del contrato. Lo no asignado no genera pago.
+- **Vigencia por semana:** cada cambio rige desde la semana de ARQENTO elegida. Las semanas anteriores conservan la configuración que tenían, con historial visible en el formulario y bitácora.
+- **Generación:** al **emitir** la estimación General se crea un movimiento «Administración interna» Pendiente de pago por persona, obra y semana. Va en la sección Administración, con su base, porcentaje y folios de origen. Guardar un cambio de configuración también genera o actualiza las semanas que ya tienen estimación General emitida desde su vigencia. Cerrar la semana (borrador), una vista preliminar o abrir el Reporte General no crean nada. Sin estimación emitida o con administración en cero no hay pago. Si una semana tuviera más de una estimación General emitida, se suman sus administraciones. Hoy el modelo admite una por obra y semana.
+- Redondeo a centavos por persona. Ejemplo de prueba (Villas): administración de $10,000.00, Andrés 28.5 % → $2,850.00, Charles 6.5 % → $650.00, y el 65 % restante sin pago.
+- **Reintentos y correcciones:** la generación es idempotente (único por persona + obra + semana). Mientras el movimiento no tenga pagos, un recálculo actualiza su importe, o lo cancela si la persona salió del reparto; nunca se borra. Con pagos (liquidado, fondo puente o saldo trasladado) el importe no se toca, y el cálculo vigente se muestra como «Requiere revisión».
+- **Pagos manuales:** si ya hay un pago Manual a la misma persona en la misma obra y semana, se marca «Posible duplicado» sin tocar ninguno.
+- Fuera de esta entrega: la utilidad de Sergio y el importe a cobrar al cliente.
 
 ### 2.7 Comentarios (separado del monto)
 

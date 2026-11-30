@@ -176,6 +176,29 @@ export type ResumenFinancieroContratista = {
   porcentajeAvance: number;
 };
 
+// Σ pagado en saldos trasladados, por el movimiento original (raíz) del que
+// vienen. Cada saldo apunta al movimiento anterior; se sube hasta la raíz.
+async function pagadoEnSaldosTrasladados(proyectoId: string): Promise<Map<string, number>> {
+  const saldos = await db.movimientoSemanal.findMany({
+    where: { origen: "SALDO_TRASLADADO", beneficiarioProyecto: { proyectoId } },
+    select: { id: true, movimientoOrigenSaldoId: true, estatusPago: true, montoPagado: true, montoEntreSemana: true, montoFinSemana: true },
+  });
+  const anterior = new Map(saldos.map((m) => [m.id, m.movimientoOrigenSaldoId]));
+  const raiz = (id: string) => {
+    let actual = id;
+    for (let i = 0; i < 1000 && anterior.has(actual) && anterior.get(actual); i++) actual = anterior.get(actual)!;
+    return actual;
+  };
+  const resultado = new Map<string, number>();
+  for (const m of saldos) {
+    if (m.estatusPago !== "LIQUIDADO") continue;
+    const pagado = m.montoPagado == null ? Number(m.montoEntreSemana) + Number(m.montoFinSemana) : Number(m.montoPagado);
+    const r = raiz(m.id);
+    resultado.set(r, (resultado.get(r) ?? 0) + pagado);
+  }
+  return resultado;
+}
+
 export async function obtenerResumenFinancieroContratistas(
   usuario: UsuarioSesion,
   proyectoId: string
@@ -200,10 +223,13 @@ export async function obtenerResumenFinancieroContratistas(
         beneficiarioProyectoId: true,
         montoBruto: true,
         montoNeto: true,
-        movimientoSemanal: { select: { estatusPago: true } },
+        movimientoSemanal: { select: { id: true, estatusPago: true, montoPagado: true } },
       },
     }),
   ]);
+  // Saldos que se pasaron a otra semana al liquidar por menos (diciembre
+  // 2026): lo que se pague de ellos también es dinero entregado por el corte.
+  const pagadoEnSaldos = await pagadoEnSaldosTrasladados(proyectoId);
 
   const contratoVigentePorBeneficiario = sumarContratoVigentePorBeneficiario(contratos);
 
@@ -214,10 +240,14 @@ export async function obtenerResumenFinancieroContratistas(
       corte.beneficiarioProyectoId,
       (estimadoPorBeneficiario.get(corte.beneficiarioProyectoId) ?? 0) + Number(corte.montoBruto)
     );
-    if (corte.movimientoSemanal?.estatusPago === "LIQUIDADO") {
+    const movimiento = corte.movimientoSemanal;
+    if (movimiento?.estatusPago === "LIQUIDADO") {
+      // Monto realmente pagado; sin él (liquidado antes de este cambio) se
+      // pagó el importe del corte.
+      const pagado = (movimiento.montoPagado == null ? Number(corte.montoNeto) : Number(movimiento.montoPagado)) + (pagadoEnSaldos.get(movimiento.id) ?? 0);
       pagadoPorBeneficiario.set(
         corte.beneficiarioProyectoId,
-        (pagadoPorBeneficiario.get(corte.beneficiarioProyectoId) ?? 0) + Number(corte.montoNeto)
+        (pagadoPorBeneficiario.get(corte.beneficiarioProyectoId) ?? 0) + pagado
       );
     }
   }

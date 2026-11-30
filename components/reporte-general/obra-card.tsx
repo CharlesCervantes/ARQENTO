@@ -10,6 +10,8 @@ import { formatearFecha } from "@/lib/fecha";
 import { calcularEstadoProyecto } from "@/lib/reporte-general/estado";
 import type {
   ConceptoContratadoFila,
+  DetalleAdministracionInternaFila,
+  DetallePagoFila,
   ReporteObra,
   ResumenReposicionFila,
 } from "@/lib/server/reporte-general/queries";
@@ -40,6 +42,7 @@ function CeldaEstado({
     fechaPago: string | null;
     movimientoId: string | null;
     reposicion: ResumenReposicionFila | null;
+    pago: DetallePagoFila;
   };
   puedeLiquidar: boolean;
 }) {
@@ -59,6 +62,10 @@ function CeldaEstado({
           {formatFechaCorta(fila.fechaPago)}
         </p>
       )}
+      {fila.pago.saldoDe && (
+        <p className="mt-0.5 text-[11px] text-[var(--muted)]">Saldo de {fila.pago.saldoDe.semana}</p>
+      )}
+      {fila.estatusPago === "LIQUIDADO" && <DetallePago pago={fila.pago} />}
       {conAbonosParciales && (
         <p className="mt-0.5 text-[11px] text-[var(--muted)]">
           Abonado {formatMoney(reposicion.abonado)} · Saldo {formatMoney(reposicion.saldoPendiente)}
@@ -73,7 +80,107 @@ function CeldaEstado({
         </p>
       )}
       {fila.estatusPago === "PENDIENTE_PAGO" && puedeLiquidar && fila.movimientoId && !requiereRevision && (
-        <BotonLiquidar movimientoId={fila.movimientoId} reposicion={reposicion} />
+        <BotonLiquidar
+          movimientoId={fila.movimientoId}
+          reposicion={reposicion}
+          pendiente={fila.pago.saldoPendiente}
+          importeOriginal={fila.pago.importeOriginal}
+        />
+      )}
+    </div>
+  );
+}
+
+const RESULTADO_LABEL: Record<string, string> = {
+  EXACTO: "Liquidado por el pendiente",
+  MAYOR: "Se pagó más que el pendiente",
+  MENOR_CERRADO: "Se pagó menos y el saldo se cerró",
+  MENOR_TRASLADADO: "Se pagó menos y el saldo pasó a otra semana",
+};
+
+const signo = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + formatMoney(Math.abs(n));
+
+// Detalle del pago de un movimiento liquidado: importe original, monto
+// realmente pagado, diferencia y saldo pendiente. Un movimiento liquidado por
+// su importe exacto solo muestra el enlace discreto.
+function DetallePago({ pago }: { pago: DetallePagoFila }) {
+  const conDiferencia = pago.diferencia !== null && pago.diferencia !== 0;
+  return (
+    <details className="relative mt-0.5 text-left">
+      <summary
+        className={cn(
+          "cursor-pointer list-none text-[11px] underline decoration-dotted underline-offset-4 [&::-webkit-details-marker]:hidden",
+          conDiferencia ? "font-medium text-amber-700" : "text-[var(--muted)]"
+        )}
+      >
+        {conDiferencia ? `Pagado ${formatMoney(pago.montoPagado ?? 0)}` : "Ver pago"}
+      </summary>
+      <div className="absolute right-0 z-20 mt-1.5 w-64 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.16)]">
+        <Renglon etiqueta="Importe original" valor={formatMoney(pago.importeOriginal)} />
+        <Renglon etiqueta="Monto pagado" valor={formatMoney(pago.montoPagado ?? 0)} />
+        <Renglon etiqueta="Diferencia" valor={pago.diferencia ? signo(pago.diferencia) : "—"} />
+        <Renglon etiqueta="Saldo pendiente" valor={formatMoney(pago.saldoPendiente)} fuerte />
+        {pago.resultado && <p className="mt-2 text-[var(--muted)]">{RESULTADO_LABEL[pago.resultado]}</p>}
+        {pago.resultado === "MENOR_CERRADO" && (
+          <p className="mt-1 text-[var(--muted)]">
+            La diferencia no se registró como dinero pagado.
+          </p>
+        )}
+        {pago.saldoTrasladado !== null && (
+          <p className="mt-1 text-[var(--muted)]">
+            {formatMoney(pago.saldoTrasladado)} quedaron pendientes en {pago.trasladadoA ?? "la semana siguiente"}.
+          </p>
+        )}
+        {pago.saldoDe && (
+          <p className="mt-1 text-[var(--muted)]">
+            Saldo de {pago.saldoDe.semana} (importe original {formatMoney(pago.saldoDe.importeOriginal)}).
+          </p>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function Renglon({ etiqueta, valor, fuerte = false }: { etiqueta: string; valor: string; fuerte?: boolean }) {
+  return (
+    <div className={cn("mt-1 flex items-center justify-between gap-4 first:mt-0", fuerte ? "font-semibold text-[var(--foreground)]" : "text-[var(--muted)]")}>
+      <span>{etiqueta}</span>
+      <span className="tabular-nums text-[var(--foreground)]">{valor}</span>
+    </div>
+  );
+}
+
+// Concepto de un pago de Administración interna: de qué estimaciones General
+// sale, la base de administración y el porcentaje aplicado.
+function VerAdministracionInterna({ detalle }: { detalle: DetalleAdministracionInternaFila }) {
+  const folios = detalle.estimaciones.map((e) => (e.numero === null ? "s/n" : String(e.numero))).join(", ");
+  return (
+    <div>
+      <details className="relative inline-block text-left">
+        <summary className="cursor-pointer list-none underline decoration-dotted underline-offset-4 [&::-webkit-details-marker]:hidden">
+          Administración interna
+        </summary>
+        <div className="absolute left-0 z-20 mt-1.5 w-72 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.16)]">
+          {detalle.estimaciones.map((e, i) => (
+            <Renglon key={i} etiqueta={`Administración Est. General ${e.numero ?? "s/n"}`} valor={formatMoney(e.administracion)} />
+          ))}
+          {detalle.estimaciones.length > 1 && <Renglon etiqueta="Base" valor={formatMoney(detalle.base)} />}
+          <Renglon etiqueta="Porcentaje" valor={`${detalle.porcentaje.toLocaleString("es-MX", { maximumFractionDigits: 4 })} %`} />
+          <p className="mt-2 whitespace-normal text-[var(--muted)]">
+            {formatMoney(detalle.base)} × {detalle.porcentaje.toLocaleString("es-MX", { maximumFractionDigits: 4 })} %
+            {folios ? ` · Est. General ${folios}` : ""}
+          </p>
+        </div>
+      </details>
+      {detalle.importeRecalculado !== null && (
+        <p className="mt-0.5 text-[11px] font-medium text-amber-700" title="El movimiento ya tiene pagos y no se actualizó.">
+          Requiere revisión: el cálculo vigente es {formatMoney(detalle.importeRecalculado)}
+        </p>
+      )}
+      {detalle.posibleDuplicado && (
+        <p className="mt-0.5 text-[11px] font-medium text-amber-700">
+          Posible duplicado: hay un pago manual a esta persona en la semana
+        </p>
       )}
     </div>
   );
@@ -93,6 +200,8 @@ const ORIGEN_LABEL: Record<string, string> = {
   REPOSICION_GASTOS: "Reposición",
   ORDEN_COMPRA: "Orden de compra",
   MANUAL: "Manual",
+  ADMINISTRACION_INTERNA: "Administración interna",
+  SALDO_TRASLADADO: "Saldo trasladado",
 };
 
 function EtiquetaOrigen({ origen }: { origen: string | null }) {
@@ -397,7 +506,9 @@ export function ObraCard({
                             {fila.puesto ?? "—"}
                           </Td>
                           <Td className="text-[var(--muted)]">
-                            {fila.reposicion ? (
+                            {fila.administracionInterna ? (
+                              <VerAdministracionInterna detalle={fila.administracionInterna} />
+                            ) : fila.reposicion ? (
                               <VerGastosReposicion gastos={fila.reposicion.gastos} />
                             ) : fila.concepto ? (
                               <span className="line-clamp-2 max-w-[260px] whitespace-normal">{fila.concepto}</span>

@@ -296,15 +296,16 @@ model Usuario {
   sesiones  Sesion[]
   registros RegistroAuditoria[]
 
-  aditivasSolicitadas    Aditiva[]              @relation("AditivasSolicitadas")
-  aditivasAutorizadas    Aditiva[]              @relation("AditivasAutorizadas")
-  movimientosEnviados    MovimientoSemanal[]    @relation("MovimientosEnviados")
-  movimientosAprobados   MovimientoSemanal[]    @relation("MovimientosAprobados")
-  movimientosFondoPuente MovimientoSemanal[]    @relation("FondoPuente")
-  movimientosLiquidados  MovimientoSemanal[]    @relation("MovimientoLiquidado")
-  comentarios            ComentarioMovimiento[]
-  avancesRegistrados     AvanceConcepto[]       @relation("AvanceRegistrado")
-  avancesAprobados       AvanceConcepto[]       @relation("AvanceAprobado")
+  aditivasSolicitadas            Aditiva[]                      @relation("AditivasSolicitadas")
+  aditivasAutorizadas            Aditiva[]                      @relation("AditivasAutorizadas")
+  movimientosEnviados            MovimientoSemanal[]            @relation("MovimientosEnviados")
+  movimientosAprobados           MovimientoSemanal[]            @relation("MovimientosAprobados")
+  movimientosFondoPuente         MovimientoSemanal[]            @relation("FondoPuente")
+  movimientosLiquidados          MovimientoSemanal[]            @relation("MovimientoLiquidado")
+  versionesAdministracionInterna AdministracionInternaVersion[]
+  comentarios                    ComentarioMovimiento[]
+  avancesRegistrados             AvanceConcepto[]               @relation("AvanceRegistrado")
+  avancesAprobados               AvanceConcepto[]               @relation("AvanceAprobado")
 
   cierresSemanaGenerados  CierreSemanaProyecto[] @relation("CierreSemanaGenerado")
   cierresSemanaReabiertos CierreSemanaProyecto[] @relation("CierreSemanaReabierto")
@@ -493,6 +494,23 @@ enum OrigenMovimientoSemanal {
   REPOSICION_GASTOS
   ORDEN_COMPRA
   MANUAL
+  // Reparto de la administración de la estimación General entre el personal
+  // de Administración interna de la obra (diciembre 2026). Uno por persona,
+  // obra y semana; ver AdministracionInternaVersion.
+  ADMINISTRACION_INTERNA
+  // Saldo que quedó sin pagar al liquidar por menos y se pasó a la semana
+  // siguiente (diciembre 2026). Siempre lleva movimientoOrigenSaldoId: nunca
+  // es una obligación nueva, es la continuación de la original.
+  SALDO_TRASLADADO
+}
+
+// Qué pasó al liquidar con «Monto pagado» (diciembre 2026). null en los
+// movimientos liquidados antes de este cambio: se pagaron por su importe.
+enum ResultadoLiquidacion {
+  EXACTO // pagado = pendiente
+  MAYOR // salió más dinero que el pendiente; la diferencia queda visible
+  MENOR_CERRADO // se pagó menos y el usuario cerró el saldo (la diferencia no es dinero pagado)
+  MENOR_TRASLADADO // se pagó menos y la diferencia pasó como pendiente a la semana siguiente
 }
 
 enum EstatusAditiva {
@@ -615,9 +633,10 @@ model Proyecto {
   supervisorUsuario   Usuario? @relation("ProyectoSupervisor", fields: [supervisorUsuarioId], references: [id])
   supervisorUsuarioId String?
 
-  accesosObra          AccesoObra[]
-  propuestasContrato   PropuestaContrato[]
-  estimacionesExternas EstimacionExterna[]
+  accesosObra           AccesoObra[]
+  propuestasContrato    PropuestaContrato[]
+  estimacionesExternas  EstimacionExterna[]
+  administracionInterna AdministracionInternaVersion[]
 
   // Imagen de portada (Inicio: dashboard ejecutivo, agosto 2026) — mismo
   // patrón que GastoObra.ticketRef/ReciboPago.archivoEvidenciaRef: solo se
@@ -712,8 +731,8 @@ model Beneficiario {
   contratista            Contratista?
   personalAdministrativo PersonalAdministrativo?
   proyectos              BeneficiarioProyecto[]
-  gastosPagados          GastoObra[]             @relation("GastoPagador")
-  gastosProveedor        GastoObra[]             @relation("GastoProveedor")
+  gastosPagados          GastoObra[]                         @relation("GastoPagador")
+  gastosProveedor        GastoObra[]                         @relation("GastoProveedor")
   reposicionesGastos     ReposicionGastos[]
   ordenesCompra          OrdenCompra[]
   cotizaciones           Cotizacion[]
@@ -723,6 +742,7 @@ model Beneficiario {
   comprasComerciales     CompraComercial[]
   // Comercialización B7: gastos adicionales de una OV.
   gastosComerciales      GastoComercial[]
+  administracionInterna  AdministracionInternaParticipante[]
 
   // Vínculo opcional y explícito con el Usuario que inicia sesión como esta
   // misma persona real (ej. Andrés es Usuario/Supervisor y también
@@ -877,16 +897,17 @@ model Semana {
   fechaFin    DateTime
   estado      EstatusSemana @default(ABIERTA)
 
-  movimientos          MovimientoSemanal[]
-  avancesConcepto      AvanceConcepto[]
-  estimadosCapa        EstimadoCapaConcepto[]
-  estimacionesExternas EstimacionExterna[]
-  cierresSemana        CierreSemanaProyecto[]
-  cortesSemana         CorteSemanal[]
-  estimacionesCliente  EstimacionCliente[]
-  gastosObra           GastoObra[]
-  reposicionesGastos   ReposicionGastos[]
-  ordenesCompra        OrdenCompra[]
+  movimientos           MovimientoSemanal[]
+  avancesConcepto       AvanceConcepto[]
+  estimadosCapa         EstimadoCapaConcepto[]
+  estimacionesExternas  EstimacionExterna[]
+  cierresSemana         CierreSemanaProyecto[]
+  cortesSemana          CorteSemanal[]
+  estimacionesCliente   EstimacionCliente[]
+  gastosObra            GastoObra[]
+  reposicionesGastos    ReposicionGastos[]
+  ordenesCompra         OrdenCompra[]
+  administracionInterna AdministracionInternaVersion[]
 
   @@unique([empresaId, numero, anio])
   @@map("semanas")
@@ -943,6 +964,38 @@ model MovimientoSemanal {
   liquidadoPorId String?
   liquidadoEn    DateTime?
 
+  // Monto real al liquidar (diciembre 2026). El importe original
+  // (montoEntreSemana + montoFinSemana) nunca se modifica. montoPagado es el
+  // dinero que realmente salió por este movimiento (en una reposición, todo lo
+  // abonado); null = liquidado antes de este cambio, se pagó su importe.
+  // Diferencia = montoPagado − importe original. Con MENOR_TRASLADADO,
+  // saldoTrasladado es lo que pasó a la semana siguiente como un movimiento
+  // SALDO_TRASLADADO ligado a este (movimientoOrigenSaldoId).
+  montoPagado          Decimal?              @db.Decimal(14, 2)
+  resultadoLiquidacion ResultadoLiquidacion?
+  saldoTrasladado      Decimal?              @db.Decimal(14, 2)
+
+  // Solo en SALDO_TRASLADADO: el movimiento cuyo saldo se trasladó (si un
+  // saldo se vuelve a trasladar, cada uno apunta al anterior).
+  movimientoOrigenSaldo   MovimientoSemanal?  @relation("TrasladoSaldo", fields: [movimientoOrigenSaldoId], references: [id], onDelete: SetNull)
+  movimientoOrigenSaldoId String?
+  saldosTrasladados       MovimientoSemanal[] @relation("TrasladoSaldo")
+
+  // Solo en ADMINISTRACION_INTERNA: de dónde sale el importe. Base = Σ
+  // administración (trabajos + gastos) de las estimaciones General emitidas
+  // de la obra en la semana; estimacionesOrigen = [{ capaId, numero,
+  // administracion }]. importeRecalculado: el cálculo vigente cuando difiere
+  // del importe y el movimiento ya no se puede actualizar (tiene pagos);
+  // null = sin diferencia. posibleDuplicado: ya había un pago manual a la
+  // misma persona en la misma obra y semana.
+  baseAdministracion              Decimal?                      @db.Decimal(14, 2)
+  porcentajeAdministracionInterna Decimal?                      @db.Decimal(7, 4)
+  estimacionesOrigen              Json?
+  administracionInternaVersion    AdministracionInternaVersion? @relation(fields: [administracionInternaVersionId], references: [id])
+  administracionInternaVersionId  String?
+  importeRecalculado              Decimal?                      @db.Decimal(14, 2)
+  posibleDuplicado                Boolean                       @default(false)
+
   enviadoPor    Usuario  @relation("MovimientosEnviados", fields: [enviadoPorId], references: [id])
   enviadoPorId  String
   aprobadoPor   Usuario? @relation("MovimientosAprobados", fields: [aprobadoPorId], references: [id])
@@ -970,7 +1023,51 @@ model MovimientoSemanal {
   // Gastos→Reposiciones, agosto 2026).
   @@index([beneficiarioProyectoId, semanaId, origen])
   @@index([semanaId])
+  @@index([movimientoOrigenSaldoId])
   @@map("movimientos_semanales")
+}
+
+// Administración interna por obra (diciembre 2026): qué porcentaje del
+// importe de administración de la estimación General de cada semana se paga
+// a cada persona de Administración. Versionada por semana: una versión rige
+// desde su semana hasta la semana anterior a la siguiente versión, así un
+// cambio nunca reescribe las semanas que ya aplicaron otra configuración.
+// Una versión sin participantes = sin reparto desde esa semana. Lo que no se
+// asigna (100 % − Σ porcentajes) no genera ningún pago. Independiente del %
+// de administración del contrato (Proyecto.porcentajeAdministracionDefault).
+model AdministracionInternaVersion {
+  id            String   @id @default(cuid())
+  empresaId     String
+  proyecto      Proyecto @relation(fields: [proyectoId], references: [id])
+  proyectoId    String
+  semanaDesde   Semana   @relation(fields: [semanaDesdeId], references: [id])
+  semanaDesdeId String
+  // Copia de semanaDesde.fechaInicio para ordenar sin unir con semanas.
+  fechaDesde    DateTime
+
+  creadoPor   Usuario  @relation(fields: [creadoPorId], references: [id])
+  creadoPorId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  participantes AdministracionInternaParticipante[]
+  movimientos   MovimientoSemanal[]
+
+  @@unique([proyectoId, semanaDesdeId])
+  @@index([proyectoId, fechaDesde])
+  @@map("administracion_interna_versiones")
+}
+
+model AdministracionInternaParticipante {
+  id             String                       @id @default(cuid())
+  version        AdministracionInternaVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  versionId      String
+  beneficiario   Beneficiario                 @relation(fields: [beneficiarioId], references: [id])
+  beneficiarioId String
+  porcentaje     Decimal                      @db.Decimal(7, 4)
+
+  @@unique([versionId, beneficiarioId])
+  @@map("administracion_interna_participantes")
 }
 
 // Hilo de notas libres, separado del monto (no una celda de Excel).

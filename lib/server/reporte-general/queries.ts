@@ -6,7 +6,9 @@ import type {
   EstatusAprobacion,
   EstatusPago,
   OrigenMovimientoSemanal,
+  ResultadoLiquidacion,
 } from "@/lib/generated/prisma/enums";
+import { aCentavos, deCentavos, importeEnTotales } from "@/lib/reporte-general/liquidacion";
 import { estadoDeReposicion, type EstadoReposicion } from "@/lib/control-de-obra/reposicion-estado";
 
 // R2 (octubre 2026) — estado de pago de la reposición que paga un movimiento
@@ -38,7 +40,38 @@ export type ConceptoContratadoFila = {
   importe: number;
 };
 
-export type FilaContratista = {
+// Detalle del pago de un movimiento (diciembre 2026): importe original, lo
+// que realmente se pagó, la diferencia y dónde quedó el saldo.
+export type DetallePagoFila = {
+  importeOriginal: number;
+  montoPagado: number | null;
+  // montoPagado − importe original; null mientras no se liquida.
+  diferencia: number | null;
+  saldoPendiente: number;
+  resultado: ResultadoLiquidacion | null;
+  saldoTrasladado: number | null;
+  // Semana a la que pasó el saldo («Semana 50 · 2026»).
+  trasladadoA: string | null;
+  // Solo en un saldo trasladado: de qué semana viene y su importe original.
+  saldoDe: { semana: string; importeOriginal: number } | null;
+};
+
+// Solo en ADMINISTRACION_INTERNA: de dónde sale el importe.
+export type DetalleAdministracionInternaFila = {
+  base: number;
+  porcentaje: number;
+  estimaciones: { numero: number | null; administracion: number }[];
+  // Cálculo vigente distinto del importe en un movimiento que ya tiene pagos.
+  importeRecalculado: number | null;
+  posibleDuplicado: boolean;
+};
+
+type CamposPago = {
+  pago: DetallePagoFila;
+  administracionInterna: DetalleAdministracionInternaFila | null;
+};
+
+export type FilaContratista = CamposPago & {
   id: string; // beneficiarioProyectoId
   movimientoId: string | null;
   origen: OrigenMovimientoSemanal | null;
@@ -63,7 +96,7 @@ export type FilaContratista = {
   reposicion: ResumenReposicionFila | null;
 };
 
-export type FilaProveedor = {
+export type FilaProveedor = CamposPago & {
   id: string;
   movimientoId: string | null;
   origen: OrigenMovimientoSemanal | null;
@@ -77,7 +110,7 @@ export type FilaProveedor = {
   reposicion: ResumenReposicionFila | null;
 };
 
-export type FilaAdministracion = {
+export type FilaAdministracion = CamposPago & {
   id: string;
   movimientoId: string | null;
   origen: OrigenMovimientoSemanal | null;
@@ -121,13 +154,22 @@ export async function obtenerReporteSemana(
       orderBy: { nombre: "asc" },
       include: {
         beneficiarios: {
-          where: { activo: true },
+          // Una participación inactiva con movimientos esta semana también se
+          // muestra: un pago real nunca debe quedar fuera de los totales.
+          where: { OR: [{ activo: true }, { movimientos: { some: { semanaId } } }] },
           orderBy: { beneficiario: { nombre: "asc" } },
           include: {
             beneficiario: { include: { proveedor: true } },
             movimientos: {
-              where: { semanaId },
+              // Un pago de administración interna cancelado (la persona salió
+              // del reparto antes de pagarse) no se muestra; queda en bitácora.
+              where: { semanaId, NOT: { origen: "ADMINISTRACION_INTERNA", estatusAprobacion: "CANCELADO" } },
+              orderBy: { createdAt: "asc" },
               include: {
+                saldosTrasladados: { select: { semana: { select: { numero: true, anio: true } } }, orderBy: { createdAt: "asc" } },
+                movimientoOrigenSaldo: {
+                  select: { montoEntreSemana: true, montoFinSemana: true, semana: { select: { numero: true, anio: true } } },
+                },
                 corte: {
                   select: {
                     id: true,
@@ -234,13 +276,21 @@ export async function obtenerReporteSemana(
         const montoEntreSemana = movimiento
           ? Number(movimiento.montoEntreSemana)
           : 0;
-        const montoFinSemana = movimiento ? Number(movimiento.montoFinSemana) : 0;
+        const importeOriginal = movimiento ? deCentavos(aCentavos(montoEntreSemana + Number(movimiento.montoFinSemana))) : 0;
         const estatusAprobacion = movimiento?.estatusAprobacion ?? null;
         const estatusPago = movimiento?.estatusPago ?? null;
         const movimientoId = movimiento?.id ?? null;
         const origen = movimiento?.origen ?? null;
         const fechaPago = movimiento?.fechaPago ? movimiento.fechaPago.toISOString() : null;
-        const reposicion = resumirReposicion(movimiento, montoEntreSemana + montoFinSemana);
+        const reposicion = resumirReposicion(movimiento, importeOriginal);
+        const montoPagado = movimiento?.montoPagado == null ? null : Number(movimiento.montoPagado);
+        // «Fin de semana» y los totales usan lo realmente pagado una vez
+        // liquidado con monto (ver importeEnTotales): un saldo trasladado
+        // cuenta una sola vez, en la semana a la que pasó.
+        const montoFinSemana = deCentavos(
+          aCentavos(importeEnTotales({ importe: importeOriginal, montoPagado, estatusPago })) - aCentavos(montoEntreSemana)
+        );
+        const { pago, administracionInterna } = detallePago(movimiento, importeOriginal, montoPagado, reposicion);
 
         if (bp.beneficiario.tipo === "CONTRATISTA") {
           // Fuente de verdad: si el contratista ya tiene ContratoContratista
@@ -287,6 +337,8 @@ export async function obtenerReporteSemana(
             estatusPago,
             fechaPago,
             reposicion,
+            pago,
+            administracionInterna,
           });
         } else if (bp.beneficiario.tipo === "PROVEEDOR") {
           proveedores.push({
@@ -301,6 +353,8 @@ export async function obtenerReporteSemana(
             estatusPago,
             fechaPago,
             reposicion,
+            pago,
+            administracionInterna,
           });
         } else {
           administracion.push({
@@ -316,6 +370,8 @@ export async function obtenerReporteSemana(
             estatusPago,
             fechaPago,
             reposicion,
+            pago,
+            administracionInterna,
           });
         }
       }
@@ -350,6 +406,72 @@ export async function obtenerReporteSemana(
       pendienteSemana,
     };
   });
+}
+
+const etiquetaSemana = (s: { numero: number; anio: number }) => `Semana ${s.numero} · ${s.anio}`;
+
+function detallePago(
+  movimiento: {
+    estatusPago: EstatusPago;
+    resultadoLiquidacion: ResultadoLiquidacion | null;
+    saldoTrasladado: unknown;
+    saldosTrasladados: { semana: { numero: number; anio: number } }[];
+    movimientoOrigenSaldo: { montoEntreSemana: unknown; montoFinSemana: unknown; semana: { numero: number; anio: number } } | null;
+    origen: OrigenMovimientoSemanal;
+    baseAdministracion: unknown;
+    porcentajeAdministracionInterna: unknown;
+    estimacionesOrigen: unknown;
+    importeRecalculado: unknown;
+    posibleDuplicado: boolean;
+  } | null,
+  importeOriginal: number,
+  montoPagado: number | null,
+  reposicion: ResumenReposicionFila | null
+): CamposPago {
+  if (!movimiento) {
+    return {
+      pago: { importeOriginal: 0, montoPagado: null, diferencia: null, saldoPendiente: 0, resultado: null, saldoTrasladado: null, trasladadoA: null, saldoDe: null },
+      administracionInterna: null,
+    };
+  }
+  const liquidado = movimiento.estatusPago === "LIQUIDADO";
+  // Liquidado antes de este cambio (sin monto): se pagó su importe.
+  const pagado = liquidado ? (montoPagado ?? importeOriginal) : null;
+  const saldoPendiente =
+    movimiento.estatusPago === "PENDIENTE_PAGO" ? (reposicion ? reposicion.saldoPendiente : importeOriginal) : 0;
+  const origenSaldo = movimiento.movimientoOrigenSaldo;
+  const trasladado = movimiento.saldosTrasladados[0]?.semana ?? null;
+  const pago: DetallePagoFila = {
+    importeOriginal,
+    montoPagado: pagado,
+    diferencia: pagado === null ? null : deCentavos(aCentavos(pagado) - aCentavos(importeOriginal)),
+    saldoPendiente,
+    resultado: movimiento.resultadoLiquidacion,
+    saldoTrasladado: movimiento.saldoTrasladado == null ? null : Number(movimiento.saldoTrasladado),
+    trasladadoA: trasladado ? etiquetaSemana(trasladado) : null,
+    saldoDe: origenSaldo
+      ? {
+          semana: etiquetaSemana(origenSaldo.semana),
+          importeOriginal: deCentavos(aCentavos(Number(origenSaldo.montoEntreSemana) + Number(origenSaldo.montoFinSemana))),
+        }
+      : null,
+  };
+  const administracionInterna: DetalleAdministracionInternaFila | null =
+    movimiento.origen === "ADMINISTRACION_INTERNA"
+      ? {
+          base: Number(movimiento.baseAdministracion ?? 0),
+          porcentaje: Number(movimiento.porcentajeAdministracionInterna ?? 0),
+          estimaciones: Array.isArray(movimiento.estimacionesOrigen)
+            ? (movimiento.estimacionesOrigen as { numero: number | null; administracion: number }[]).map((e) => ({
+                numero: e.numero,
+                administracion: Number(e.administracion),
+              }))
+            : [],
+          importeRecalculado: movimiento.importeRecalculado == null ? null : Number(movimiento.importeRecalculado),
+          posibleDuplicado: movimiento.posibleDuplicado,
+        }
+      : null;
+  return { pago, administracionInterna };
 }
 
 function resumirReposicion(

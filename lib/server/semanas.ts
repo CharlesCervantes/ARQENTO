@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/server/db";
+import type { Prisma } from "@/lib/generated/prisma/client";
 
 // Número de semana ISO-8601 (lunes = inicio de semana, la semana que
 // contiene el primer jueves del año es la semana 1).
@@ -45,13 +46,38 @@ function rangoSemana(fecha: Date): {
 // Recibe cualquier fecha de referencia (no solo "hoy") para poder navegar a
 // semanas anteriores o siguientes reutilizando el mismo cálculo de rango.
 export async function obtenerOCrearSemana(empresaId: string, fechaReferencia: Date) {
+  return obtenerOCrearSemanaTx(db, empresaId, fechaReferencia);
+}
+
+// Misma semana, dentro de una transacción (p. ej. trasladar un saldo a la
+// semana siguiente al liquidar).
+export async function obtenerOCrearSemanaTx(
+  cliente: Prisma.TransactionClient,
+  empresaId: string,
+  fechaReferencia: Date
+) {
   const { numero, anio, fechaInicio, fechaFin } = rangoSemana(fechaReferencia);
 
-  return db.semana.upsert({
+  return cliente.semana.upsert({
     where: { empresaId_numero_anio: { empresaId, numero, anio } },
     update: {},
     create: { empresaId, numero, anio, fechaInicio, fechaFin },
   });
+}
+
+// Semanas de ARQENTO alrededor de una fecha, para elegir desde cuándo rige
+// algo (p. ej. la Administración interna de una obra). Valor = fecha de inicio
+// como parámetro YYYY-MM-DD (ver fechaAParametro); no crea filas de Semana.
+export function semanasAlrededorDe(fecha: Date, antes: number, despues: number) {
+  const opciones: { valor: string; etiqueta: string }[] = [];
+  const base = lunesDeLaSemana(fecha);
+  for (let i = -antes; i <= despues; i++) {
+    const d = new Date(base);
+    d.setDate(d.getDate() + i * 7);
+    const r = rangoSemana(d);
+    opciones.push({ valor: fechaAParametro(r.fechaInicio), etiqueta: formatearRangoSemana(r) });
+  }
+  return opciones;
 }
 
 export async function obtenerOCrearSemanaActual(empresaId: string) {

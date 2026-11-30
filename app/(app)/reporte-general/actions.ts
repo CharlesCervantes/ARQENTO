@@ -42,6 +42,10 @@ export async function liquidarMovimientoAction(
       metodoPago: formData.get("metodoPago"),
       referenciaPago: opcional(formData.get("referenciaPago")),
       notasPago: opcional(formData.get("notasPago")),
+    }, {
+      montoPagado: opcional(formData.get("montoPagado")),
+      decision: opcional(formData.get("decision")),
+      pendienteMostrado: opcional(formData.get("pendienteMostrado")),
     });
   } catch (error) {
     return { error: mensajeError(error) };

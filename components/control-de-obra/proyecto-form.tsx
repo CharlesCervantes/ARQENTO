@@ -3,8 +3,11 @@
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { FileInput } from "@/components/ui/file-input";
 import type { FormState } from "@/app/(app)/control-de-obra/actions";
+import {
+  AdministracionInternaCampos,
+  type AdministracionInternaFormulario,
+} from "./administracion-interna-campos";
 
 const TIPOS = [
   { value: "FORMAL", label: "Obra formal" },
@@ -23,6 +26,9 @@ const ESQUEMA_LABEL: Record<string, string> = {
   ADMINISTRACION: "Administración",
 };
 
+const CAMPO_CLASE =
+  "w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15";
+
 type ValoresProyecto = {
   nombre: string;
   tipo: string;
@@ -40,6 +46,10 @@ type ValoresProyecto = {
   supervisorUsuarioId?: string | null;
 };
 
+// Un solo formulario para Nuevo proyecto y Editar proyecto (diciembre 2026):
+// mismas secciones, etiquetas, orden y validaciones. Lo único que cambia por
+// modo son las reglas que dependen de datos ya registrados (esquema bloqueado o
+// con confirmación) y el esquema obligatorio al crear una obra formal.
 export function ProyectoForm({
   action,
   modo,
@@ -48,20 +58,15 @@ export function ProyectoForm({
   esquemaBloqueado = false,
   requiereConfirmacionEsquema = false,
   puedeVerPrivado = false,
-  imagenUrlActual = null,
   supervisoresDisponibles = [],
+  administracionInterna = null,
 }: {
   action: (state: FormState, formData: FormData) => Promise<FormState>;
   modo: "crear" | "editar";
   valoresIniciales?: ValoresProyecto;
   textoBoton: string;
-  // Usuarios activos con rol Supervisor de la empresa — solo se pide/muestra
-  // en modo "editar" (Contratistas: Control Contractual + Estimaciones,
-  // septiembre 2026). No obligatorio.
+  // Usuarios activos con rol Supervisor de la empresa. No obligatorio.
   supervisoresDisponibles?: { id: string; nombre: string }[];
-  // Imagen de portada actual (solo modo "editar") — Inicio: dashboard
-  // ejecutivo, agosto 2026.
-  imagenUrlActual?: string | null;
   // Solo aplica en modo "editar" — el proyecto ya tiene información
   // contractual y ya tenía un esquema definido: no se puede volver a tocar
   // (sección 4 del rediseño, agosto 2026).
@@ -72,11 +77,12 @@ export function ProyectoForm({
   // confirmación explícita antes de guardar (sección 3 del rediseño).
   requiereConfirmacionEsquema?: boolean;
   // Vista privada (ADMIN/DIRECTOR con Vista Privada activa, nunca
-  // Supervisor/Master) — gatea el %Utilidad/%Administración por default, que
-  // es información privada. Independiente de esquemaBloqueado: el selector
-  // de esquema en sí sigue bloqueado igual, pero el porcentaje debe poder
-  // editarse aunque el esquema ya esté fijo (corrección de sesión, agosto 2026).
+  // Supervisor/Master) — gatea el %Utilidad/%Administración privado, que es
+  // información privada. Independiente de esquemaBloqueado.
   puedeVerPrivado?: boolean;
+  // null = el usuario no puede consultar ni editar la Administración interna
+  // (solo Administrador/Director): la sección no se muestra ni se envía.
+  administracionInterna?: AdministracionInternaFormulario | null;
 }) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(
     action,
@@ -88,29 +94,20 @@ export function ProyectoForm({
 
   const esquemaEsObligatorio = modo === "crear" && tipo === "FORMAL";
   const mostrarConfirmacion = requiereConfirmacionEsquema && esquema !== "";
+  // Gastos de Empresa (Oficina) no es una obra: sin supervisor ni reparto de
+  // administración de estimaciones.
+  const esObra = tipo !== "OFICINA";
 
   return (
-    <form action={formAction} className="space-y-5">
-      <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+    <form action={formAction} className="space-y-6">
+      <Seccion titulo="Datos del proyecto" primera>
         <div className="sm:col-span-2 lg:col-span-2">
-          <Campo
-            label="Nombre"
-            name="nombre"
-            required
-            defaultValue={valoresIniciales?.nombre}
-          />
+          <Campo label="Nombre" name="nombre" required defaultValue={valoresIniciales?.nombre} />
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">
-            Tipo
-          </label>
-          <select
-            name="tipo"
-            value={tipo}
-            onChange={(e) => setTipo(e.target.value)}
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
-          >
+          <Etiqueta>Tipo</Etiqueta>
+          <select name="tipo" value={tipo} onChange={(e) => setTipo(e.target.value)} className={CAMPO_CLASE}>
             {TIPOS.map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}
@@ -119,55 +116,21 @@ export function ProyectoForm({
           </select>
         </div>
 
-        {modo === "editar" && (
-          <div className="sm:col-span-2 lg:col-span-3">
-            <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">
-              Imagen de portada
-            </label>
-            <div className="flex items-center gap-3">
-              <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-black/[0.05]">
-                {imagenUrlActual ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={imagenUrlActual} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center text-[var(--muted)]">🏗️</div>
-                )}
-              </div>
-              <FileInput
-                name="imagen"
-                accept="image/*"
-                containerClassName="flex-1"
-                className="block w-full text-sm text-[var(--muted)] file:mr-3 file:rounded-lg file:border file:border-[var(--border)] file:bg-[var(--surface)] file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-[var(--foreground)] file:transition-colors file:duration-150 file:ease-out hover:file:bg-black/[0.03]"
-              />
-            </div>
-          </div>
-        )}
-
-        <Campo
-          label="Cliente"
-          name="cliente"
-          defaultValue={valoresIniciales?.cliente ?? undefined}
-        />
-        <Campo
-          label="Ubicación"
-          name="ubicacion"
-          defaultValue={valoresIniciales?.ubicacion ?? undefined}
-        />
+        <Campo label="Cliente" name="cliente" defaultValue={valoresIniciales?.cliente ?? undefined} />
+        <Campo label="Ubicación" name="ubicacion" defaultValue={valoresIniciales?.ubicacion ?? undefined} />
         <Campo
           label="Número de contrato"
           name="numeroContrato"
           defaultValue={valoresIniciales?.numeroContrato ?? undefined}
         />
 
-        {modo === "editar" && (
+        {esObra && (
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">
-              Supervisor responsable
-            </label>
+            <Etiqueta>Supervisor responsable</Etiqueta>
             <select
               name="supervisorUsuarioId"
               defaultValue={valoresIniciales?.supervisorUsuarioId ?? ""}
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+              className={CAMPO_CLASE}
             >
               <option value="">Sin asignar</option>
               {supervisoresDisponibles.map((s) => (
@@ -193,139 +156,129 @@ export function ProyectoForm({
           name="fechaEstimadaTermino"
           defaultValue={valoresIniciales?.fechaEstimadaTermino ?? null}
         />
+      </Seccion>
 
-        <div className="sm:col-span-2 lg:col-span-3 border-t border-[var(--border)] pt-5">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Contrato General
-          </p>
-          <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">
-                Esquema contractual
-                {esquemaEsObligatorio && <span className="text-red-600"> *</span>}
-              </label>
+      <Seccion titulo="Contrato General">
+        <div>
+          <Etiqueta>
+            Esquema contractual
+            {esquemaEsObligatorio && <span className="text-red-600"> *</span>}
+          </Etiqueta>
 
-              {esquemaBloqueado ? (
-                <>
-                  <p className="rounded-lg border border-[var(--border)] bg-black/[0.02] px-3.5 py-2.5 text-sm text-[var(--foreground)]">
-                    {ESQUEMA_LABEL[esquema] ?? "Sin definir"}
-                  </p>
-                  <p className="mt-1.5 text-xs text-[var(--muted)]">
-                    El esquema contractual no puede modificarse porque el proyecto
-                    ya tiene información contractual registrada.
-                  </p>
-                  <input type="hidden" name="esquemaContractual" value={esquema} />
-                </>
-              ) : (
-                <select
-                  name="esquemaContractual"
-                  value={esquema}
-                  required={esquemaEsObligatorio}
-                  onChange={(e) => {
-                    setEsquema(e.target.value);
-                    setConfirmado(false);
-                  }}
-                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
-                >
-                  {ESQUEMAS.map((e) => (
-                    <option key={e.value} value={e.value}>
-                      {e.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {puedeVerPrivado && esquema === "PRECIO_ALZADO" && (
-              <Campo
-                label="% Utilidad por default"
-                name="porcentajeUtilidadDefault"
-                type="number"
-                defaultValue={valoresIniciales?.porcentajeUtilidadDefault ?? undefined}
-              />
-            )}
-            {/* Sin gate de Vista Privada — el % Administración lo usa también
-                el motor operativo (Cliente normal), y el cliente sí puede
-                verlo (a diferencia de %Utilidad de Precio Alzado, que es
-                margen oculto). Gastos cobrables en Estimación Cliente,
-                agosto 2026. */}
-            {esquema === "ADMINISTRACION" && (
-              <Campo
-                label="% Administración por default"
-                name="porcentajeAdministracionDefault"
-                type="number"
-                defaultValue={valoresIniciales?.porcentajeAdministracionDefault ?? undefined}
-              />
-            )}
-            {puedeVerPrivado && esquema === "ADMINISTRACION" && (
-              <div>
-                <Campo
-                  label="% Administración privado"
-                  name="porcentajeAdministracionPrivadoDefault"
-                  type="number"
-                  defaultValue={valoresIniciales?.porcentajeAdministracionPrivadoDefault ?? undefined}
-                />
-                <p className="mt-1.5 text-xs text-[var(--muted)]">
-                  Vacío = usa el % Administración por default de la izquierda
-                  en Cliente Priv./Contrato General Privado.
-                </p>
-              </div>
-            )}
-          </div>
-
-          {mostrarConfirmacion && (
-            <div className="enter mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3.5">
-              <p className="text-sm text-amber-900">
-                Este proyecto ya contiene información contractual. Una vez
-                definido el esquema contractual no podrá modificarse de forma
-                normal. Verifica que la selección sea correcta antes de
-                continuar.
+          {esquemaBloqueado ? (
+            <>
+              <p className="rounded-lg border border-[var(--border)] bg-black/[0.02] px-3.5 py-2.5 text-sm text-[var(--foreground)]">
+                {ESQUEMA_LABEL[esquema] ?? "Sin definir"}
               </p>
-              <label className="mt-2.5 flex items-center gap-2 text-sm text-amber-900">
-                <input
-                  type="checkbox"
-                  name="confirmarEsquemaConDatos"
-                  required={mostrarConfirmacion}
-                  checked={confirmado}
-                  onChange={(e) => setConfirmado(e.target.checked)}
-                />
-                Confirmo que la selección es correcta.
-              </label>
-            </div>
+              <p className="mt-1.5 text-xs text-[var(--muted)]">
+                El esquema contractual no puede modificarse porque el proyecto ya tiene información
+                contractual registrada.
+              </p>
+              <input type="hidden" name="esquemaContractual" value={esquema} />
+            </>
+          ) : (
+            <select
+              name="esquemaContractual"
+              value={esquema}
+              required={esquemaEsObligatorio}
+              onChange={(e) => {
+                setEsquema(e.target.value);
+                setConfirmado(false);
+              }}
+              className={CAMPO_CLASE}
+            >
+              {ESQUEMAS.map((e) => (
+                <option key={e.value} value={e.value}>
+                  {e.label}
+                </option>
+              ))}
+            </select>
           )}
         </div>
 
+        {puedeVerPrivado && esquema === "PRECIO_ALZADO" && (
+          <Campo
+            label="% Utilidad por default"
+            name="porcentajeUtilidadDefault"
+            type="number"
+            defaultValue={valoresIniciales?.porcentajeUtilidadDefault ?? undefined}
+          />
+        )}
+        {/* Sin gate de Vista Privada — el % Administración lo usa también el
+            motor operativo (Cliente normal), y el cliente sí puede verlo. */}
+        {esquema === "ADMINISTRACION" && (
+          <div>
+            <Campo
+              label="% Administración por default"
+              name="porcentajeAdministracionDefault"
+              type="number"
+              defaultValue={valoresIniciales?.porcentajeAdministracionDefault ?? undefined}
+            />
+            <p className="mt-1.5 text-xs text-[var(--muted)]">
+              Administración del contrato que se cobra en la estimación General.
+            </p>
+          </div>
+        )}
+        {puedeVerPrivado && esquema === "ADMINISTRACION" && (
+          <div>
+            <Campo
+              label="% Administración privado"
+              name="porcentajeAdministracionPrivadoDefault"
+              type="number"
+              defaultValue={valoresIniciales?.porcentajeAdministracionPrivadoDefault ?? undefined}
+            />
+            <p className="mt-1.5 text-xs text-[var(--muted)]">
+              Vacío = usa el % Administración por default en Cliente Priv./Contrato General Privado.
+            </p>
+          </div>
+        )}
+
+        {mostrarConfirmacion && (
+          <div className="enter rounded-lg border border-amber-200 bg-amber-50 p-3.5 sm:col-span-2 lg:col-span-3">
+            <p className="text-sm text-amber-900">
+              Este proyecto ya contiene información contractual. Una vez definido el esquema
+              contractual no podrá modificarse de forma normal. Verifica que la selección sea
+              correcta antes de continuar.
+            </p>
+            <label className="mt-2.5 flex items-center gap-2 text-sm text-amber-900">
+              <input
+                type="checkbox"
+                name="confirmarEsquemaConDatos"
+                required={mostrarConfirmacion}
+                checked={confirmado}
+                onChange={(e) => setConfirmado(e.target.checked)}
+              />
+              Confirmo que la selección es correcta.
+            </label>
+          </div>
+        )}
+      </Seccion>
+
+      {administracionInterna && esObra && (
+        <section className="border-t border-[var(--border)] pt-5">
+          <TituloSeccion>Administración interna</TituloSeccion>
+          <AdministracionInternaCampos datos={administracionInterna} />
+        </section>
+      )}
+
+      <Seccion titulo="Descripción y notas">
         <div className="sm:col-span-2 lg:col-span-3">
-          <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">
-            Descripción
-          </label>
+          <Etiqueta>Descripción</Etiqueta>
           <textarea
             name="descripcion"
             rows={3}
             defaultValue={valoresIniciales?.descripcion ?? undefined}
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+            className={CAMPO_CLASE}
           />
         </div>
-
-        {modo === "editar" && (
-          <div className="sm:col-span-2 lg:col-span-3">
-            <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">
-              Notas
-            </label>
-            <textarea
-              name="notas"
-              rows={2}
-              defaultValue={valoresIniciales?.notas ?? undefined}
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
-            />
-          </div>
-        )}
-      </div>
+        <div className="sm:col-span-2 lg:col-span-3">
+          <Etiqueta>Notas</Etiqueta>
+          <textarea name="notas" rows={2} defaultValue={valoresIniciales?.notas ?? undefined} className={CAMPO_CLASE} />
+        </div>
+      </Seccion>
 
       {state?.error && (
-        <p className="enter rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {state.error}
-        </p>
+        <p className="enter rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{state.error}</p>
       )}
 
       <Button type="submit" disabled={pending}>
@@ -333,6 +286,33 @@ export function ProyectoForm({
       </Button>
     </form>
   );
+}
+
+function TituloSeccion({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">{children}</p>
+  );
+}
+
+function Seccion({
+  titulo,
+  primera = false,
+  children,
+}: {
+  titulo: string;
+  primera?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className={primera ? "" : "border-t border-[var(--border)] pt-5"}>
+      <TituloSeccion>{titulo}</TituloSeccion>
+      <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
+    </section>
+  );
+}
+
+function Etiqueta({ children }: { children: React.ReactNode }) {
+  return <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">{children}</label>;
 }
 
 function Campo({
@@ -350,10 +330,14 @@ function Campo({
 }) {
   return (
     <div>
-      <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">
-        {label}
-      </label>
-      <Input name={name} defaultValue={defaultValue} required={required} type={type} />
+      <Etiqueta>{label}</Etiqueta>
+      <Input
+        name={name}
+        defaultValue={defaultValue}
+        required={required}
+        type={type}
+        step={type === "number" ? "any" : undefined}
+      />
     </div>
   );
 }
@@ -376,18 +360,10 @@ function CampoFechaOpcional({
 
   return (
     <div>
-      <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">
-        {label}
-      </label>
+      <Etiqueta>{label}</Etiqueta>
       {definida ? (
         <div className="flex items-center gap-2">
-          <Input
-            type="date"
-            name={name}
-            value={valor}
-            onChange={(e) => setValor(e.target.value)}
-            className="flex-1"
-          />
+          <Input type="date" name={name} value={valor} onChange={(e) => setValor(e.target.value)} className="flex-1" />
           <button
             type="button"
             onClick={() => {

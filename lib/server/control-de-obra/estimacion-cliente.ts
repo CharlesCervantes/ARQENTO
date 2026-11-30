@@ -1594,6 +1594,14 @@ export async function emitirEstimacion(
       await aplicarFondoAEstimacionTx(tx, { empresaId, proyectoId, usuarioId: usuario.id }, actualizada.id);
     }
 
+    // Administración interna (diciembre 2026): emitir la estimación General
+    // confirma su importe de administración; en la misma transacción se
+    // generan los pagos de la semana en Reporte General.
+    if (capaRow.capa === "OPERATIVO") {
+      const { sincronizarAdministracionInternaSemanaTx } = await import("@/lib/server/reporte-general/administracion-interna");
+      await sincronizarAdministracionInternaSemanaTx(tx, { empresaId, usuarioId: usuario.id }, proyectoId, capaRow.estimacionCliente.semanaId);
+    }
+
     return actualizada;
   });
 }

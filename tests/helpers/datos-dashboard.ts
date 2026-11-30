@@ -119,6 +119,7 @@ export function datosDePrueba(): DatosDashboard {
     movimientosSemanales: [
       {
         montoFinSemana: dec(400000),
+        montoPagado: null,
         estatusAprobacion: "APROBADO",
         estatusPago: "LIQUIDADO",
         fechaPago: fecha(10, 6),
@@ -128,6 +129,7 @@ export function datosDePrueba(): DatosDashboard {
       },
       {
         montoFinSemana: dec(120000),
+        montoPagado: null,
         estatusAprobacion: "APROBADO",
         estatusPago: "PENDIENTE_PAGO",
         fechaPago: null,
@@ -137,6 +139,7 @@ export function datosDePrueba(): DatosDashboard {
       },
       {
         montoFinSemana: dec(50000),
+        montoPagado: null,
         estatusAprobacion: "APROBADO",
         estatusPago: "LIQUIDADO",
         fechaPago: fecha(10, 7),

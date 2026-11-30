@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/server/auth/dal";
-import { puedeAdministrarProyectos, puedeVerContratoGeneralPrivado } from "@/lib/server/permisos";
+import {
+  puedeAdministrarProyectos,
+  puedeGestionarAdministracionInterna,
+  puedeVerContratoGeneralPrivado,
+} from "@/lib/server/permisos";
+import { obtenerAdministracionInterna } from "@/lib/server/reporte-general/administracion-interna";
 import {
   obtenerProyecto,
   proyectoTieneInformacionContractual,
@@ -51,7 +56,10 @@ export default async function EditarProyectoPage({
   // agosto 2026).
   const puedeVerPrivado = puedeVerContratoGeneralPrivado(usuario);
 
-  const supervisoresDisponibles = await listarSupervisoresDisponibles(usuario);
+  const [supervisoresDisponibles, administracionInterna] = await Promise.all([
+    listarSupervisoresDisponibles(usuario),
+    puedeGestionarAdministracionInterna(usuario) ? obtenerAdministracionInterna(usuario, id) : Promise.resolve(null),
+  ]);
 
   const accionConId = editarProyectoAction.bind(null, id);
 
@@ -78,8 +86,8 @@ export default async function EditarProyectoPage({
           esquemaBloqueado={esquemaBloqueado}
           requiereConfirmacionEsquema={requiereConfirmacionEsquema}
           puedeVerPrivado={puedeVerPrivado}
-          imagenUrlActual={proyecto.imagenRef ? `/api/control-de-obra/proyectos/${id}/imagen` : null}
           supervisoresDisponibles={supervisoresDisponibles}
+          administracionInterna={administracionInterna}
           valoresIniciales={{
             nombre: proyecto.nombre,
             tipo: proyecto.tipo,
