@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireSession } from "@/lib/server/auth/dal";
 import { obtenerProyecto } from "@/lib/server/control-de-obra/proyectos";
+import { puedeAdministrarProyectos } from "@/lib/server/permisos";
 import { Card } from "@/components/ui/card";
 import { formatearFecha } from "@/lib/fecha";
 
@@ -63,6 +64,9 @@ export default async function ResumenProyectoPage({
           </div>
         )}
 
+        {/* Solo quien puede editar la información general (Administrador,
+            Director, Master) ve el acceso; el Supervisor la consulta. */}
+        {puedeAdministrarProyectos(usuario) && (
         <div className="mt-4 border-t border-[var(--border)] pt-4">
           <Link
             href={`/control-de-obra/${id}/editar`}
@@ -71,6 +75,7 @@ export default async function ResumenProyectoPage({
             Editar información general →
           </Link>
         </div>
+        )}
       </Card>
     </div>
   );

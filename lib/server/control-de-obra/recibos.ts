@@ -640,7 +640,7 @@ export async function generarRecibo(
 
   return db.$transaction(async (tx) => {
     const corte = await tx.corteSemanal.findFirst({
-      where: { id: corteSemanalId, empresaId },
+      where: { id: corteSemanalId, empresaId, proyecto: filtroObrasVisibles(usuario) },
       include: {
         recibos: { where: { estatus: "VIGENTE" } },
         beneficiarioProyecto: {
@@ -767,6 +767,23 @@ const EvidenciaSchema = z.object({
   fechaRecepcion: z.coerce.date().optional().nullable(),
 });
 
+// Antes de subir un archivo: el usuario puede gestionar este recibo (permiso,
+// obra visible) y sigue vigente. Evita dejar archivos huérfanos en el
+// almacenamiento por un intento sin permiso.
+export async function exigirReciboParaEvidencia(usuario: UsuarioSesion, reciboId: string) {
+  const empresaId = requerirGestionarRecibos(usuario);
+  const recibo = await db.reciboPago.findFirst({
+    where: { id: reciboId, empresaId, corteSemanal: { proyecto: filtroObrasVisibles(usuario) } },
+    select: { estatus: true },
+  });
+  if (!recibo) throw new RegistroNoEncontradoError("El recibo");
+  if (recibo.estatus !== "VIGENTE") {
+    throw new ValidacionError(
+      "Este recibo ya no está vigente (fue reemplazado por uno más reciente) — la evidencia debe subirse sobre el recibo vigente actual."
+    );
+  }
+}
+
 export async function registrarEvidenciaRecibo(
   usuario: UsuarioSesion,
   reciboId: string,
@@ -775,7 +792,9 @@ export async function registrarEvidenciaRecibo(
   const empresaId = requerirGestionarRecibos(usuario);
   const datos = EvidenciaSchema.parse(datosCrudos);
 
-  const recibo = await db.reciboPago.findFirst({ where: { id: reciboId, empresaId } });
+  const recibo = await db.reciboPago.findFirst({
+    where: { id: reciboId, empresaId, corteSemanal: { proyecto: filtroObrasVisibles(usuario) } },
+  });
   if (!recibo) throw new RegistroNoEncontradoError("El recibo");
   if (recibo.estatus !== "VIGENTE") {
     throw new ValidacionError(
@@ -993,8 +1012,9 @@ export async function obtenerDatosPdfRecibosSemana(
     select: { id: true, recibos: { where: { estatus: "VIGENTE" }, select: { id: true } } },
   });
 
-  // Quien solo puede ver (Supervisor) descarga los recibos que ya existen;
-  // nunca genera folios nuevos al descargar.
+  // Quien puede gestionar recibos (Administración y, en sus obras, el
+  // Supervisor) genera los que falten al descargar; quien solo puede ver
+  // descarga los que ya existen, sin generar folios.
   const puedeGenerar = puedeGestionarRecibos(usuario);
   const datos: DatosPdfRecibo[] = [];
   for (const corte of cortes) {
@@ -1002,7 +1022,7 @@ export async function obtenerDatosPdfRecibosSemana(
     if (reciboId) datos.push(await obtenerDatosPdfRecibo(usuario, reciboId));
   }
   if (datos.length === 0) {
-    throw new ValidacionError("Todavía no hay recibos generados esta semana. Un Administrador o Director los genera.");
+    throw new ValidacionError("Todavía no hay recibos generados esta semana.");
   }
   return datos;
 }

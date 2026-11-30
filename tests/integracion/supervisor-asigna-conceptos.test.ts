@@ -1,7 +1,7 @@
 import { after, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { db } from "@/lib/server/db";
-import { asignarConcepto, crearContratoContratista, quitarConceptoAsignado } from "@/lib/server/control-de-obra/estructura-contractual";
+import { asignarConcepto, crearContratoContratista, editarContratoContratista, quitarConceptoAsignado } from "@/lib/server/control-de-obra/estructura-contractual";
 import { cerrarSemana } from "@/lib/server/control-de-obra/cierre-semana";
 import { cambiarEstatusAprobacionAvance, guardarAvanceSemanal } from "@/lib/server/control-de-obra/avance";
 import { usuarioDePrueba } from "../helpers/usuarios";
@@ -58,14 +58,43 @@ describe("Supervisor asigna y quita conceptos", () => {
     assert.equal(await db.contratoConcepto.count(), 1);
   });
 
-  test("sin acceso a la obra, otra empresa u otro proyecto: nada; crear contratos sigue vedado", async () => {
+  test("sin acceso a la obra, otra empresa u otro proyecto: nada", async () => {
     const a = await asignarConcepto(admin, contrato, { conceptoId: C });
     await assert.rejects(quitarConceptoAsignado(adminAjeno, PROYECTO, a.id));
     await assert.rejects(quitarConceptoAsignado(adminAjeno, PROYECTO_AJENO, a.id));
-    await assert.rejects(crearContratoContratista(sup, PROYECTO, { nombreNuevoContratista: "Z" }));
     await db.accesoObra.deleteMany();
+    await assert.rejects(crearContratoContratista(sup, PROYECTO, { nombreNuevoContratista: "Z" }));
     await assert.rejects(quitarConceptoAsignado(sup, PROYECTO, a.id));
     await quitarConceptoAsignado(admin, PROYECTO, a.id);
     await assert.rejects(asignarConcepto(sup, contrato, { conceptoId: C }));
+  });
+});
+
+// Diciembre 2026 (decisión de Charles): el Supervisor gestiona los
+// contratistas de sus obras: los agrega (existentes o nuevos en el catálogo)
+// y edita los datos del contrato.
+describe("Supervisor gestiona contratistas de su obra", () => {
+  test("agrega un contratista nuevo y uno existente, y edita el contrato; queda bitácora", async () => {
+    const nuevo = await crearContratoContratista(sup, PROYECTO, { nombreNuevoContratista: "Herrería ficticia", descripcion: "Herrería" });
+    const benef = await db.beneficiario.findFirstOrThrow({ where: { nombre: "Herrería ficticia" }, include: { contratista: true } });
+    assert.deepEqual([benef.tipo, benef.empresaId, benef.contratista?.descripcion], ["CONTRATISTA", EMPRESA, "Herrería"]);
+
+    const existente = await db.beneficiario.create({ data: { empresaId: EMPRESA, tipo: "CONTRATISTA", nombre: "Electricista ficticio" } });
+    const k2 = await crearContratoContratista(sup, PROYECTO, { beneficiarioId: existente.id, descripcion: "Electricidad" });
+    await asignarConcepto(sup, k2.id, { conceptoId: C });
+
+    const editado = await editarContratoContratista(sup, nuevo.id, { numeroContrato: "H-01", descripcion: "Herrería y cancelería" });
+    assert.deepEqual([editado.numeroContrato, editado.descripcion], ["H-01", "Herrería y cancelería"]);
+    const log = await db.registroAuditoria.findMany({ where: { entidad: "ContratoContratista", entidadId: nuevo.id }, orderBy: { createdAt: "asc" } });
+    assert.deepEqual(log.map((l) => [l.accion, l.usuarioId]), [["CREAR", sup.id], ["EDITAR", sup.id]]);
+  });
+
+  test("en una obra que no tiene asignada no agrega ni edita", async () => {
+    await db.proyecto.create({ data: { id: "obra-sin-acceso-k", empresaId: EMPRESA, nombre: "Obra sin acceso (ficticia)" } });
+    await assert.rejects(crearContratoContratista(sup, "obra-sin-acceso-k", { nombreNuevoContratista: "Z" }), /no existe|no pertenece/);
+    const ajeno = await crearContratoContratista(admin, "obra-sin-acceso-k", { nombreNuevoContratista: "Y" });
+    await assert.rejects(editarContratoContratista(sup, ajeno.id, { descripcion: "cambio" }), /no existe|no encontrad/i);
+    assert.equal((await db.contratoContratista.findUniqueOrThrow({ where: { id: ajeno.id } })).descripcion, null);
+    await assert.rejects(crearContratoContratista(adminAjeno, PROYECTO, { nombreNuevoContratista: "W" }));
   });
 });

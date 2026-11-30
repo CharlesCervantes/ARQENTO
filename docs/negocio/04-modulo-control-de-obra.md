@@ -132,6 +132,18 @@ NO debe tener acceso a precios financieros privados.
 > avance), pero no el Contrato General Privado (Indirectos, Herramienta, %
 > utilidad/administración, precio final al cliente, márgenes comerciales).
 
+**Diciembre 2026 (decisión de Charles) — Contratistas y Resumen, solo en
+sus obras asignadas:**
+
+- **Contratistas, gestión completa:**
+  - agregar contratistas, eligiendo uno del catálogo o dando de alta uno nuevo (queda en el catálogo de la empresa), y editar los datos del contrato;
+  - asignar y quitar conceptos;
+  - ver estimaciones;
+  - generar el recibo de un corte (asigna el siguiente folio de la empresa), descargarlo y subir el firmado.
+- **Bitácora:** queda quién hizo cada operación.
+- **Excepción que se mantiene:** quitar un concepto con avance aprobado sigue siendo de Administración/Dirección; uno que ya está en un corte no lo quita nadie.
+- **Resumen del proyecto:** el Supervisor consulta la información general, pero no ve «Editar información general». La página de edición ya lo rechazaba en el servidor.
+
 ---
 
 ## Administrador — actualmente Charles

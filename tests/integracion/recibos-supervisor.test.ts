@@ -10,13 +10,15 @@ import {
   obtenerHistorialCortesPorProyecto,
   obtenerRefEvidenciaRecibo,
   registrarEvidenciaRecibo,
+  exigirReciboParaEvidencia,
 } from "@/lib/server/control-de-obra/recibos";
 import { obtenerReporteSemana } from "@/lib/server/reporte-general/queries";
 import { BENEFICIARIO, EMPRESA, PROYECTO, SEMANA, admin, baseLimpiaConDatos, crearGasto, supervisor } from "./apoyo/base";
 
 // Noviembre 2026 (decisión de Charles): el Supervisor ve las estimaciones de
-// sus contratistas y descarga sus recibos — solo de sus obras —, pero no
-// genera recibos ni sube el firmado. Y en Reporte General, Administración
+// sus contratistas y descarga sus recibos — solo de sus obras. Diciembre 2026
+// (decisión de Charles): también genera recibos y sube el firmado, solo en
+// sus obras. Y en Reporte General, Administración
 // muestra el concepto, y una reposición muestra de qué gastos es.
 // Contra PostgreSQL real; datos ficticios.
 
@@ -86,29 +88,39 @@ describe("Supervisor: recibos y estimaciones de sus obras", () => {
     await assert.rejects(obtenerHistorialCortesPorProyecto(supervisor, OBRA_SIN_ACCESO));
   });
 
-  test("no genera recibos ni sube el firmado", async () => {
+  test("genera el recibo y sube el firmado en su obra; queda quién lo hizo", async () => {
     await corte("c1");
-    await assert.rejects(generarRecibo(supervisor, "c1"), (e: Error) => e.name === "SinPermisoError" || /permiso/i.test(e.message));
-    const recibo = await generarRecibo(admin, "c1");
-    await assert.rejects(
-      registrarEvidenciaRecibo(supervisor, recibo.id, { archivoEvidenciaRef: "x", archivoEvidenciaNombre: "x.pdf", fechaRecepcion: "2026-10-09" }),
-      (e: Error) => e.name === "SinPermisoError" || /permiso/i.test(e.message)
-    );
+    const recibo = await generarRecibo(supervisor, "c1");
+    assert.match(recibo.folio, /\S/);
+    const guardado = await db.reciboPago.findUniqueOrThrow({ where: { id: recibo.id } });
+    assert.equal(guardado.generadoPorId, supervisor.id);
+    await exigirReciboParaEvidencia(supervisor, recibo.id);
+    await registrarEvidenciaRecibo(supervisor, recibo.id, { archivoEvidenciaRef: "recibos/x/firmado.pdf", archivoEvidenciaNombre: "firmado.pdf", fechaRecepcion: "2026-10-09" });
+    const firmado = await db.reciboPago.findUniqueOrThrow({ where: { id: recibo.id } });
+    assert.deepEqual([firmado.archivoEvidenciaNombre, firmado.subidoPorId], ["firmado.pdf", supervisor.id]);
+    assert.equal(await db.registroAuditoria.count({ where: { entidad: "ReciboPago", entidadId: recibo.id, usuarioId: supervisor.id } }) >= 1, true);
   });
 
-  test("«Descargar todos»: el Supervisor solo baja los que ya existen; nunca crea folios", async () => {
-    await corte("c1");
-    await assert.rejects(obtenerDatosPdfRecibosSemana(supervisor, PROYECTO, SEMANA), /Todavía no hay recibos generados/);
-    assert.equal(await db.reciboPago.count(), 0);
+  test("no genera ni sube el firmado en una obra que no tiene asignada", async () => {
+    await db.proyecto.create({ data: { id: OBRA_SIN_ACCESO, empresaId: EMPRESA, nombre: "Obra sin acceso (ficticia)" } });
+    await corte("c-otra", OBRA_SIN_ACCESO);
+    await assert.rejects(generarRecibo(supervisor, "c-otra"), /no existe|no encontrad/i);
+    const recibo = await generarRecibo(admin, "c-otra");
+    await assert.rejects(exigirReciboParaEvidencia(supervisor, recibo.id), /no existe|no encontrad/i);
+    await assert.rejects(
+      registrarEvidenciaRecibo(supervisor, recibo.id, { archivoEvidenciaRef: "x", archivoEvidenciaNombre: "x.pdf", fechaRecepcion: "2026-10-09" }),
+      /no existe|no encontrad/i
+    );
+    assert.equal((await db.reciboPago.findUniqueOrThrow({ where: { id: recibo.id } })).archivoEvidenciaRef, null);
+  });
 
+  test("«Descargar todos»: el Supervisor genera los que falten de su obra, como Administración", async () => {
+    await corte("c1");
     await generarRecibo(admin, "c1");
     const otro = await corte("c2", PROYECTO, "500.00");
     const datos = await obtenerDatosPdfRecibosSemana(supervisor, PROYECTO, SEMANA);
-    assert.equal(datos.length, 1, "solo el que ya tenía recibo");
-    assert.equal(await db.reciboPago.count({ where: { corteSemanalId: otro.id } }), 0);
-
-    // Administración sí genera el faltante al descargar, como siempre.
-    assert.equal((await obtenerDatosPdfRecibosSemana(admin, PROYECTO, SEMANA)).length, 2);
+    assert.equal(datos.length, 2);
+    assert.equal(await db.reciboPago.count({ where: { corteSemanalId: otro.id, generadoPorId: supervisor.id } }), 1);
   });
 });
 

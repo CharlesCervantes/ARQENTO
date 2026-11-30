@@ -6,6 +6,7 @@ import { registrarAuditoria, registrarAuditoriaTx } from "@/lib/server/auditoria
 import {
   puedeAdministrarProyectos,
   puedeAsignarConceptos,
+  puedeGestionarContratistas,
   puedeEliminarEstructuraContractual,
   puedeVerContratoGeneralPrivado,
 } from "@/lib/server/permisos";
@@ -948,12 +949,19 @@ async function obtenerOCrearParticipacionContratista(
   });
 }
 
+// Administración y, desde diciembre 2026, el Supervisor en sus obras
+// (obtenerProyecto ya rechaza una obra que no tiene asignada).
+function requerirGestorContratistas(usuario: UsuarioSesion): string {
+  if (!puedeGestionarContratistas(usuario) || !usuario.empresa) throw new SinPermisoError();
+  return usuario.empresa.id;
+}
+
 export async function crearContratoContratista(
   usuario: UsuarioSesion,
   proyectoId: string,
   datosCrudos: unknown
 ) {
-  const empresaId = requerirAdmin(usuario);
+  const empresaId = requerirGestorContratistas(usuario);
   await obtenerProyecto(usuario, proyectoId);
   const datos = DatosContratoSchema.parse(datosCrudos);
 
@@ -994,9 +1002,9 @@ export async function editarContratoContratista(
   id: string,
   datosCrudos: unknown
 ) {
-  const empresaId = requerirAdmin(usuario);
+  const empresaId = requerirGestorContratistas(usuario);
   const anterior = await db.contratoContratista.findFirst({
-    where: { id, beneficiarioProyecto: { proyecto: { empresaId } } },
+    where: { id, beneficiarioProyecto: { proyecto: { AND: [{ empresaId }, filtroObrasVisibles(usuario)] } } },
   });
   if (!anterior) throw new RegistroNoEncontradoError("El contrato");
 
