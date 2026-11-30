@@ -7,6 +7,7 @@ import { db } from "@/lib/server/db";
 import { crearProyecto, editarProyecto } from "@/lib/server/control-de-obra/proyectos";
 import {
   obtenerAdministracionInterna,
+  resolverCoincidenciaAdministracionInterna,
   sincronizarAdministracionInternaSemanaTx,
 } from "@/lib/server/reporte-general/administracion-interna";
 import { liquidarMovimiento } from "@/lib/server/reporte-general/liquidar";
@@ -176,11 +177,11 @@ describe("Pagos de administración interna", () => {
       [CHARLES, 650, "APROBADO", "PENDIENTE_PAGO"],
     ]);
     assert.deepEqual([Number(pagos[0].baseAdministracion), Number(pagos[0].porcentajeAdministracionInterna)], [10000, 28.5]);
-    assert.deepEqual(pagos[0].estimacionesOrigen, [{ capaId: general.id, numero: general.numero, administracion: 10000 }]);
+    assert.deepEqual(pagos[0].estimacionesOrigen, [{ id: general.id, tipo: "ARQENTO", numero: general.numero, administracion: 10000 }]);
 
     // Emitir Privado no genera nada más; repetir la generación tampoco.
     await emitirEstimacion(admin, capas.find((c) => c.capa === "PRIVADO")!.id, false);
-    assert.deepEqual(await sincronizar(SEMANA), { base: 10000, creados: 0, actualizados: 0, cancelados: 0, conDiferencia: 0 });
+    assert.deepEqual(await sincronizar(SEMANA), { base: 10000, creados: 0, actualizados: 0, cancelados: 0, conDiferencia: 0, enRevision: 0, importadasSinBase: 0 });
     assert.equal((await pagosAI()).length, 2);
 
     const o = await obra(SEMANA);
@@ -231,27 +232,112 @@ describe("Pagos de administración interna", () => {
 
   test("semana sin estimación General o sin administración: no genera pagos", async () => {
     await configurar([[ANDRES, "28.5"]]);
-    assert.deepEqual(await sincronizar(S43), { base: 0, creados: 0, actualizados: 0, cancelados: 0, conDiferencia: 0 });
+    assert.deepEqual(await sincronizar(S43), { base: 0, creados: 0, actualizados: 0, cancelados: 0, conDiferencia: 0, enRevision: 0, importadasSinBase: 0 });
     await db.proyecto.update({ where: { id: PROYECTO }, data: { porcentajeAdministracionDefault: 0 } });
     const { general } = await emitirGeneral(SEMANA);
     assert.equal(Number(general.montoAdministracionTrabajos), 0);
     assert.equal((await pagosAI()).length, 0);
   });
 
-  test("convive con pagos manuales: señala posible duplicado sin sobrescribirlo", async () => {
+  // Pago manual de la MISMA administración (misma persona, obra, semana e
+  // importe), ya liquidado: se conserva íntegro y el automático queda en
+  // revisión, fuera del pendiente y sin Liquidar.
+  test("pago manual de la misma administración ya liquidado: el automático queda en revisión", async () => {
     const bp = await db.beneficiarioProyecto.create({ data: { beneficiarioId: ANDRES, proyectoId: PROYECTO, puesto: "Supervisión" } });
     const manual = await db.movimientoSemanal.create({
+      data: {
+        beneficiarioProyectoId: bp.id, semanaId: SEMANA, origen: "MANUAL", montoFinSemana: 2850, estatusAprobacion: "APROBADO",
+        estatusPago: "LIQUIDADO", fechaPago: new Date(Date.UTC(2026, 9, 9)), enviadoPorId: admin.id,
+      },
+    });
+    const manualAntes = JSON.stringify(manual);
+    await configurar([[ANDRES, "28.5"]]);
+    await emitirGeneral(SEMANA);
+    const [generado] = await pagosAI(SEMANA);
+    assert.equal(generado.beneficiarioProyectoId, bp.id, "usa la participación existente");
+    assert.deepEqual(
+      [importe(generado), generado.estatusAprobacion, generado.estatusPago, generado.posibleDuplicado, generado.pagoManualCoincidenteId],
+      [2850, "PENDIENTE_VALIDACION", "SIN_MOVIMIENTO", true, manual.id]
+    );
+    assert.equal(JSON.stringify(await db.movimientoSemanal.findUniqueOrThrow({ where: { id: manual.id } })), manualAntes, "el pago manual no cambia");
+
+    const o = await obra(SEMANA);
+    const fila = o.administracion.find((f) => f.movimientoId === generado.id)!;
+    assert.deepEqual([fila.administracionInterna!.enRevision, fila.administracionInterna!.pagoManual?.importe, fila.administracionInterna!.pagoManual?.estatusPago], [true, 2850, "LIQUIDADO"]);
+    const contratistasPendiente = o.contratistas.reduce((t, x) => t + (x.estatusPago === "PENDIENTE_PAGO" ? x.montoFinSemana : 0), 0);
+    assert.equal(o.pendienteSemana, contratistasPendiente, "en revisión no aumenta el pendiente");
+    await assert.rejects(liquidar(generado.id, "2850", "2850.00"), /aprobado/);
+
+    // Repetir no duplica ni lo saca de revisión.
+    assert.equal((await sincronizar(SEMANA)).enRevision, 1);
+    assert.equal((await pagosAI(SEMANA)).length, 1);
+
+    // «Es el mismo pago»: se cancela el automático (no se borra) y no vuelve.
+    await resolverCoincidenciaAdministracionInterna(admin, generado.id, "MISMO_PAGO");
+    await sincronizar(SEMANA);
+    const resuelto = await db.movimientoSemanal.findUniqueOrThrow({ where: { id: generado.id } });
+    assert.deepEqual([resuelto.estatusAprobacion, resuelto.coincidenciaRevisada], ["CANCELADO", true]);
+    assert.equal((await obra(SEMANA)).administracion.some((f) => f.movimientoId === generado.id), false);
+    assert.equal(JSON.stringify(await db.movimientoSemanal.findUniqueOrThrow({ where: { id: manual.id } })), manualAntes);
+  });
+
+  test("«Son pagos distintos»: el automático pasa a Pendiente de pago y no se vuelve a marcar", async () => {
+    const bp = await db.beneficiarioProyecto.create({ data: { beneficiarioId: ANDRES, proyectoId: PROYECTO } });
+    await db.movimientoSemanal.create({
       data: { beneficiarioProyectoId: bp.id, semanaId: SEMANA, origen: "MANUAL", montoFinSemana: 2850, estatusAprobacion: "APROBADO", estatusPago: "PENDIENTE_PAGO", enviadoPorId: admin.id },
     });
     await configurar([[ANDRES, "28.5"]]);
     await emitirGeneral(SEMANA);
     const [generado] = await pagosAI(SEMANA);
-    assert.equal(generado.beneficiarioProyectoId, bp.id, "usa la participación existente");
-    assert.equal(generado.posibleDuplicado, true);
-    const manualDespues = await db.movimientoSemanal.findUniqueOrThrow({ where: { id: manual.id } });
-    assert.deepEqual([importe(manualDespues), manualDespues.estatusPago], [2850, "PENDIENTE_PAGO"]);
-    const fila = (await obra(SEMANA)).administracion.find((f) => f.movimientoId === generado.id)!;
-    assert.equal(fila.administracionInterna!.posibleDuplicado, true);
+    await assert.rejects(resolverCoincidenciaAdministracionInterna(sup, generado.id, "PAGOS_DISTINTOS"), /permiso/);
+    await resolverCoincidenciaAdministracionInterna(admin, generado.id, "PAGOS_DISTINTOS");
+    await sincronizar(SEMANA);
+    const d = await db.movimientoSemanal.findUniqueOrThrow({ where: { id: generado.id } });
+    assert.deepEqual([d.estatusAprobacion, d.estatusPago, d.posibleDuplicado], ["APROBADO", "PENDIENTE_PAGO", false]);
+    await liquidar(generado.id, "2850", "2850.00");
+  });
+
+  // Mismo persona, obra y semana pero otro concepto (otro importe), y una
+  // reposición: conviven con el reparto sin marcarlo.
+  test("pago manual de otro concepto y reposición de la misma persona: conviven sin revisión", async () => {
+    const bp = await db.beneficiarioProyecto.create({ data: { beneficiarioId: ANDRES, proyectoId: PROYECTO } });
+    const otro = await db.movimientoSemanal.create({
+      data: { beneficiarioProyectoId: bp.id, semanaId: SEMANA, origen: "MANUAL", montoFinSemana: 1200, estatusAprobacion: "APROBADO", estatusPago: "PENDIENTE_PAGO", enviadoPorId: admin.id },
+    });
+    await db.movimientoSemanal.create({
+      data: { beneficiarioProyectoId: bp.id, semanaId: SEMANA, origen: "REPOSICION_GASTOS", montoFinSemana: 2850, estatusAprobacion: "APROBADO", estatusPago: "PENDIENTE_PAGO", enviadoPorId: admin.id },
+    });
+    await configurar([[ANDRES, "28.5"]]);
+    await emitirGeneral(SEMANA);
+    const [generado] = await pagosAI(SEMANA);
+    assert.deepEqual([generado.estatusAprobacion, generado.estatusPago, generado.posibleDuplicado], ["APROBADO", "PENDIENTE_PAGO", false]);
+    const o = await obra(SEMANA);
+    const andres = o.administracion.filter((f) => f.nombre.startsWith("Andrés"));
+    assert.equal(andres.length, 3, "manual, reposición y administración interna, cada uno en su fila");
+    assert.ok(o.pendienteSemana >= 1200 + 2850 + 2850);
+    assert.equal(importe(await db.movimientoSemanal.findUniqueOrThrow({ where: { id: otro.id } })), 1200);
+  });
+
+  // Estimación General importada (antes de ARQENTO): renglón Administración =
+  // importe − Σ base de sus conceptos importados. Cifras de la Est. 42 de Villas.
+  test("estimación General importada: base $21,237.30 → $6,052.63 y $1,380.42, folio 42", async () => {
+    await db.estimacionExterna.create({ data: { empresaId: EMPRESA, proyectoId: PROYECTO, semanaId: SEMANA, capa: "OPERATIVO", numero: 42, importe: 162819.3, iva: 0, importeNeto: 162819.3, origen: "prueba" } });
+    await db.estimadoCapaConcepto.create({ data: { empresaId: EMPRESA, proyectoId: PROYECTO, conceptoId: C, semanaId: SEMANA, capa: "OPERATIVO", cantidad: 1, importeBase: 141582, origen: "prueba", historicoImportado: true, registradoPorId: admin.id } });
+    await configurar([[ANDRES, "28.5"], [CHARLES, "6.5"]]);
+    const pagos = await pagosAI(SEMANA);
+    assert.deepEqual(pagos.map((m) => [m.beneficiarioProyecto.beneficiarioId, importe(m), Number(m.baseAdministracion)]), [[ANDRES, 6052.63, 21237.3], [CHARLES, 1380.42, 21237.3]]);
+    assert.deepEqual((pagos[0].estimacionesOrigen as { numero: number; tipo: string }[]).map((e) => [e.tipo, e.numero]), [["IMPORTADA", 42]]);
+    await configurar([[CHARLES, "6.5"], [ANDRES, "28.5"]]);
+    assert.equal((await pagosAI()).length, 2, "repetir el guardado no duplica");
+    assert.deepEqual(await sincronizar(SEMANA), { base: 21237.3, creados: 0, actualizados: 0, cancelados: 0, conDiferencia: 0, enRevision: 0, importadasSinBase: 0 });
+  });
+
+  test("estimación importada sin base en algún concepto: no se adivina, no genera pago", async () => {
+    await db.estimacionExterna.create({ data: { empresaId: EMPRESA, proyectoId: PROYECTO, semanaId: SEMANA, capa: "OPERATIVO", numero: 42, importe: 1000, iva: 0, importeNeto: 1000, origen: "prueba" } });
+    await db.estimadoCapaConcepto.create({ data: { empresaId: EMPRESA, proyectoId: PROYECTO, conceptoId: C, semanaId: SEMANA, capa: "OPERATIVO", cantidad: 1, importeBase: null, origen: "prueba", historicoImportado: true, registradoPorId: admin.id } });
+    await configurar([[ANDRES, "28.5"]]);
+    assert.equal((await pagosAI()).length, 0);
+    assert.equal((await sincronizar(SEMANA)).importadasSinBase, 1);
   });
 });
 
@@ -336,18 +422,41 @@ describe("Liquidar con monto pagado", () => {
     assert.equal((await db.movimientoSemanal.findUniqueOrThrow({ where: { id: m.id } })).estatusPago, "PENDIENTE_PAGO");
   });
 
-  test("corte de contratista pagado en dos partes: Pagado acumulado usa el dinero real", async () => {
+  test("corte de contratista: Pagado acumulado = dinero real; Acumulado aprobado y Saldo no cambian", async () => {
     await emitirGeneral(SEMANA);
     const corte = await db.movimientoSemanal.findFirstOrThrow({ where: { origen: "CORTE_CONTRATISTA", semanaId: SEMANA } });
     const total = importe(corte);
-    await liquidar(corte.id, String(total - 1000), total.toFixed(2), { decision: "PASAR_SALDO" });
     const bp = corte.beneficiarioProyectoId;
-    assert.equal((await obtenerResumenFinancieroContratistas(admin, PROYECTO)).get(bp)!.pagadoAcumulado, total - 1000);
+    const filaCorte = async (semanaId: string) => (await obra(semanaId)).contratistas.find((f) => f.id === bp)!;
+    const antes = await filaCorte(SEMANA);
+    assert.deepEqual([antes.acumuladoAprobado, antes.pagadoAcumulado], [total, 0]);
+
+    await liquidar(corte.id, String(total - 1000), total.toFixed(2), { decision: "PASAR_SALDO" });
     const saldo = await db.movimientoSemanal.findFirstOrThrow({ where: { origen: "SALDO_TRASLADADO" } });
-    // El saldo trasladado no se vuelve a contar contra el contrato.
-    const fila = (await obra(S42)).contratistas.find((f) => f.movimientoId === saldo.id)!;
-    assert.equal(fila.pagadoHistorico, total);
-    await liquidar(saldo.id, "1000", "1000.00", {}, "2026-10-16");
-    assert.equal((await obtenerResumenFinancieroContratistas(admin, PROYECTO)).get(bp)!.pagadoAcumulado, total);
+    const tras = await filaCorte(SEMANA);
+    assert.deepEqual([tras.acumuladoAprobado, tras.saldo, tras.pagadoAcumulado], [total, antes.saldo, total - 1000], "el saldo trasladado aún no cuenta como pagado");
+    assert.equal((await obtenerResumenFinancieroContratistas(admin, PROYECTO)).get(bp)!.pagadoAcumulado, total - 1000);
+
+    // El saldo se paga con $50 de más: cuenta lo que salió; el abono original, una sola vez.
+    await liquidar(saldo.id, "1050", "1000.00", {}, "2026-10-16");
+    const fin = await filaCorte(S42);
+    assert.deepEqual([fin.acumuladoAprobado, fin.saldo, fin.pagadoAcumulado], [total, antes.saldo, total + 50]);
+    assert.equal((await obtenerResumenFinancieroContratistas(admin, PROYECTO)).get(bp)!.pagadoAcumulado, total + 50);
+
+    // Un corte liquidado antes de este cambio (sin monto registrado) cuenta por su importe.
+    await db.movimientoSemanal.create({
+      data: { beneficiarioProyectoId: bp, semanaId: S43, origen: "CORTE_CONTRATISTA", montoFinSemana: 700, estatusAprobacion: "APROBADO", estatusPago: "LIQUIDADO", enviadoPorId: admin.id },
+    });
+    const conHistorico = await filaCorte(S43);
+    assert.deepEqual([conHistorico.acumuladoAprobado, conHistorico.pagadoAcumulado], [total + 700, total + 50 + 700]);
+  });
+
+  test("saldo: semana siguiente al pago (pago en lunes, sin corrimiento) y salta semanas cerradas", async () => {
+    const m = await pagoAndres();
+    await db.semana.update({ where: { id: S43 }, data: { estado: "CERRADA" } });
+    // Pago el lunes 12-oct (semana 42) de un movimiento de la 41: la siguiente al pago es la 43, cerrada → 44.
+    await liquidar(m.id, "2000", "2850.00", { decision: "PASAR_SALDO" }, "2026-10-12");
+    const saldo = await db.movimientoSemanal.findFirstOrThrow({ where: { origen: "SALDO_TRASLADADO" }, include: { semana: true } });
+    assert.deepEqual([saldo.semana.numero, saldo.semana.anio, importe(saldo)], [44, 2026, 850]);
   });
 });

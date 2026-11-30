@@ -18,7 +18,7 @@ const charles = { beneficiarioId: "charles", porcentaje: 6.5 };
 
 describe("reparto", () => {
   test("Villas: $10,000 de administración → Andrés $2,850 y Charles $650; el 65 % no genera pago", () => {
-    const { base, reparto } = calcularReparto([{ capaId: "c43", numero: 43, administracion: 10000 }], [andres, charles]);
+    const { base, reparto } = calcularReparto([{ id: "c43", tipo: "ARQENTO" as const, numero: 43, administracion: 10000 }], [andres, charles]);
     assert.equal(base, 10000);
     assert.deepEqual(reparto, [
       { beneficiarioId: "andres", porcentaje: 28.5, importe: 2850 },
@@ -31,8 +31,8 @@ describe("reparto", () => {
   test("más de una estimación General en la semana: se suman las administraciones antes de repartir", () => {
     const { base, reparto } = calcularReparto(
       [
-        { capaId: "a", numero: 43, administracion: 6000.1 },
-        { capaId: "b", numero: 44, administracion: 3999.9 },
+        { id: "a", tipo: "ARQENTO" as const, numero: 43, administracion: 6000.1 },
+        { id: "b", tipo: "ARQENTO" as const, numero: 44, administracion: 3999.9 },
       ],
       [andres]
     );
@@ -41,7 +41,7 @@ describe("reparto", () => {
   });
 
   test("redondeo a centavos por persona", () => {
-    const { reparto } = calcularReparto([{ capaId: "a", numero: 1, administracion: 1234.57 }], [
+    const { reparto } = calcularReparto([{ id: "a", tipo: "ARQENTO" as const, numero: 1, administracion: 1234.57 }], [
       { beneficiarioId: "x", porcentaje: 33.3333 },
     ]);
     assert.equal(reparto[0].importe, 411.52); // 411.5229…
@@ -50,7 +50,7 @@ describe("reparto", () => {
 
   test("sin estimación o con administración en cero no hay pagos", () => {
     assert.deepEqual(calcularReparto([], [andres]).reparto, []);
-    assert.deepEqual(calcularReparto([{ capaId: "a", numero: 1, administracion: 0 }], [andres]).reparto, []);
+    assert.deepEqual(calcularReparto([{ id: "a", tipo: "ARQENTO" as const, numero: 1, administracion: 0 }], [andres]).reparto, []);
   });
 });
 

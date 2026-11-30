@@ -987,7 +987,7 @@ model MovimientoSemanal {
   // administracion }]. importeRecalculado: el cálculo vigente cuando difiere
   // del importe y el movimiento ya no se puede actualizar (tiene pagos);
   // null = sin diferencia. posibleDuplicado: ya había un pago manual a la
-  // misma persona en la misma obra y semana.
+  // misma persona en la misma obra y semana (ver pagoManualCoincidente).
   baseAdministracion              Decimal?                      @db.Decimal(14, 2)
   porcentajeAdministracionInterna Decimal?                      @db.Decimal(7, 4)
   estimacionesOrigen              Json?
@@ -995,6 +995,15 @@ model MovimientoSemanal {
   administracionInternaVersionId  String?
   importeRecalculado              Decimal?                      @db.Decimal(14, 2)
   posibleDuplicado                Boolean                       @default(false)
+  // Coincidencia clara con un pago Manual a la misma persona, obra y semana
+  // por el mismo importe: el movimiento automático queda en revisión
+  // (PENDIENTE_VALIDACION, fuera de totales y sin Liquidar) hasta que alguien
+  // decide si es el mismo pago. coincidenciaRevisada = ya se decidió; no se
+  // vuelve a marcar.
+  pagoManualCoincidente           MovimientoSemanal?            @relation("CoincidenciaPagoManual", fields: [pagoManualCoincidenteId], references: [id], onDelete: SetNull)
+  pagoManualCoincidenteId         String?
+  coincidenciasAutomaticas        MovimientoSemanal[]           @relation("CoincidenciaPagoManual")
+  coincidenciaRevisada            Boolean                       @default(false)
 
   enviadoPor    Usuario  @relation("MovimientosEnviados", fields: [enviadoPorId], references: [id])
   enviadoPorId  String
@@ -1024,6 +1033,7 @@ model MovimientoSemanal {
   @@index([beneficiarioProyectoId, semanaId, origen])
   @@index([semanaId])
   @@index([movimientoOrigenSaldoId])
+  @@index([pagoManualCoincidenteId])
   @@map("movimientos_semanales")
 }
 

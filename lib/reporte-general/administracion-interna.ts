@@ -10,7 +10,24 @@
 // - Independiente del % de administración del contrato.
 
 export type ParticipanteAdministracion = { beneficiarioId: string; porcentaje: number };
-export type EstimacionOrigenAdministracion = { capaId: string; numero: number | null; administracion: number };
+// Estimación General de la semana de la que sale la base: emitida en ARQENTO
+// (EstimacionClienteCapa) o importada de antes de ARQENTO (EstimacionExterna).
+export type EstimacionOrigenAdministracion = {
+  id: string;
+  tipo: "ARQENTO" | "IMPORTADA";
+  numero: number | null;
+  administracion: number;
+};
+
+// Renglón Administración de una estimación General importada: el importe
+// antes de IVA menos la suma de los importes base de sus conceptos importados
+// (lo que se estimó antes de administración). null si falta la base de algún
+// concepto: entonces no se puede saber y no se genera pago.
+export function administracionImportada(importeAntesDeIva: number, bases: (number | null)[]): number | null {
+  if (bases.length === 0 || bases.some((b) => b === null)) return null;
+  const adm = centavos(centavos(importeAntesDeIva) - centavos(bases.reduce((t: number, b) => t + (b ?? 0), 0)));
+  return adm >= 0 ? adm : null;
+}
 export type RepartoPersona = { beneficiarioId: string; porcentaje: number; importe: number };
 
 // Redondeo a centavos, mitad hacia arriba (mismo criterio que el fondo del

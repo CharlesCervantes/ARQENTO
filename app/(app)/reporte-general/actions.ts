@@ -4,6 +4,7 @@ import * as z from "zod";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/server/auth/dal";
 import { liquidarMovimiento } from "@/lib/server/reporte-general/liquidar";
+import { resolverCoincidenciaAdministracionInterna } from "@/lib/server/reporte-general/administracion-interna";
 import { generarRecibo } from "@/lib/server/control-de-obra/recibos";
 import { SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
@@ -72,5 +73,30 @@ export async function generarReciboReporteAction(
   }
   revalidatePath("/reporte-general");
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/contratistas`);
+  return undefined;
+}
+
+export type ResolverCoincidenciaState = { error?: string } | undefined;
+
+// Administración interna en revisión por coincidir con un pago manual: el
+// usuario decide si es el mismo pago (se cancela el automático) o son pagos
+// distintos (pasa a Pendiente de pago).
+export async function resolverCoincidenciaAction(
+  movimientoId: string,
+  _state: ResolverCoincidenciaState,
+  formData: FormData
+): Promise<ResolverCoincidenciaState> {
+  const usuario = await requireSession();
+  const decision = formData.get("decision");
+  try {
+    await resolverCoincidenciaAdministracionInterna(
+      usuario,
+      movimientoId,
+      decision === "MISMO_PAGO" ? "MISMO_PAGO" : decision === "PAGOS_DISTINTOS" ? "PAGOS_DISTINTOS" : (String(decision) as "MISMO_PAGO")
+    );
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidatePath("/reporte-general");
   return undefined;
 }

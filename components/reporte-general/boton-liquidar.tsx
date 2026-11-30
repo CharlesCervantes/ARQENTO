@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useActionState } from "react";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -32,12 +33,14 @@ export function BotonLiquidar({
   reposicion = null,
   pendiente,
   importeOriginal,
+  proyectoId,
 }: {
   movimientoId: string;
   reposicion?: ResumenReposicionFila | null;
   // Saldo pendiente del movimiento (en una reposición con abonos, su saldo).
   pendiente: number;
   importeOriginal: number;
+  proyectoId: string;
 }) {
   const [abierto, setAbierto] = useState(false);
 
@@ -56,6 +59,7 @@ export function BotonLiquidar({
           reposicion={reposicion}
           pendiente={pendiente}
           importeOriginal={importeOriginal}
+          proyectoId={proyectoId}
           onClose={() => setAbierto(false)}
         />
       )}
@@ -68,14 +72,26 @@ function ModalLiquidar({
   reposicion,
   pendiente,
   importeOriginal,
+  proyectoId,
   onClose,
 }: {
   movimientoId: string;
   reposicion: ResumenReposicionFila | null;
   pendiente: number;
   importeOriginal: number;
+  proyectoId: string;
   onClose: () => void;
 }) {
+  const rutaReposiciones = `/control-de-obra/${proyectoId}/ejecucion/gastos/reposiciones`;
+  const avisoAbono = (
+    <>
+      Para pagar solo una parte de una reposición, registra un abono en{" "}
+      <Link href={rutaReposiciones} className="font-medium text-[var(--brand)] hover:underline">
+        Proyecto → Ejecución → Gastos → Reposiciones
+      </Link>{" "}
+      con «Registrar abono». El saldo queda pendiente en la reposición.
+    </>
+  );
   const action = liquidarMovimientoAction.bind(null, movimientoId);
   const [state, formAction, pending] = useActionState<LiquidarFormState, FormData>(
     action,
@@ -119,6 +135,7 @@ function ModalLiquidar({
           )}
           {!reposicion && importeOriginal !== pendiente && <> (importe original {formatMoney(importeOriginal)})</>}
         </p>
+        {reposicion && <p className="mt-2 text-xs text-[var(--muted)]">{avisoAbono}</p>}
 
         <form
           action={formAction}
@@ -207,8 +224,7 @@ function ModalLiquidar({
               </div>
               {reposicion ? (
                 <p className="text-sm text-[var(--muted)]">
-                  Para pagar una parte de una reposición registra un abono en Gastos → Reposiciones; el
-                  saldo queda pendiente ahí.
+                  No se puede liquidar una reposición por menos de su saldo. {avisoAbono}
                 </p>
               ) : (
                 <div className="space-y-2">

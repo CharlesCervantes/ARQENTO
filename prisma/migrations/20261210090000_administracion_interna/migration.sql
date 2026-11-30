@@ -13,10 +13,12 @@ CREATE TYPE "ResultadoLiquidacion" AS ENUM ('EXACTO', 'MAYOR', 'MENOR_CERRADO', 
 
 ALTER TABLE "movimientos_semanales" ADD COLUMN "administracionInternaVersionId" TEXT,
 ADD COLUMN "baseAdministracion" DECIMAL(14,2),
+ADD COLUMN "coincidenciaRevisada" BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN "estimacionesOrigen" JSONB,
 ADD COLUMN "importeRecalculado" DECIMAL(14,2),
 ADD COLUMN "montoPagado" DECIMAL(14,2),
 ADD COLUMN "movimientoOrigenSaldoId" TEXT,
+ADD COLUMN "pagoManualCoincidenteId" TEXT,
 ADD COLUMN "porcentajeAdministracionInterna" DECIMAL(7,4),
 ADD COLUMN "posibleDuplicado" BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN "resultadoLiquidacion" "ResultadoLiquidacion",
@@ -54,8 +56,10 @@ CREATE INDEX "administracion_interna_versiones_proyectoId_fechaDesde_idx" ON "ad
 CREATE UNIQUE INDEX "administracion_interna_versiones_proyectoId_semanaDesdeId_key" ON "administracion_interna_versiones"("proyectoId", "semanaDesdeId");
 CREATE UNIQUE INDEX "administracion_interna_participantes_versionId_beneficiario_key" ON "administracion_interna_participantes"("versionId", "beneficiarioId");
 CREATE INDEX "movimientos_semanales_movimientoOrigenSaldoId_idx" ON "movimientos_semanales"("movimientoOrigenSaldoId");
+CREATE INDEX "movimientos_semanales_pagoManualCoincidenteId_idx" ON "movimientos_semanales"("pagoManualCoincidenteId");
 
 ALTER TABLE "movimientos_semanales" ADD CONSTRAINT "movimientos_semanales_movimientoOrigenSaldoId_fkey" FOREIGN KEY ("movimientoOrigenSaldoId") REFERENCES "movimientos_semanales"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "movimientos_semanales" ADD CONSTRAINT "movimientos_semanales_pagoManualCoincidenteId_fkey" FOREIGN KEY ("pagoManualCoincidenteId") REFERENCES "movimientos_semanales"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "movimientos_semanales" ADD CONSTRAINT "movimientos_semanales_administracionInternaVersionId_fkey" FOREIGN KEY ("administracionInternaVersionId") REFERENCES "administracion_interna_versiones"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "administracion_interna_versiones" ADD CONSTRAINT "administracion_interna_versiones_proyectoId_fkey" FOREIGN KEY ("proyectoId") REFERENCES "proyectos"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "administracion_interna_versiones" ADD CONSTRAINT "administracion_interna_versiones_semanaDesdeId_fkey" FOREIGN KEY ("semanaDesdeId") REFERENCES "semanas"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

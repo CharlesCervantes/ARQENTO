@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/server/db";
 import { sumarMontos } from "@/lib/dinero";
+import { pagadoRealDeCortesPorParticipacion } from "./pagado-real";
 import { sumarContratoVigentePorBeneficiario } from "@/lib/server/control-de-obra/estructura-contractual";
 import type {
   EstatusAprobacion,
@@ -60,10 +61,14 @@ export type DetallePagoFila = {
 export type DetalleAdministracionInternaFila = {
   base: number;
   porcentaje: number;
-  estimaciones: { numero: number | null; administracion: number }[];
+  estimaciones: { numero: number | null; administracion: number; importada: boolean }[];
   // Cálculo vigente distinto del importe en un movimiento que ya tiene pagos.
   importeRecalculado: number | null;
   posibleDuplicado: boolean;
+  // En revisión por coincidir con un pago Manual (misma persona, obra, semana
+  // e importe): fuera de totales y sin Liquidar hasta decidir.
+  enRevision: boolean;
+  pagoManual: { importe: number; estatusPago: EstatusPago; fechaPago: string | null } | null;
 };
 
 type CamposPago = {
@@ -86,7 +91,11 @@ export type FilaContratista = CamposPago & {
   montoContrato: number;
   aditivasAutorizadas: number;
   montoContractualVigente: number;
-  pagadoHistorico: number;
+  // Σ importe de los cortes aprobados (pagados o no). Es lo que se resta al
+  // contrato vigente para el Saldo contractual; en pantalla, «Acumulado aprobado».
+  acumuladoAprobado: number;
+  // Dinero efectivamente pagado por sus cortes (ver pagadoRealDeCortesPorParticipacion).
+  pagadoAcumulado: number;
   saldo: number;
   montoEntreSemana: number;
   montoFinSemana: number;
@@ -148,7 +157,7 @@ export async function obtenerReporteSemana(
   empresaId: string,
   semanaId: string
 ): Promise<ReporteObra[]> {
-  const [proyectos, pagosHistoricos, contratosNuevaEstructura] = await Promise.all([
+  const [proyectos, pagosHistoricos, contratosNuevaEstructura, pagadoReal] = await Promise.all([
     db.proyecto.findMany({
       where: { empresaId, estatus: { in: ["ACTIVO", "PAUSADO"] } },
       orderBy: { nombre: "asc" },
@@ -167,6 +176,7 @@ export async function obtenerReporteSemana(
               orderBy: { createdAt: "asc" },
               include: {
                 saldosTrasladados: { select: { semana: { select: { numero: true, anio: true } } }, orderBy: { createdAt: "asc" } },
+                pagoManualCoincidente: { select: { montoEntreSemana: true, montoFinSemana: true, estatusPago: true, fechaPago: true } },
                 movimientoOrigenSaldo: {
                   select: { montoEntreSemana: true, montoFinSemana: true, semana: { select: { numero: true, anio: true } } },
                 },
@@ -233,6 +243,7 @@ export async function obtenerReporteSemana(
         },
       },
     }),
+    pagadoRealDeCortesPorParticipacion(empresaId),
   ]);
 
   const pagadoPorParticipacion = new Map<string, number>();
@@ -311,7 +322,7 @@ export async function obtenerReporteSemana(
             ? 0
             : sumarMontos(...bp.aditivas.map((a) => a.monto));
           const montoContractualVigente = montoContrato + aditivasAutorizadas;
-          const pagadoHistorico = pagadoPorParticipacion.get(bp.id) ?? 0;
+          const acumuladoAprobado = pagadoPorParticipacion.get(bp.id) ?? 0;
           // Solo un corte vigente (no anulado) tiene recibo que descargar o generar.
           const corte = movimiento?.corte?.estatus === "GENERADO" ? movimiento.corte : null;
           const recibo = corte?.recibos[0] ?? null;
@@ -329,8 +340,9 @@ export async function obtenerReporteSemana(
             montoContrato,
             aditivasAutorizadas,
             montoContractualVigente,
-            pagadoHistorico,
-            saldo: montoContractualVigente - pagadoHistorico,
+            acumuladoAprobado,
+            pagadoAcumulado: pagadoReal.get(bp.id) ?? 0,
+            saldo: montoContractualVigente - acumuladoAprobado,
             montoEntreSemana,
             montoFinSemana,
             estatusAprobacion,
@@ -423,6 +435,8 @@ function detallePago(
     estimacionesOrigen: unknown;
     importeRecalculado: unknown;
     posibleDuplicado: boolean;
+    estatusAprobacion: EstatusAprobacion;
+    pagoManualCoincidente: { montoEntreSemana: unknown; montoFinSemana: unknown; estatusPago: EstatusPago; fechaPago: Date | null } | null;
   } | null,
   importeOriginal: number,
   montoPagado: number | null,
@@ -462,13 +476,22 @@ function detallePago(
           base: Number(movimiento.baseAdministracion ?? 0),
           porcentaje: Number(movimiento.porcentajeAdministracionInterna ?? 0),
           estimaciones: Array.isArray(movimiento.estimacionesOrigen)
-            ? (movimiento.estimacionesOrigen as { numero: number | null; administracion: number }[]).map((e) => ({
+            ? (movimiento.estimacionesOrigen as { numero: number | null; administracion: number; tipo?: string }[]).map((e) => ({
                 numero: e.numero,
+                importada: e.tipo === "IMPORTADA",
                 administracion: Number(e.administracion),
               }))
             : [],
           importeRecalculado: movimiento.importeRecalculado == null ? null : Number(movimiento.importeRecalculado),
           posibleDuplicado: movimiento.posibleDuplicado,
+          enRevision: movimiento.posibleDuplicado && movimiento.estatusAprobacion === "PENDIENTE_VALIDACION",
+          pagoManual: movimiento.pagoManualCoincidente
+            ? {
+                importe: deCentavos(aCentavos(Number(movimiento.pagoManualCoincidente.montoEntreSemana) + Number(movimiento.pagoManualCoincidente.montoFinSemana))),
+                estatusPago: movimiento.pagoManualCoincidente.estatusPago,
+                fechaPago: movimiento.pagoManualCoincidente.fechaPago?.toISOString() ?? null,
+              }
+            : null,
         }
       : null;
   return { pago, administracionInterna };

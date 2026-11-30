@@ -3,7 +3,7 @@ import * as z from "zod";
 import { db } from "@/lib/server/db";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { registrarAuditoriaTx } from "@/lib/server/auditoria";
-import { puedeGestionarAdministracionInterna } from "@/lib/server/permisos";
+import { puedeGestionarAdministracionInterna, puedeLiquidarPagos } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
 import {
   fechaAParametro,
@@ -14,6 +14,7 @@ import {
 } from "@/lib/server/semanas";
 import { ProyectoNoEncontradoError, SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
 import {
+  administracionImportada,
   calcularReparto,
   centavos,
   mismosParticipantes,
@@ -158,26 +159,27 @@ if (existente) {
     valorNuevo: { proyectoId, vigenteDesde: fechaAParametro(semana.fechaInicio), participantes: datos.participantes },
   });
 
-  // Semanas desde la vigencia que ya tienen estimación General emitida o pagos
-  // de administración interna: se generan o actualizan con la configuración
-  // que rige cada una.
+  // Semanas desde la vigencia que ya tienen estimación General emitida (en
+  // ARQENTO o importada de antes de ARQENTO) o pagos de administración
+  // interna: se generan o actualizan con la configuración que rige cada una.
+  const desde = { fechaInicio: { gte: semana.fechaInicio } };
   const conEstimacion = await tx.estimacionClienteCapa.findMany({
-    where: {
-      capa: "OPERATIVO",
-      estatus: "EMITIDA",
-      estimacionCliente: { proyectoId, semana: { fechaInicio: { gte: semana.fechaInicio } } },
-    },
+    where: { capa: "OPERATIVO", estatus: "EMITIDA", estimacionCliente: { proyectoId, semana: desde } },
     select: { estimacionCliente: { select: { semanaId: true } } },
   });
-  const conMovimientos = await tx.movimientoSemanal.findMany({
-    where: {
-      origen: "ADMINISTRACION_INTERNA",
-      beneficiarioProyecto: { proyectoId },
-      semana: { fechaInicio: { gte: semana.fechaInicio } },
-    },
+  const conImportada = await tx.estimacionExterna.findMany({
+    where: { proyectoId, capa: "OPERATIVO", semana: desde },
     select: { semanaId: true },
   });
-  const semanas = new Set([...conEstimacion.map((c) => c.estimacionCliente.semanaId), ...conMovimientos.map((m) => m.semanaId)]);
+  const conMovimientos = await tx.movimientoSemanal.findMany({
+    where: { origen: "ADMINISTRACION_INTERNA", beneficiarioProyecto: { proyectoId }, semana: desde },
+    select: { semanaId: true },
+  });
+  const semanas = new Set([
+    ...conEstimacion.map((c) => c.estimacionCliente.semanaId),
+    ...conImportada.map((e) => e.semanaId),
+    ...conMovimientos.map((m) => m.semanaId),
+  ]);
   for (const semanaId of semanas) await sincronizarAdministracionInternaSemanaTx(tx, ctx, proyectoId, semanaId);
   return { cambio: true, semanasSincronizadas: semanas.size };
 }
@@ -188,28 +190,87 @@ export type ResultadoSincronizacion = {
   actualizados: number;
   cancelados: number;
   conDiferencia: number;
+  enRevision: number;
+  // Estimaciones General importadas de la semana cuya administración no se
+  // pudo obtener (falta la base de algún concepto): no generan pago.
+  importadasSinBase: number;
 };
 
 type MovimientoExistente = Prisma.MovimientoSemanalGetPayload<{
   include: { beneficiarioProyecto: { select: { beneficiarioId: true } }; _count: { select: { saldosTrasladados: true } } };
 }>;
 
-// Sin pagos y en una semana abierta: se puede actualizar o cancelar.
+// Sin pagos y en una semana abierta: se puede actualizar o cancelar. Uno que
+// se canceló porque alguien decidió que era el mismo pago que uno manual
+// tampoco se reactiva solo.
 function esEditable(m: MovimientoExistente, semanaCerrada: boolean): boolean {
   return (
     !semanaCerrada &&
     (m.estatusPago === "PENDIENTE_PAGO" || m.estatusPago === "SIN_MOVIMIENTO") &&
     m.montoPagado === null &&
     !m.cubiertoPorFondoPuente &&
-    m._count.saldosTrasladados === 0
+    m._count.saldosTrasladados === 0 &&
+    !(m.coincidenciaRevisada && m.estatusAprobacion === "CANCELADO")
   );
 }
 
 const importeDe = (m: { montoEntreSemana: Prisma.Decimal; montoFinSemana: Prisma.Decimal }) =>
   centavos(Number(m.montoEntreSemana) + Number(m.montoFinSemana));
 
+// Estimaciones General de la obra en la semana: las emitidas en ARQENTO
+// (administración de trabajos + de gastos, congelada al emitir) y las
+// importadas de antes de ARQENTO (renglón Administración = importe antes de IVA
+// − Σ importe base de sus conceptos importados de esa semana).
+async function estimacionesGeneralDeSemanaTx(tx: Tx, proyectoId: string, semanaId: string) {
+  const capas = await tx.estimacionClienteCapa.findMany({
+    where: { capa: "OPERATIVO", estatus: "EMITIDA", estimacionCliente: { proyectoId, semanaId } },
+    select: { id: true, numero: true, montoAdministracionTrabajos: true, montoAdministracionGastos: true },
+    orderBy: { numero: "asc" },
+  });
+  const importadas = await tx.estimacionExterna.findMany({
+    where: { proyectoId, semanaId, capa: "OPERATIVO" },
+    select: { id: true, numero: true, importe: true },
+    orderBy: { numero: "asc" },
+  });
+  const estimaciones: EstimacionOrigenAdministracion[] = capas.map((c) => ({
+    id: c.id,
+    tipo: "ARQENTO",
+    numero: c.numero,
+    administracion: centavos(Number(c.montoAdministracionTrabajos) + Number(c.montoAdministracionGastos)),
+  }));
+  let importadasSinBase = 0;
+  if (importadas.length > 0) {
+    const bases = await tx.estimadoCapaConcepto.findMany({
+      where: { proyectoId, semanaId, capa: "OPERATIVO", historicoImportado: true },
+      select: { importeBase: true },
+    });
+    for (const e of importadas) {
+      const administracion = administracionImportada(
+        Number(e.importe),
+        bases.map((b) => (b.importeBase === null ? null : Number(b.importeBase)))
+      );
+      if (administracion === null) importadasSinBase++;
+      else estimaciones.push({ id: e.id, tipo: "IMPORTADA", numero: e.numero, administracion });
+    }
+  }
+  return { estimaciones, importadasSinBase };
+}
+
+// Pago Manual que corresponde claramente a la misma administración: misma
+// persona, obra y semana, y el mismo importe al centavo. Coincidir solo en
+// persona, obra y semana no basta (puede ser una reposición, una supervisión u
+// otro concepto).
+async function pagoManualCoincidenteTx(tx: Tx, beneficiarioProyectoId: string, semanaId: string, importe: number) {
+  const manuales = await tx.movimientoSemanal.findMany({
+    where: { beneficiarioProyectoId, semanaId, origen: "MANUAL", estatusAprobacion: { notIn: ["CANCELADO", "RECHAZADO"] } },
+    select: { id: true, montoEntreSemana: true, montoFinSemana: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return manuales.find((m) => importeDe(m) === importe) ?? null;
+}
+
 // Lleva los pagos de administración interna de una obra y semana a lo que
-// corresponde hoy (estimaciones General emitidas + configuración vigente).
+// corresponde hoy (estimaciones General + configuración vigente).
 // Idempotente: repetirla no crea ni cambia nada. Toma el bloqueo del proyecto
 // (el mismo que emitir una estimación) para que dos intentos simultáneos se
 // serialicen.
@@ -223,11 +284,7 @@ export async function sincronizarAdministracionInternaSemanaTx(
   const semana = await tx.semana.findUniqueOrThrow({ where: { id: semanaId } });
   const semanaCerrada = semana.estado === "CERRADA";
 
-  const capas = await tx.estimacionClienteCapa.findMany({
-    where: { capa: "OPERATIVO", estatus: "EMITIDA", estimacionCliente: { proyectoId, semanaId } },
-    select: { id: true, numero: true, montoAdministracionTrabajos: true, montoAdministracionGastos: true },
-    orderBy: { numero: "asc" },
-  });
+  const { estimaciones, importadasSinBase } = await estimacionesGeneralDeSemanaTx(tx, proyectoId, semanaId);
   const versiones = await tx.administracionInternaVersion.findMany({ where: { proyectoId }, include: { participantes: true } });
   const existentes = await tx.movimientoSemanal.findMany({
     where: {
@@ -239,15 +296,10 @@ export async function sincronizarAdministracionInternaSemanaTx(
     include: { beneficiarioProyecto: { select: { beneficiarioId: true } }, _count: { select: { saldosTrasladados: true } } },
   });
 
-  const estimaciones: EstimacionOrigenAdministracion[] = capas.map((c) => ({
-    capaId: c.id,
-    numero: c.numero,
-    administracion: centavos(Number(c.montoAdministracionTrabajos) + Number(c.montoAdministracionGastos)),
-  }));
   const version = versionVigente(versiones, semana.fechaInicio);
   const { base, reparto } = calcularReparto(estimaciones, version ? aParticipantes(version.participantes) : []);
 
-  const resultado: ResultadoSincronizacion = { base, creados: 0, actualizados: 0, cancelados: 0, conDiferencia: 0 };
+  const resultado: ResultadoSincronizacion = { base, creados: 0, actualizados: 0, cancelados: 0, conDiferencia: 0, enRevision: 0, importadasSinBase };
   const porBeneficiario = new Map(existentes.map((m) => [m.beneficiarioProyecto.beneficiarioId, m]));
   const estimacionesOrigen = estimaciones as unknown as Prisma.InputJsonValue;
   const auditar = (entidadId: string, accion: "CREAR" | "EDITAR" | "CAMBIAR_ESTATUS", valorAnterior: Record<string, unknown> | null, valorNuevo: Record<string, unknown>) =>
@@ -261,6 +313,12 @@ export async function sincronizarAdministracionInternaSemanaTx(
     if (recalculado !== null) resultado.conDiferencia++;
     await auditar(m.id, "EDITAR", { importeRecalculado: anterior }, { importeRecalculado: recalculado, motivo: "movimiento con pagos: requiere revision" });
   };
+  // Estado según la coincidencia con un pago manual: en revisión queda fuera
+  // de totales (no está APROBADO) y sin Liquidar (no está PENDIENTE_PAGO).
+  const estadoSegun = (coincidente: { id: string } | null, yaRevisada: boolean) =>
+    coincidente && !yaRevisada
+      ? ({ estatusAprobacion: "PENDIENTE_VALIDACION", estatusPago: "SIN_MOVIMIENTO", posibleDuplicado: true, pagoManualCoincidenteId: coincidente.id } as const)
+      : ({ estatusAprobacion: "APROBADO", estatusPago: "PENDIENTE_PAGO", posibleDuplicado: false, pagoManualCoincidenteId: yaRevisada ? undefined : null } as const);
 
   for (const r of reparto) {
     const calculo = {
@@ -278,63 +336,63 @@ export async function sincronizarAdministracionInternaSemanaTx(
         update: {},
         create: { beneficiarioId: r.beneficiarioId, proyectoId, activo: true },
       });
-      // Un pago manual a la misma persona en la misma obra y semana puede ser
-      // esta misma administración capturada a mano: se señala, no se toca.
-      const manual = await tx.movimientoSemanal.count({
-        where: { beneficiarioProyectoId: bp.id, semanaId, origen: "MANUAL", estatusAprobacion: { notIn: ["CANCELADO", "RECHAZADO"] } },
-      });
+      const coincidente = await pagoManualCoincidenteTx(tx, bp.id, semanaId, r.importe);
+      const estado = estadoSegun(coincidente, false);
       const creado = await tx.movimientoSemanal.create({
         data: {
           beneficiarioProyectoId: bp.id,
           semanaId,
           origen: "ADMINISTRACION_INTERNA",
           montoFinSemana: r.importe,
-          estatusAprobacion: "APROBADO",
-          estatusPago: "PENDIENTE_PAGO",
           enviadoPorId: ctx.usuarioId,
           aprobadoPorId: ctx.usuarioId,
-          posibleDuplicado: manual > 0,
+          ...estado,
           ...calculo,
         },
       });
       resultado.creados++;
-      await auditar(creado.id, "CREAR", null, { origen: "ADMINISTRACION_INTERNA", monto: r.importe, ...calculo, posibleDuplicado: manual > 0 });
+      if (estado.posibleDuplicado) resultado.enRevision++;
+      await auditar(creado.id, "CREAR", null, { origen: "ADMINISTRACION_INTERNA", monto: r.importe, ...calculo, ...estado });
       continue;
     }
 
     const importeActual = importeDe(existente);
     if (esEditable(existente, semanaCerrada)) {
-      const cancelado = existente.estatusAprobacion !== "APROBADO";
+      const coincidente = existente.coincidenciaRevisada
+        ? null
+        : await pagoManualCoincidenteTx(tx, existente.beneficiarioProyectoId, semanaId, r.importe);
+      const estado = estadoSegun(coincidente, existente.coincidenciaRevisada);
       const igual =
-        !cancelado &&
+        existente.estatusAprobacion === estado.estatusAprobacion &&
+        existente.estatusPago === estado.estatusPago &&
+        existente.posibleDuplicado === estado.posibleDuplicado &&
+        (estado.pagoManualCoincidenteId === undefined || existente.pagoManualCoincidenteId === estado.pagoManualCoincidenteId) &&
         importeActual === r.importe &&
         Number(existente.baseAdministracion) === base &&
         Number(existente.porcentajeAdministracionInterna) === r.porcentaje &&
         existente.administracionInternaVersionId === version!.id &&
         JSON.stringify(existente.estimacionesOrigen) === JSON.stringify(estimaciones);
-      if (igual) continue;
+      if (igual) {
+        if (estado.posibleDuplicado) resultado.enRevision++;
+        continue;
+      }
       await tx.movimientoSemanal.update({
         where: { id: existente.id },
-        data: {
-          montoEntreSemana: 0,
-          montoFinSemana: r.importe,
-          estatusAprobacion: "APROBADO",
-          estatusPago: "PENDIENTE_PAGO",
-          importeRecalculado: null,
-          ...calculo,
-        },
+        data: { montoEntreSemana: 0, montoFinSemana: r.importe, importeRecalculado: null, ...estado, ...calculo },
       });
       resultado.actualizados++;
+      if (estado.posibleDuplicado) resultado.enRevision++;
       await auditar(
         existente.id,
         "EDITAR",
         { monto: importeActual, estatusAprobacion: existente.estatusAprobacion, baseAdministracion: Number(existente.baseAdministracion), porcentaje: Number(existente.porcentajeAdministracionInterna) },
-        { monto: r.importe, estatusAprobacion: "APROBADO", ...calculo, motivo: "recalculo administracion interna" }
+        { monto: r.importe, ...calculo, ...estado, motivo: "recalculo administracion interna" }
       );
       continue;
     }
 
-    // Con pagos: el importe no se toca; la diferencia queda visible.
+    // Con pagos (o ya resuelto como el mismo pago manual): el importe no se
+    // toca; la diferencia queda visible.
     await marcarRecalculado(existente, importeActual === r.importe ? null : r.importe);
   }
 
@@ -350,12 +408,55 @@ export async function sincronizarAdministracionInternaSemanaTx(
       });
       resultado.cancelados++;
       await auditar(existente.id, "CAMBIAR_ESTATUS", { estatusAprobacion: existente.estatusAprobacion, monto: importeActual }, { estatusAprobacion: "CANCELADO", monto: 0, motivo: "sin administracion interna para esta persona y semana" });
-    } else {
+    } else if (!(existente.coincidenciaRevisada && existente.estatusAprobacion === "CANCELADO")) {
       await marcarRecalculado(existente, 0);
     }
   }
 
   return resultado;
+}
+
+// Revisión de una coincidencia con un pago manual (Administrador/Director,
+// mismo permiso que liquidar):
+// - MISMO_PAGO: el pago manual se conserva íntegro y el automático se cancela
+//   (no se borra; queda en bitácora).
+// - PAGOS_DISTINTOS: el automático pasa a Pendiente de pago y ya no se vuelve
+//   a marcar.
+export async function resolverCoincidenciaAdministracionInterna(
+  usuario: UsuarioSesion,
+  movimientoId: string,
+  decision: "MISMO_PAGO" | "PAGOS_DISTINTOS"
+) {
+  if (!puedeLiquidarPagos(usuario) || !usuario.empresa) throw new SinPermisoError();
+  if (decision !== "MISMO_PAGO" && decision !== "PAGOS_DISTINTOS") throw new ValidacionError("Decisión no válida.");
+  const empresaId = usuario.empresa.id;
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM movimientos_semanales WHERE id = ${movimientoId} FOR UPDATE`;
+    const m = await tx.movimientoSemanal.findFirst({
+      where: { id: movimientoId, origen: "ADMINISTRACION_INTERNA", beneficiarioProyecto: { proyecto: { empresaId } } },
+    });
+    if (!m) throw new ValidacionError("El movimiento no existe o no es de administración interna.");
+    // Reintento: ya resuelto, no cambia nada.
+    if (m.coincidenciaRevisada) return m;
+    if (!m.posibleDuplicado || m.estatusAprobacion !== "PENDIENTE_VALIDACION") {
+      throw new ValidacionError("Este movimiento no está en revisión.");
+    }
+    const data =
+      decision === "MISMO_PAGO"
+        ? ({ estatusAprobacion: "CANCELADO", estatusPago: "SIN_MOVIMIENTO", coincidenciaRevisada: true } as const)
+        : ({ estatusAprobacion: "APROBADO", estatusPago: "PENDIENTE_PAGO", posibleDuplicado: false, coincidenciaRevisada: true, aprobadoPorId: usuario.id } as const);
+    const actualizado = await tx.movimientoSemanal.update({ where: { id: m.id }, data });
+    await registrarAuditoriaTx(tx, {
+      empresaId,
+      usuarioId: usuario.id,
+      entidad: "MovimientoSemanal",
+      entidadId: m.id,
+      accion: "CAMBIAR_ESTATUS",
+      valorAnterior: { estatusAprobacion: m.estatusAprobacion, estatusPago: m.estatusPago, posibleDuplicado: true },
+      valorNuevo: { ...data, decision, pagoManualCoincidenteId: m.pagoManualCoincidenteId },
+    });
+    return actualizado;
+  });
 }
 
 // ---------------------------------------------------------------------------

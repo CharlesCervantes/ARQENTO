@@ -132,17 +132,28 @@ async function registrarAbonoFinalReposicionTx(
   });
 }
 
-// Semana a la que pasa un saldo: la siguiente a la del pago, y nunca antes de
-// la siguiente a la del movimiento. Así un movimiento atrasado que se paga hoy
-// deja su saldo en la próxima semana de pagos, no en una semana ya pasada.
+// Semana a la que pasa un saldo (decisión del 30-nov-2026): la siguiente a la
+// fecha del pago y, como mínimo, la siguiente a la del movimiento original.
+// Así un movimiento atrasado que se paga hoy deja su saldo en la próxima
+// semana de pagos, no en una semana ya pasada. La fecha de pago es un día de
+// calendario (YYYY-MM-DD): se toma su día, sin convertir zona horaria, para
+// que un pago del lunes no caiga en la semana anterior. Una semana marcada
+// como cerrada (Semana.estado = CERRADA) no recibe saldos: se usa la primera
+// semana abierta después.
 async function semanaParaSaldoTx(tx: Cliente, empresaId: string, semanaMovimientoId: string, fechaPago: Date) {
   const semana = await tx.semana.findUniqueOrThrow({ where: { id: semanaMovimientoId } });
   const despuesDelMovimiento = new Date(semana.fechaInicio);
   despuesDelMovimiento.setDate(despuesDelMovimiento.getDate() + 7);
-  const despuesDelPago = new Date(fechaPago);
+  const diaDePago = new Date(fechaPago.getUTCFullYear(), fechaPago.getUTCMonth(), fechaPago.getUTCDate());
+  const despuesDelPago = new Date(diaDePago);
   despuesDelPago.setDate(despuesDelPago.getDate() + 7);
   const referencia = despuesDelPago > despuesDelMovimiento ? despuesDelPago : despuesDelMovimiento;
-  return obtenerOCrearSemanaTx(tx, empresaId, referencia);
+  for (let i = 0; i < 52; i++) {
+    const candidata = await obtenerOCrearSemanaTx(tx, empresaId, referencia);
+    if (candidata.estado !== "CERRADA") return candidata;
+    referencia.setDate(referencia.getDate() + 7);
+  }
+  throw new ValidacionError("No hay una semana abierta para trasladar el saldo. No se registró ningún pago.");
 }
 
 // Núcleo reutilizable — asume que el llamador YA tomó el bloqueo de fila del
