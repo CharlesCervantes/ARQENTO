@@ -747,7 +747,10 @@ export type FilaAportacionFondo = {
 
 export async function obtenerAportacionesFondo(
   usuario: UsuarioSesion,
-  proyectoId: string
+  proyectoId: string,
+  // Pantalla que lista: en General nunca aparece el fondo anterior a ARQENTO
+  // (es solo de Privado), aunque el usuario tenga permiso privado.
+  capa: CapaValorizacion
 ): Promise<FilaAportacionFondo[]> {
   // El fondo es una sola cifra compartida por ambas capas (no hay un "fondo
   // operativo" distinto de un "fondo privado"). Se usa el gate operativo
@@ -760,14 +763,13 @@ export async function obtenerAportacionesFondo(
   // Se listan también las CANCELADAS (nunca se borran) para trazabilidad —
   // los cálculos de fondo disponible (aplicarFondoAEstimacionTx/
   // obtenerControlContractual) son los que las ignoran, no esta lista.
-  // El fondo histórico (recibido antes de ARQENTO) es solo de Privado: sin
-  // permiso privado no se lista (diciembre 2026). La página General de un
-  // Administrador sin Vista privada sigue viendo solo las normales.
+  // El fondo histórico (recibido antes de ARQENTO) es solo de Privado: se
+  // lista solo en Cliente Priv. y con permiso privado (diciembre 2026).
   const aportaciones = await db.movimientoFinancieroCliente.findMany({
     where: {
       proyectoId,
       tipo: "APORTACION_FONDO",
-      ...(!puedeVerFinancieroCliente(usuario) && { modalidadHistorica: null }),
+      ...((capa === "operativo" || !puedeVerFinancieroCliente(usuario)) && { modalidadHistorica: null }),
     },
     include: { registradoPor: { select: { nombre: true } } },
     orderBy: { fecha: "desc" },

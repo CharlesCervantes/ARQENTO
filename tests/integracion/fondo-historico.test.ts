@@ -169,8 +169,10 @@ describe("Visibilidad, ingresos y abonos normales", () => {
     const r = await historico(10000, "FONDO_TOTAL_HISTORICO");
     for (const u of [admin, sinVista]) assert.equal((await obtenerIngresos(u, 2026, 11)).length, 0);
     await assert.rejects(guardarDecoracionIngreso(admin, r.id, { comentarios: "x" }));
-    assert.equal((await obtenerAportacionesFondo(admin, PROYECTO)).length, 1);
-    assert.equal((await obtenerAportacionesFondo(sinVista, PROYECTO)).length, 0);
+    assert.equal((await obtenerAportacionesFondo(admin, PROYECTO, "privado")).length, 1);
+    assert.equal((await obtenerAportacionesFondo(admin, PROYECTO, "operativo")).length, 0, "General nunca lista el fondo anterior a ARQENTO");
+    assert.equal((await obtenerAportacionesFondo(sinVista, PROYECTO, "privado")).length, 0);
+    assert.equal((await obtenerAportacionesFondo(sinVista, PROYECTO, "operativo")).length, 0);
     assert.equal((await obtenerControlContractual(sinVista, PROYECTO, "operativo")).financiero!.fondo, null);
     await assert.rejects(obtenerControlContractual(sup, PROYECTO, "privado"));
     await assert.rejects(registrarAportacionFondo(sinVista, PROYECTO, { monto: 1, fecha: FECHA_HISTORICA, modalidadHistorica: "SALDO_AL_CORTE" }));
@@ -184,7 +186,9 @@ describe("Visibilidad, ingresos y abonos normales", () => {
     assert.deepEqual(p.fondo, { aportado: 7000, aplicado: 0, disponible: 7000 });
     const ingresos = await obtenerIngresos(admin, 2026, 11);
     assert.deepEqual(ingresos.map((i) => [i.concepto, i.monto]), [["Aportación de fondo", 1000]]);
-    assert.equal((await obtenerAportacionesFondo(sinVista, PROYECTO)).length, 1);
+    assert.equal((await obtenerAportacionesFondo(sinVista, PROYECTO, "operativo")).length, 1);
+    assert.equal((await obtenerAportacionesFondo(admin, PROYECTO, "operativo")).length, 1, "General lista la normal");
+    assert.equal((await obtenerAportacionesFondo(admin, PROYECTO, "privado")).length, 2);
   });
 
   test("la base impide mezclar: modalidad solo en aportaciones; estimación importada solo en aplicaciones", async () => {
