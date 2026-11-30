@@ -125,7 +125,7 @@ const signo = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + formatMoney(Ma
 function DetallePago({ pago }: { pago: DetallePagoFila }) {
   const conDiferencia = pago.diferencia !== null && pago.diferencia !== 0;
   return (
-    <details className="relative mt-0.5 text-left">
+    <details className="mt-0.5 text-left">
       <summary
         className={cn(
           "cursor-pointer list-none text-[11px] underline decoration-dotted underline-offset-4 [&::-webkit-details-marker]:hidden",
@@ -134,7 +134,7 @@ function DetallePago({ pago }: { pago: DetallePagoFila }) {
       >
         {conDiferencia ? `Pagado ${formatMoney(pago.montoPagado ?? 0)}` : "Ver pago"}
       </summary>
-      <div className="absolute right-0 z-20 mt-1.5 w-64 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.16)]">
+      <div className="mt-1.5 w-64 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.16)]">
         <Renglon etiqueta="Importe original" valor={formatMoney(pago.importeOriginal)} />
         <Renglon etiqueta="Monto pagado" valor={formatMoney(pago.montoPagado ?? 0)} />
         <Renglon etiqueta="Diferencia" valor={pago.diferencia ? signo(pago.diferencia) : "—"} />
@@ -175,11 +175,11 @@ function VerAdministracionInterna({ detalle }: { detalle: DetalleAdministracionI
   const folios = detalle.estimaciones.map((e) => (e.numero === null ? "s/n" : String(e.numero))).join(", ");
   return (
     <div>
-      <details className="relative inline-block text-left">
+      <details className="text-left">
         <summary className="cursor-pointer list-none underline decoration-dotted underline-offset-4 [&::-webkit-details-marker]:hidden">
           Administración interna
         </summary>
-        <div className="absolute left-0 z-20 mt-1.5 w-72 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.16)]">
+        <div className="mt-1.5 w-72 whitespace-normal rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.16)]">
           {detalle.estimaciones.map((e, i) => (
             <Renglon
               key={i}
