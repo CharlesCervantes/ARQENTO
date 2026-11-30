@@ -9,6 +9,9 @@ const num = "text-right tabular-nums whitespace-nowrap";
 export function EstimacionesExternas({ filas, verPago }: { filas: FilaEstimacionExterna[]; verPago: boolean }) {
   if (filas.length === 0) return null;
   const suma = (k: "importe" | "iva" | "importeNeto") => filas.reduce((t, f) => t + f[k], 0);
+  // Fondo total histórico aplicado (solo Privado, diciembre 2026).
+  const verFondo = filas.some((f) => (f.fondoAplicado ?? 0) > 0);
+  const totalFondo = filas.reduce((t, f) => t + (f.fondoAplicado ?? 0), 0);
   return (
     <Card className="enter p-5">
       <p className="text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">
@@ -30,6 +33,7 @@ export function EstimacionesExternas({ filas, verPago }: { filas: FilaEstimacion
               <Th className="text-right">Importe neto</Th>
               <Th>Recepción</Th>
               {verPago && <Th>Fecha de pago</Th>}
+              {verFondo && <Th className="text-right">Cubierto con fondo</Th>}
             </tr>
           </Thead>
           <tbody>
@@ -45,6 +49,7 @@ export function EstimacionesExternas({ filas, verPago }: { filas: FilaEstimacion
                 <Td className={num}>{formatMoney(f.importeNeto)}</Td>
                 <Td className="whitespace-nowrap text-xs">{f.fechaRecepcion ?? "—"}</Td>
                 {verPago && <Td className="whitespace-nowrap text-xs">{f.fechaPago ?? "—"}</Td>}
+                {verFondo && <Td className={num}>{formatMoney(f.fondoAplicado ?? 0)}</Td>}
               </Tr>
             ))}
             <Tr>
@@ -56,6 +61,7 @@ export function EstimacionesExternas({ filas, verPago }: { filas: FilaEstimacion
               <Td className={num + " font-semibold"}>{formatMoney(suma("importeNeto"))}</Td>
               <Td />
               {verPago && <Td />}
+              {verFondo && <Td className={num + " font-semibold"}>{formatMoney(totalFondo)}</Td>}
             </Tr>
           </tbody>
         </Table>

@@ -1,6 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { proyectarResumenEjecutivo, resolverAccesoDashboard, type PeriodoDashboard, type VistaDashboard } from "@/lib/server/dashboard";
+import { Prisma } from "@/lib/generated/prisma/client";
 import { usuarioDePrueba } from "../helpers/usuarios";
 import { datosDePrueba, datosE1, HOY, rangoDePrueba } from "../helpers/datos-dashboard";
 
@@ -96,6 +97,18 @@ describe("Por cobrar con el cobro real de ambas capas", () => {
       for (const real of [1100000, SEMANA.real.entradas, SEMANA.real.neto]) {
         assert.ok(!json.includes(String(real)), `no debe aparecer ${real}`);
       }
+    }
+  });
+});
+
+describe("Fondo recibido antes de ARQENTO (diciembre 2026)", () => {
+  test("no es una entrada del periodo en ninguna vista; la aportación normal sigue contando", () => {
+    for (const modalidadHistorica of ["FONDO_TOTAL_HISTORICO", "SALDO_AL_CORTE"] as const) {
+      const datos = datosE1();
+      const aportacion = datos.movimientosFinancieros.find((m) => m.tipo === "APORTACION_FONDO")!;
+      datos.movimientosFinancieros.push({ ...aportacion, id: `historico-${modalidadHistorica}`, monto: new Prisma.Decimal(6822465.68), modalidadHistorica });
+      assert.equal(resumen(datos, "general").flujoDinero?.entradas, SEMANA.general.entradas);
+      assert.equal(resumen(datos, "privado").flujoDinero?.entradas, SEMANA.real.entradas);
     }
   });
 });

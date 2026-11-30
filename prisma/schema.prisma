@@ -1750,6 +1750,8 @@ model EstimacionExterna {
 
   createdAt DateTime @default(now())
 
+  aplicacionesFondo MovimientoFinancieroCliente[]
+
   @@unique([proyectoId, capa, numero])
   @@unique([proyectoId, semanaId, capa])
   @@map("estimaciones_externas")
@@ -1834,6 +1836,16 @@ enum TipoMovimientoFinancieroCliente {
   APLICACION_ESTIMACION // salida — fondo aplicado contra una estimación, al emitir (si se elige) o manualmente después ("Aplicar fondo")
 }
 
+// Fondo del cliente recibido ANTES de ARQENTO (diciembre 2026). Solo en
+// APORTACION_FONDO; null = aportación normal (dinero que entra hoy, sin
+// cambios). Cualquiera de las dos es solo de la capa Privado y nunca es un
+// ingreso nuevo (Inicio, Contabilidad): el dinero entró antes de la
+// migración. Ver "Fondo histórico" en lib/server/control-de-obra/fondo-historico.ts.
+enum ModalidadFondoHistorico {
+  FONDO_TOTAL_HISTORICO // todo lo recibido; se aplica una sola vez a las estimaciones privadas importadas (EstimacionExterna)
+  SALDO_AL_CORTE // lo que quedaba al cierre de la última estimación importada; no se aplica al histórico
+}
+
 model MovimientoFinancieroCliente {
   id         String   @id @default(cuid())
   empresa    Empresa  @relation(fields: [empresaId], references: [id])
@@ -1880,6 +1892,15 @@ model MovimientoFinancieroCliente {
   estimacionClienteCapa   EstimacionClienteCapa? @relation(fields: [estimacionClienteCapaId], references: [id])
   estimacionClienteCapaId String?
 
+  // Fondo histórico (diciembre 2026). modalidadHistorica solo en
+  // APORTACION_FONDO. estimacionExternaId solo en APLICACION_ESTIMACION: la
+  // aplicación de un FONDO_TOTAL_HISTORICO a una estimación privada emitida
+  // antes de ARQENTO. Nunca modifica la EstimacionExterna (folio, importe e
+  // historial quedan igual); un CHECK en la base impide mezclarlos.
+  modalidadHistorica  ModalidadFondoHistorico?
+  estimacionExterna   EstimacionExterna?       @relation(fields: [estimacionExternaId], references: [id], onDelete: Restrict)
+  estimacionExternaId String?
+
   registradoPor   Usuario  @relation(fields: [registradoPorId], references: [id])
   registradoPorId String
   createdAt       DateTime @default(now())
@@ -1902,6 +1923,7 @@ model MovimientoFinancieroCliente {
   @@index([proyectoId])
   @@index([estimacionClienteId])
   @@index([estimacionClienteCapaId])
+  @@index([estimacionExternaId])
   @@map("movimientos_financieros_cliente")
 }
 

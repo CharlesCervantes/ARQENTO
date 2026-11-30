@@ -590,6 +590,7 @@ async function cargarDatosDashboard(
       createdAt: true,
       estimacionClienteCapaId: true,
       estimacionClienteCapa: { select: { capa: true } },
+      modalidadHistorica: true,
     },
   });
 
@@ -1164,8 +1165,10 @@ export function proyectarResumenEjecutivo(
       .reduce((t, m) => t + num(m.monto), 0);
     entradas = redondear(entradas);
   }
+  // El fondo recibido antes de ARQENTO no es una entrada del periodo: el
+  // dinero entró antes de la migración (diciembre 2026).
   const aportaciones = movimientosFinancieros
-    .filter((m) => m.tipo === "APORTACION_FONDO" && enPeriodo(m.fecha))
+    .filter((m) => m.tipo === "APORTACION_FONDO" && !m.modalidadHistorica && enPeriodo(m.fecha))
     .reduce((t, m) => t + num(m.monto), 0);
   const pagosDeObraDelPeriodo = movimientosSemanales.filter(
     (m) => m.estatusPago === "LIQUIDADO" && m.fechaPago && m.fechaPago >= rango.inicio && m.fechaPago < rango.fin

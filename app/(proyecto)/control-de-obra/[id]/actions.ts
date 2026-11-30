@@ -56,6 +56,7 @@ import {
   obtenerMovimientosCapa,
   type FilaMovimientoCapa,
 } from "@/lib/server/control-de-obra/financiero-cliente";
+import { aplicarFondoHistorico } from "@/lib/server/control-de-obra/fondo-historico";
 import {
   crearGasto,
   editarGasto,
@@ -815,19 +816,41 @@ export async function registrarAportacionFondoAction(
   formData: FormData
 ): Promise<RegistrarAportacionFormState> {
   const usuario = await requireSession();
+  const modalidad = String(formData.get("modalidadHistorica") ?? "NORMAL") || "NORMAL";
   try {
     await registrarAportacionFondo(usuario, proyectoId, {
       monto: formData.get("monto"),
       fecha: formData.get("fecha"),
       referencia: opcional(formData.get("referencia")),
       notas: opcional(formData.get("notas")),
-      ...(await datosFiscalesDesdeFormData(formData)),
+      modalidadHistorica: modalidad,
+      // Un fondo anterior a ARQENTO no lleva datos fiscales (no es un ingreso nuevo).
+      ...(modalidad === "NORMAL" ? await datosFiscalesDesdeFormData(formData) : {}),
     });
   } catch (error) {
     return { error: mensajeError(error) };
   }
   revalidarClienteControlContractual(proyectoId);
   return { registrada: true };
+}
+
+export type AplicarFondoHistoricoFormState = { error?: string; aplicado?: number; estimaciones?: number } | undefined;
+
+// Repetible: solo cubre lo que todavía falta de las estimaciones privadas
+// importadas (ver lib/server/control-de-obra/fondo-historico.ts).
+export async function aplicarFondoHistoricoAction(
+  proyectoId: string,
+  _state: AplicarFondoHistoricoFormState,
+  _formData: FormData
+): Promise<AplicarFondoHistoricoFormState> {
+  const usuario = await requireSession();
+  try {
+    const r = await aplicarFondoHistorico(usuario, proyectoId);
+    revalidarClienteControlContractual(proyectoId);
+    return { aplicado: r.aplicado, estimaciones: r.estimaciones };
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
 }
 
 export type RegistrarPagoFormState = { error?: string; registrado?: boolean } | undefined;

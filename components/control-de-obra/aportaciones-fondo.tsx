@@ -14,6 +14,8 @@ import {
   editarAportacionFondoAction,
   editarMontoAportacionFondoAction,
   cancelarMovimientoFinancieroClienteAction,
+  aplicarFondoHistoricoAction,
+  type AplicarFondoHistoricoFormState,
   type RegistrarAportacionFormState,
   type EditarMovimientoFormState,
   type CancelarMovimientoFormState,
@@ -26,11 +28,14 @@ export function AportacionesFondo({
   aportaciones,
   puedeRegistrar,
   mediosFinancieros,
+  permitirHistorico = false,
 }: {
   proyectoId: string;
   aportaciones: FilaAportacionFondo[];
   puedeRegistrar: boolean;
   mediosFinancieros: FilaMedioFinanciero[];
+  // Solo Cliente Priv.: capturar el fondo recibido antes de ARQENTO.
+  permitirHistorico?: boolean;
 }) {
   const [modalAbierto, setModalAbierto] = useState(false);
   const [editarId, setEditarId] = useState<string | null>(null);
@@ -56,6 +61,7 @@ export function AportacionesFondo({
             <Thead>
               <Tr>
                 <Th>Fecha</Th>
+                <Th>Tipo</Th>
                 <Th>Referencia</Th>
                 <Th className="text-right">Monto</Th>
                 <Th>Registró</Th>
@@ -67,6 +73,7 @@ export function AportacionesFondo({
               {aportaciones.map((a) => (
                 <Tr key={a.id}>
                   <Td>{formatearFecha(new Date(a.fecha))}</Td>
+                  <Td className="text-[var(--muted)]">{ETIQUETA_MODALIDAD[a.modalidadHistorica ?? "NORMAL"]}</Td>
                   <Td className="text-[var(--muted)]">{a.referencia ?? "—"}</Td>
                   <Td className="text-right tabular-nums">{formatMoney(a.monto)}</Td>
                   <Td className="text-[var(--muted)]">{a.registradoPorNombre}</Td>
@@ -102,6 +109,7 @@ export function AportacionesFondo({
                           >
                             Cancelar
                           </button>
+                          {a.modalidadHistorica === "FONDO_TOTAL_HISTORICO" && <BotonAplicarHistorico proyectoId={proyectoId} />}
                         </div>
                       )}
                     </Td>
@@ -117,6 +125,7 @@ export function AportacionesFondo({
         <ModalRegistrarAportacion
           proyectoId={proyectoId}
           mediosFinancieros={mediosFinancieros}
+          permitirHistorico={permitirHistorico}
           onClose={() => setModalAbierto(false)}
         />
       )}
@@ -141,15 +150,44 @@ export function AportacionesFondo({
   );
 }
 
+const ETIQUETA_MODALIDAD = {
+  NORMAL: "Aportación",
+  FONDO_TOTAL_HISTORICO: "Fondo total anterior a ARQENTO",
+  SALDO_AL_CORTE: "Saldo al corte anterior a ARQENTO",
+} as const;
+
+// Repetible sin duplicar: solo cubre lo que falta de las estimaciones
+// privadas importadas.
+function BotonAplicarHistorico({ proyectoId }: { proyectoId: string }) {
+  const action = aplicarFondoHistoricoAction.bind(null, proyectoId);
+  const [state, formAction, pending] = useActionState<AplicarFondoHistoricoFormState, FormData>(action, undefined);
+  return (
+    <form action={formAction} className="flex items-center gap-2">
+      <button type="submit" disabled={pending} className="text-xs font-medium text-[var(--brand)] hover:underline">
+        {pending ? "Aplicando…" : "Aplicar al histórico"}
+      </button>
+      {state?.error && <span className="text-xs text-red-700">{state.error}</span>}
+      {state && !state.error && (
+        <span className="text-xs text-[var(--muted)]">
+          {state.estimaciones ? `${formatMoney(state.aplicado ?? 0)} en ${state.estimaciones} est.` : "Nada pendiente"}
+        </span>
+      )}
+    </form>
+  );
+}
+
 function ModalRegistrarAportacion({
   proyectoId,
   mediosFinancieros,
+  permitirHistorico,
   onClose,
 }: {
   proyectoId: string;
   mediosFinancieros: FilaMedioFinanciero[];
+  permitirHistorico: boolean;
   onClose: () => void;
 }) {
+  const [modalidad, setModalidad] = useState<keyof typeof ETIQUETA_MODALIDAD>("NORMAL");
   const action = registrarAportacionFondoAction.bind(null, proyectoId);
   const [state, formAction, pending] = useActionState<RegistrarAportacionFormState, FormData>(
     action,
@@ -186,6 +224,38 @@ function ModalRegistrarAportacion({
         </p>
 
         <form action={formAction} className="mt-4 space-y-3">
+          {permitirHistorico && (
+            <div>
+              <label className="mb-1 block text-sm font-medium text-[var(--foreground)]">Tipo de abono</label>
+              <select
+                name="modalidadHistorica"
+                value={modalidad}
+                onChange={(e) => setModalidad(e.target.value as keyof typeof ETIQUETA_MODALIDAD)}
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+              >
+                <option value="NORMAL">Aportación (dinero que entra hoy)</option>
+                <option value="FONDO_TOTAL_HISTORICO">Fondo total histórico (antes de ARQENTO)</option>
+                <option value="SALDO_AL_CORTE">Saldo disponible al corte (antes de ARQENTO)</option>
+              </select>
+              {modalidad === "FONDO_TOTAL_HISTORICO" && (
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  Todo lo que el cliente entregó antes de ARQENTO. Se aplica una sola vez a las estimaciones privadas
+                  importadas y lo que sobra queda disponible para la siguiente estimación privada.
+                </p>
+              )}
+              {modalidad === "SALDO_AL_CORTE" && (
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  Lo que quedaba después de la última estimación importada. No se aplica a las estimaciones importadas
+                  (ya están descontadas) y queda disponible completo para la siguiente estimación privada.
+                </p>
+              )}
+              {modalidad !== "NORMAL" && (
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  Solo Privado. No se cuenta como ingreso en Inicio ni en Contabilidad.
+                </p>
+              )}
+            </div>
+          )}
           <div>
             <label className="mb-1 block text-sm font-medium text-[var(--foreground)]">
               Monto
@@ -232,7 +302,7 @@ function ModalRegistrarAportacion({
             />
           </div>
 
-          <CamposFiscalesCobro mediosFinancieros={mediosFinancieros} />
+          {modalidad === "NORMAL" && <CamposFiscalesCobro mediosFinancieros={mediosFinancieros} />}
 
           <div className="flex items-center gap-3 pt-1">
             <Button type="submit" disabled={pending}>
@@ -305,6 +375,11 @@ function ModalEditarAportacion({
       <Card className="enter w-full max-w-md p-6">
         <h2 className="text-lg font-semibold text-[var(--foreground)]">Editar aportación</h2>
 
+        {aportacion.modalidadHistorica ? (
+          <p className="mt-3 border-b border-[var(--border)] pb-4 text-xs text-[var(--muted)]">
+            Monto {formatMoney(aportacion.monto)}. Para corregirlo, cancela este fondo y captúralo de nuevo.
+          </p>
+        ) : (
         <form action={formActionMonto} className="mt-4 flex items-end gap-2 border-b border-[var(--border)] pb-4">
           <div className="flex-1">
             <label className="mb-1 block text-sm font-medium text-[var(--foreground)]">Monto</label>
@@ -322,6 +397,7 @@ function ModalEditarAportacion({
             {pendingMonto ? "Guardando…" : "Guardar monto"}
           </Button>
         </form>
+        )}
         {estadoMonto?.error && <p className="mt-1 text-sm text-red-700">{estadoMonto.error}</p>}
 
         <form action={formActionDatos} className="mt-4 space-y-3">
@@ -353,7 +429,7 @@ function ModalEditarAportacion({
             />
           </div>
 
-          <CamposFiscalesCobro mediosFinancieros={mediosFinancieros} />
+          {!aportacion.modalidadHistorica && <CamposFiscalesCobro mediosFinancieros={mediosFinancieros} />}
 
           <div className="flex items-center gap-3 pt-1">
             <Button type="submit" disabled={pendingDatos}>

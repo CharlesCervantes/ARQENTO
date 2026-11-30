@@ -117,6 +117,11 @@ contara aquí también, el ingreso se duplicaría.
 la vista de Movimientos/Tesorería y en el saldo de bancos (sección 7 y 10) — nunca en
 el Estado de Resultados.
 
+**Fondo recibido antes de ARQENTO (diciembre 2026).** Una `APORTACION_FONDO` con
+`modalidadHistorica` (fondo total histórico o saldo al corte) es dinero que entró antes
+de la migración: no aparece en Ingresos, no se puede decorar y no cuenta en las
+entradas de Inicio. Ver 04-modulo-control-de-obra.md, sección 49.15.
+
 ---
 
 ## 4. Eje 2 — Reconocimiento contable (reutiliza estatus existentes, sin campo nuevo)

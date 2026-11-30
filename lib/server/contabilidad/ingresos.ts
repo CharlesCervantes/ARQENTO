@@ -103,6 +103,9 @@ export async function obtenerIngresos(usuario: UsuarioSesion, anio: number, mes:
       where: {
         empresaId,
         tipo: { in: ["PAGO_ESTIMACION", "APORTACION_FONDO"] },
+        // El fondo recibido antes de ARQENTO no es un ingreso nuevo: se
+        // cobró antes de la migración (diciembre 2026).
+        modalidadHistorica: null,
         fecha: { gte: desde, lt: hasta },
         ...(incluyePrivado
           ? {}
@@ -299,9 +302,11 @@ export async function guardarDecoracionIngreso(
     await tx.$queryRaw`SELECT id FROM movimientos_financieros_cliente WHERE id = ${movimientoFinancieroClienteId} FOR UPDATE`;
     const movimiento = await tx.movimientoFinancieroCliente.findFirst({
       where: { id: movimientoFinancieroClienteId, empresaId },
-      select: { id: true, estimacionClienteCapa: { select: { capa: true } } },
+      select: { id: true, modalidadHistorica: true, estimacionClienteCapa: { select: { capa: true } } },
     });
-    if (!movimiento || !cobroVisiblePara(usuario, movimiento.estimacionClienteCapa?.capa)) {
+    // Un fondo recibido antes de ARQENTO no es un ingreso nuevo y no aparece
+    // en Contabilidad: tampoco se puede decorar (diciembre 2026).
+    if (!movimiento || movimiento.modalidadHistorica || !cobroVisiblePara(usuario, movimiento.estimacionClienteCapa?.capa)) {
       throw new RegistroNoEncontradoError("El pago de cliente");
     }
     await validarReferenciasIngreso(empresaId, { cuentaReceptoraId: enviados.cuentaReceptoraId, facturaId: enviados.facturaId }, tx);

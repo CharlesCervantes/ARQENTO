@@ -72,6 +72,7 @@ export default async function ControlContractualPage({
         aportaciones={aportaciones}
         puedeRegistrar={puedeRegistrar}
         mediosFinancieros={mediosFinancieros}
+        permitirHistorico
       />
     </div>
   );

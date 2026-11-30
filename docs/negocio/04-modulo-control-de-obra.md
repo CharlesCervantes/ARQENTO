@@ -1815,6 +1815,25 @@ Administrador y Director eligen qué obras ve cada Supervisor en Proyectos → A
 - La semana histórica muestra sus conceptos cargados y, si no suman lo mismo que la hoja, un «Ajuste a la hoja original».
 - La fecha de pago es la escrita en la hoja; no es un cobro. Privado exige ver información privada.
 
+### Fondo del cliente recibido antes de ARQENTO (diciembre 2026)
+
+Para obras migradas cuyo cliente entregó un fondo antes de ARQENTO (primer caso: Villas La Herradura). Lo captura el usuario en **Cliente Priv. → Control contractual → Aportaciones → Registrar aportación**, eligiendo el «Tipo de abono». Ningún importador lo carga.
+
+| Tipo de abono | Qué es | Qué hace ARQENTO |
+|---|---|---|
+| Aportación | Dinero que entra hoy | Igual que siempre: fondo compartido por General y Privado, y aparece como ingreso |
+| Fondo total histórico | Todo lo que el cliente entregó antes de ARQENTO | Al capturarlo se aplica **una sola vez** a las estimaciones privadas importadas, en orden de folio y por lo que le falta a cada una. Lo que sobra queda disponible para la siguiente estimación privada |
+| Saldo disponible al corte | Lo que quedaba después de la última estimación importada | No se aplica a las importadas (ya están descontadas). Queda disponible completo para la siguiente estimación privada |
+
+Reglas:
+- El fondo anterior a ARQENTO es **solo de Privado**. General no lo ve ni lo consume, aunque su estimación se emita primero con «aplicar fondo». Las aplicaciones de Privado consumen primero este fondo y después el normal.
+- No es un ingreso nuevo: no aparece en Contabilidad → Ingresos, no admite datos fiscales ni decoración de Ingreso, y no cuenta en las entradas de Inicio.
+- Uno vigente por obra, de un solo tipo, para no descontar dos veces las estimaciones importadas.
+- La `EstimacionExterna` no cambia: folio, importe e historial quedan como se importaron. Cada aplicación es un `APLICACION_ESTIMACION` ligado a `estimacionExternaId`, y un CHECK en la base impide mezclarlo con estimaciones de ARQENTO.
+- «Aplicar al histórico» se puede repetir: solo cubre lo que falta. Si el fondo total no alcanza, cubre hasta donde llega y Control contractual muestra el «Histórico sin cubrir».
+- El monto no se edita: se cancela con motivo y se captura de nuevo. Cancelar un fondo total cancela también sus aplicaciones al histórico. Se bloquea si el fondo ya cubrió estimaciones nuevas.
+- Control contractual Privado muestra el fondo capturado, lo aplicado al histórico («N de M est.»), lo que falta cubrir y lo disponible para estimaciones nuevas. La tabla de estimaciones importadas agrega la columna «Cubierto con fondo».
+
 ## 49.16 Quién pagó un gasto y cancelar un gasto aprobado (noviembre 2026)
 
 Decisión de Charles, a raíz de un gasto de gasolina en CIENEGA que se aprobó sin indicar que lo había pagado Andrés.

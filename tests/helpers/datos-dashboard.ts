@@ -155,6 +155,7 @@ export function datosDePrueba(): DatosDashboard {
         createdAt: fecha(10, 6),
         estimacionClienteCapaId: "capa-torre-privado",
         estimacionClienteCapa: { capa: "PRIVADO" },
+        modalidadHistorica: null,
       },
       {
         id: "cobro-bodega-1",
@@ -165,6 +166,7 @@ export function datosDePrueba(): DatosDashboard {
         createdAt: fecha(10, 7),
         estimacionClienteCapaId: "capa-bodega-operativo",
         estimacionClienteCapa: { capa: "OPERATIVO" },
+        modalidadHistorica: null,
       },
       {
         id: "aportacion-torre-1",
@@ -175,6 +177,7 @@ export function datosDePrueba(): DatosDashboard {
         createdAt: fecha(10, 5),
         estimacionClienteCapaId: null,
         estimacionClienteCapa: null,
+        modalidadHistorica: null,
       },
     ],
     gastosPendientes: [] as unknown as DatosDashboard["gastosPendientes"],
@@ -250,6 +253,7 @@ export function datosE1(): DatosDashboard {
       createdAt: fecha(10, 7),
       estimacionClienteCapaId: "capa-torre-privado",
       estimacionClienteCapa: { capa: "PRIVADO" },
+      modalidadHistorica: null,
     },
     {
       id: "cobro-bodega2-operativo",
@@ -260,6 +264,7 @@ export function datosE1(): DatosDashboard {
       createdAt: fecha(9, 20),
       estimacionClienteCapaId: "capa-bodega2-operativo",
       estimacionClienteCapa: { capa: "OPERATIVO" },
+      modalidadHistorica: null,
     },
     {
       id: "cobro-bodega2-privado",
@@ -270,6 +275,7 @@ export function datosE1(): DatosDashboard {
       createdAt: fecha(10, 6),
       estimacionClienteCapaId: "capa-bodega2-privado",
       estimacionClienteCapa: { capa: "PRIVADO" },
+      modalidadHistorica: null,
     },
   ];
   return datos;
