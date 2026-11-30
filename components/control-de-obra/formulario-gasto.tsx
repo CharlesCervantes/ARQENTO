@@ -24,6 +24,8 @@ import {
   type GastoGlobalFormState,
 } from "@/app/(app)/gastos/actions";
 import type { FilaGasto } from "@/lib/server/control-de-obra/gastos";
+import type { CorteGastos } from "@/lib/control-de-obra/corte-gastos";
+import { AvisoCorteGastos } from "./aviso-corte-gastos";
 
 type LineaDetalle = { descripcion: string; unidad: string; cantidad: string; precioUnitario: string };
 const LINEA_VACIA: LineaDetalle = { descripcion: "", unidad: "", cantidad: "1", precioUnitario: "0" };
@@ -55,6 +57,9 @@ export function FormularioGasto({
   gasto,
   verPrivado,
   pagadorFijo = false,
+  corte = null,
+  semanaDestino,
+  onGuardado,
   onClose,
 }: {
   // Ausentes = modal abierto desde el acceso global "+ Registrar gasto" (sin
@@ -72,6 +77,12 @@ export function FormularioGasto({
   // Supervisor: no elige quién pagó — todo gasto que registra lo pagó él
   // (el servidor lo fija igual aunque se manipule el formulario).
   pagadorFijo?: boolean;
+  // Corte semanal de gastos de la empresa (null = sin configurar) y semana en
+  // la que se pide registrar (Proyecto → Gastos); solo para el aviso previo.
+  corte?: CorteGastos | null;
+  semanaDestino?: { numero: number; anio: number };
+  // Confirmación de la semana asignada que devuelve el servidor al crear.
+  onGuardado?: (aviso: string | undefined) => void;
   onClose: () => void;
 }) {
   const esGlobal = !proyectoId;
@@ -90,7 +101,10 @@ export function FormularioGasto({
   const [stateAnterior, setStateAnterior] = useState(state);
   if (state !== stateAnterior) {
     setStateAnterior(state);
-    if (state?.guardado) onClose();
+    if (state?.guardado) {
+      if (!gasto) onGuardado?.(state.aviso);
+      onClose();
+    }
   }
 
   // --- Paso 1: Destino (solo modo global, solo al crear) ------------------
@@ -477,6 +491,11 @@ export function FormularioGasto({
               )}
             </Campo>
           </div>
+
+          {/* Corte semanal: antes de guardar, en el último paso de un alta. */}
+          {!gasto && esUltimoPaso && (
+            <AvisoCorteGastos corte={corte} semanaDestino={semanaDestino} variante="detalle" />
+          )}
 
           <div className="flex items-center gap-3 pt-1">
             {pasoIndex > 0 && (

@@ -112,6 +112,14 @@ model Empresa {
   // Comercialización B5 — zona horaria IANA de la Empresa para decidir "hoy"
   // (vencimientos, fechas no futuras). null = America/Monterrey.
   zonaHoraria                String?
+  // Configuración → Gastos → Corte semanal de gastos (noviembre 2026). Día ISO
+  // (1 = lunes … 7 = domingo) y minuto del día (0–1439) en la zona horaria de
+  // arriba. Ambos null = sin configurar: el registro de gastos sigue igual que
+  // antes. Un gasto registrado después del corte se asigna a la semana
+  // siguiente (ver lib/control-de-obra/corte-gastos.ts). Solo Administrador y
+  // Director lo editan; cambiarlo no mueve gastos ya capturados.
+  corteGastosDia             Int?
+  corteGastosMinuto          Int?
 
   dominiosCorreo          DominioCorreo[]
   usuarios                Usuario[]

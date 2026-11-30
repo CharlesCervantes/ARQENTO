@@ -112,7 +112,7 @@ export async function confirmarComoGastoNuevo(
     valorNuevo: { estatus: "CONVERTIDO", gastoObraId: gasto.id, egresoId: egreso.id, datosConfirmados: datos },
   });
 
-  return { gastoObraId: gasto.id, egresoId: egreso.id };
+  return { gastoObraId: gasto.id, egresoId: egreso.id, corte: gasto.corte };
 }
 
 const DatosVincularExistenteSchema = z.object({

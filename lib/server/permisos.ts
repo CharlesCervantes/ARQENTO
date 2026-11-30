@@ -197,6 +197,15 @@ export function puedeConfigurarVistaPrivada(usuario: UsuarioSesion): boolean {
 }
 
 /**
+ * Configuración de la Empresa (noviembre 2026; primera opción: corte semanal
+ * de gastos). Consultarla: cualquier usuario de la Empresa. Editarla: solo
+ * Administrador y Director — Master no pertenece a una Empresa.
+ */
+export function puedeEditarConfiguracionEmpresa(usuario: UsuarioSesion): boolean {
+  return Boolean(usuario.empresa) && (usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR");
+}
+
+/**
  * Único punto de verdad de "¿tiene HOY acceso a la capa privada?": combina
  * tres condiciones, las tres obligatorias (AND, nunca una sustituye a otra):
  * 1) el permiso real de rol (nunca cambia); 2) la preferencia personal Vista

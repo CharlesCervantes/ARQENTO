@@ -14,6 +14,7 @@ import { obtenerBeneficiarioVinculado } from "@/lib/server/catalogos";
 import { GastosGlobalView } from "@/components/control-de-obra/gastos-global-view";
 import { Card } from "@/components/ui/card";
 import Link from "next/link";
+import { vistaPreviaCorteGastos } from "@/lib/server/configuracion/corte-gastos";
 
 export default async function GastosGlobalPage(props: PageProps<"/gastos">) {
   const usuario = await requireSession();
@@ -43,11 +44,12 @@ export default async function GastosGlobalPage(props: PageProps<"/gastos">) {
   // (Gastos transversal — recurrentes, septiembre 2026).
   await asegurarGastosRecurrentesGenerados(usuario.empresa.id, semana.id);
 
-  const [gastos, proyectos, beneficiarios, beneficiarioVinculado] = await Promise.all([
+  const [gastos, proyectos, beneficiarios, beneficiarioVinculado, corte] = await Promise.all([
     obtenerGastosGlobal(usuario, semana.id),
     listarProyectos(usuario),
     listarBeneficiariosParaGasto(usuario),
     obtenerBeneficiarioVinculado(usuario),
+    vistaPreviaCorteGastos(usuario.empresa.id),
   ]);
 
   const fechaAnterior = new Date(semana.fechaInicio);
@@ -95,6 +97,7 @@ export default async function GastosGlobalPage(props: PageProps<"/gastos">) {
         beneficiarios={beneficiarios}
         beneficiarioVinculado={beneficiarioVinculado}
         pagadorFijo={capturaSoloGastosPropios(usuario)}
+        corte={corte.corte}
       />
     </div>
   );

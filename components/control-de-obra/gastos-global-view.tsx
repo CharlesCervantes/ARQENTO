@@ -7,7 +7,9 @@ import { formatMoney } from "@/lib/dinero";
 import { formatearFecha } from "@/lib/fecha";
 import { CATEGORIA_GASTO_LABEL } from "@/lib/control-de-obra/categorias-gasto";
 import { FormularioGasto } from "./formulario-gasto";
+import { AvisoCorteGastos, ConfirmacionGastoGuardado } from "./aviso-corte-gastos";
 import type { FilaGastoGlobal } from "@/lib/server/control-de-obra/gastos";
+import type { CorteGastos } from "@/lib/control-de-obra/corte-gastos";
 
 const ESTATUS_GASTO_ESTILO: Record<string, string> = {
   BORRADOR: "bg-black/[0.05] text-[var(--muted)]",
@@ -36,6 +38,7 @@ export function GastosGlobalView({
   beneficiarioVinculado,
   verPrivado,
   pagadorFijo,
+  corte,
 }: {
   gastos: FilaGastoGlobal[];
   proyectosDisponibles: { id: string; nombre: string }[];
@@ -43,16 +46,23 @@ export function GastosGlobalView({
   beneficiarioVinculado: { id: string; nombre: string } | null;
   verPrivado: boolean;
   pagadorFijo: boolean;
+  corte: CorteGastos | null;
 }) {
   const [modalNuevoGasto, setModalNuevoGasto] = useState(false);
   const [gastoEditando, setGastoEditando] = useState<FilaGastoGlobal | null>(null);
+  const [confirmacion, setConfirmacion] = useState<string | null>(null);
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-[var(--foreground)]">Gastos de la semana</h2>
-        <Button onClick={() => setModalNuevoGasto(true)}>+ Registrar gasto</Button>
+        <div className="flex flex-col items-end gap-1">
+          <Button onClick={() => setModalNuevoGasto(true)}>+ Registrar gasto</Button>
+          <AvisoCorteGastos corte={corte} variante="compacto" />
+        </div>
       </div>
+
+      {confirmacion && <ConfirmacionGastoGuardado mensaje={confirmacion} onCerrar={() => setConfirmacion(null)} />}
 
       {gastos.length === 0 ? (
         <Card className="p-6 text-sm text-[var(--muted)]">
@@ -109,6 +119,8 @@ export function GastosGlobalView({
           pagadorFijo={pagadorFijo}
           gasto={gastoEditando}
           verPrivado={verPrivado}
+          corte={corte}
+          onGuardado={(aviso) => setConfirmacion(aviso ?? null)}
           onClose={() => {
             setModalNuevoGasto(false);
             setGastoEditando(null);

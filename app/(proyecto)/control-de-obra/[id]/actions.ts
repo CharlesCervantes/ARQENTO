@@ -85,6 +85,7 @@ import {
 } from "@/lib/server/control-de-obra/requisiciones";
 import { subirArchivo } from "@/lib/server/archivos";
 import { datosGastoDesdeFormData } from "@/lib/control-de-obra/gasto-form-data";
+import { avisoGastoRegistrado } from "@/lib/control-de-obra/corte-gastos";
 import {
   SinPermisoError,
   ProyectoNoEncontradoError,
@@ -1006,7 +1007,8 @@ function rutaRequisiciones(proyectoId: string): string {
 }
 
 
-export type GastoFormState = { error?: string; guardado?: boolean } | undefined;
+// `aviso`: confirmación de la semana asignada (corte semanal de gastos).
+export type GastoFormState = { error?: string; guardado?: boolean; aviso?: string } | undefined;
 
 export async function crearGastoAction(
   proyectoId: string,
@@ -1024,16 +1026,16 @@ export async function crearGastoAction(
       ticketRef = subido.ref;
       ticketNombre = subido.nombre;
     }
-    await crearGasto(usuario, proyectoId, semanaId, {
+    const gasto = await crearGasto(usuario, proyectoId, semanaId, {
       ...datosGastoDesdeFormData(formData),
       ticketRef,
       ticketNombre,
     });
+    revalidatePath(rutaReposiciones(proyectoId));
+    return { guardado: true, aviso: avisoGastoRegistrado(gasto.corte) };
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(rutaReposiciones(proyectoId));
-  return { guardado: true };
 }
 
 export async function editarGastoAction(

@@ -22,6 +22,8 @@ import {
   type AbonoReposicionFormState,
 } from "@/app/(proyecto)/control-de-obra/[id]/actions";
 import { FormularioGasto } from "./formulario-gasto";
+import { AvisoCorteGastos, ConfirmacionGastoGuardado } from "./aviso-corte-gastos";
+import type { CorteGastos } from "@/lib/control-de-obra/corte-gastos";
 import type { FilaGasto, DashboardGastos } from "@/lib/server/control-de-obra/gastos";
 import type { FilaReposicion } from "@/lib/server/control-de-obra/reposiciones";
 
@@ -65,9 +67,14 @@ export function GastosReposicionesView({
   puedeRegistrarAbono,
   usuarioId,
   verPrivado,
+  corte,
+  semana,
 }: {
   proyectoId: string;
   semanaId: string;
+  // Corte semanal de gastos (null = sin configurar) y la semana que se ve.
+  corte: CorteGastos | null;
+  semana: { numero: number; anio: number };
   gastos: FilaGasto[];
   reposiciones: FilaReposicion[];
   beneficiarios: { id: string; nombre: string; tipo: string }[];
@@ -84,6 +91,7 @@ export function GastosReposicionesView({
   const [gastoEditando, setGastoEditando] = useState<FilaGasto | null>(null);
   const [rechazandoGasto, setRechazandoGasto] = useState<string | null>(null);
   const [cancelandoGasto, setCancelandoGasto] = useState<FilaGasto | null>(null);
+  const [confirmacion, setConfirmacion] = useState<string | null>(null);
 
   // Un gasto ya asignado a una reposición vive visualmente en la sección
   // Reposiciones de abajo — mostrarlo también aquí lo duplicaría. Un
@@ -109,10 +117,15 @@ export function GastosReposicionesView({
         />
       </div>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-[var(--foreground)]">Gastos</h2>
-        <Button onClick={() => setModalNuevoGasto(true)}>+ Nuevo gasto</Button>
+        <div className="flex flex-col items-end gap-1">
+          <Button onClick={() => setModalNuevoGasto(true)}>+ Nuevo gasto</Button>
+          <AvisoCorteGastos corte={corte} variante="compacto" />
+        </div>
       </div>
+
+      {confirmacion && <ConfirmacionGastoGuardado mensaje={confirmacion} onCerrar={() => setConfirmacion(null)} />}
 
       {gastosVisibles.length === 0 ? (
         <Card className="p-6 text-sm text-[var(--muted)]">
@@ -359,6 +372,9 @@ export function GastosReposicionesView({
           gasto={gastoEditando}
           verPrivado={verPrivado}
           pagadorFijo={pagadorFijo}
+          corte={corte}
+          semanaDestino={semana}
+          onGuardado={(aviso) => setConfirmacion(aviso ?? null)}
           onClose={() => {
             setModalNuevoGasto(false);
             setGastoEditando(null);
