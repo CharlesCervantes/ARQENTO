@@ -78,6 +78,13 @@ const SEMANAS_SIN_CERRAR_CRITICO = 2;
 function numOrNull(v: { toNumber(): number } | null): number | null {
   return v === null ? null : v.toNumber();
 }
+// Dinero que realmente salió por un movimiento ya pagado (diciembre 2026):
+// el monto pagado al liquidar; sin él (liquidado antes del cambio, o cubierto
+// por fondo puente) su importe.
+function pagadoReal(m: { montoFinSemana: { toNumber(): number } | null; montoPagado?: { toNumber(): number } | null }): number {
+  return m.montoPagado ? num(m.montoPagado) : num(m.montoFinSemana);
+}
+
 function num(v: { toNumber(): number } | null): number {
   return v === null ? 0 : v.toNumber();
 }
@@ -568,6 +575,7 @@ async function cargarDatosDashboard(
     where: { beneficiarioProyecto: { proyectoId: { in: proyectoIds } } },
     select: {
       montoFinSemana: true,
+      montoPagado: true,
       estatusAprobacion: true,
       estatusPago: true,
       fechaPago: true,
@@ -953,7 +961,7 @@ export function proyectarResumenEjecutivo(
       const presupuestoCosto = calcularPresupuestoCostoInterno(conceptosCosto, proyecto.esquemaContractual, porcentajesDefault);
       const ejercido = movsProyecto
         .filter((m) => m.estatusAprobacion === "APROBADO" && (m.estatusPago === "LIQUIDADO" || m.estatusPago === "PAGADO_PUENTE"))
-        .reduce((t, m) => t + num(m.montoFinSemana), 0);
+        .reduce((t, m) => t + pagadoReal(m), 0);
       financieroPrivado = { presupuestoCosto, ejercido, porcentaje: presupuestoCosto > 0 ? (ejercido / presupuestoCosto) * 100 : null };
     }
 
@@ -1173,10 +1181,10 @@ export function proyectarResumenEjecutivo(
   const pagosDeObraDelPeriodo = movimientosSemanales.filter(
     (m) => m.estatusPago === "LIQUIDADO" && m.fechaPago && m.fechaPago >= rango.inicio && m.fechaPago < rango.fin
   );
-  const pagosDeObra = pagosDeObraDelPeriodo.reduce((t, m) => t + num(m.montoFinSemana), 0);
+  const pagosDeObra = pagosDeObraDelPeriodo.reduce((t, m) => t + pagadoReal(m), 0);
   const gastosReposicionesDentro = pagosDeObraDelPeriodo
     .filter((m) => m.origen === "REPOSICION_GASTOS")
-    .reduce((t, m) => t + num(m.montoFinSemana), 0);
+    .reduce((t, m) => t + pagadoReal(m), 0);
 
   const flujoDinero: NonNullable<ResumenEjecutivo["flujoDinero"]> = {
     base: vistaEfectiva === "privado" ? "real" : "general",

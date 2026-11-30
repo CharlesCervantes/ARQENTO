@@ -9,6 +9,8 @@ const ORIGEN: Record<string, string> = {
   REPOSICION_GASTOS: "Reposición de gastos",
   ORDEN_COMPRA: "Orden de compra",
   MANUAL: "Pago",
+  ADMINISTRACION_INTERNA: "Administración interna",
+  SALDO_TRASLADADO: "Saldo de una semana anterior",
 };
 const GASTO: Record<string, string> = {
   BORRADOR: "Borrador",

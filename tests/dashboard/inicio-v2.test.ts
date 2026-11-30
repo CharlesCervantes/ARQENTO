@@ -45,6 +45,7 @@ describe("Inicio V2 · indicadores privados", () => {
     datos.movimientosSemanales.push(
       {
         montoFinSemana: new Prisma.Decimal(30000),
+        montoPagado: null,
         estatusAprobacion: "APROBADO",
         estatusPago: "PAGADO_PUENTE",
         fechaPago: new Date(2026, 9, 7, 12),
@@ -55,6 +56,7 @@ describe("Inicio V2 · indicadores privados", () => {
       // Aprobado y sin pagar: nunca es costo cubierto.
       {
         montoFinSemana: new Prisma.Decimal(9999),
+        montoPagado: null,
         estatusAprobacion: "APROBADO",
         estatusPago: "PENDIENTE_PAGO",
         fechaPago: null,

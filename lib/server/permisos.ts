@@ -551,6 +551,16 @@ export function puedeLiquidarPagos(usuario: UsuarioSesion): boolean {
   return puedeCerrarSemana(usuario);
 }
 
+/**
+ * Consultar y editar la Administración interna de una obra (quién recibe qué
+ * porcentaje de la administración de la estimación General, diciembre 2026):
+ * Administrador y Director. Nunca Supervisor ni Master (rol de plataforma).
+ * Es información interna: no depende de Vista privada.
+ */
+export function puedeGestionarAdministracionInterna(usuario: UsuarioSesion): boolean {
+  return usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR";
+}
+
 // ---------------------------------------------------------------------------
 // Comercialización — B1 (noviembre 2026). Ver docs/negocio/comercializacion.md.
 // Todas exigen que la Empresa tenga el módulo `comercializacion` (Plan u

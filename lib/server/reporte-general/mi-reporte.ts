@@ -3,6 +3,7 @@ import { db } from "@/lib/server/db";
 import type { UsuarioSesion } from "@/lib/server/session";
 import type { EstatusGasto, EstatusPago, OrigenMovimientoSemanal } from "@/lib/generated/prisma/enums";
 import { estadoDeReposicion } from "@/lib/control-de-obra/reposicion-estado";
+import { importeEnTotales } from "@/lib/reporte-general/liquidacion";
 import { EMPRESA_PROYECTO_LABEL } from "@/lib/server/control-de-obra/proyecto-oficina";
 
 // Reporte General del Supervisor (noviembre 2026): solo lo suyo — lo que se le
@@ -54,7 +55,7 @@ export async function obtenerMiReporte(usuario: UsuarioSesion, semanaId: string)
         beneficiarioProyecto: { beneficiarioId: { in: ids }, proyecto: { empresaId } },
       },
       select: {
-        id: true, origen: true, montoEntreSemana: true, montoFinSemana: true, estatusAprobacion: true, estatusPago: true, fechaPago: true,
+        id: true, origen: true, montoEntreSemana: true, montoFinSemana: true, montoPagado: true, estatusAprobacion: true, estatusPago: true, fechaPago: true,
         beneficiarioProyecto: { select: { proyecto: obra } },
         reposicionGastos: { select: { cerrada: true, gastos: { select: { monto: true } }, abonos: { select: { monto: true } } } },
       },
@@ -68,9 +69,11 @@ export async function obtenerMiReporte(usuario: UsuarioSesion, semanaId: string)
   ]);
 
   const pagos = movimientos.map((m): FilaMiPago => {
-    const monto = Number(m.montoEntreSemana) + Number(m.montoFinSemana);
+    const importe = Number(m.montoEntreSemana) + Number(m.montoFinSemana);
+    // Ya liquidado con monto: lo que realmente se pagó (diciembre 2026).
+    const monto = importeEnTotales({ importe, montoPagado: m.montoPagado == null ? null : Number(m.montoPagado), estatusPago: m.estatusPago });
     const aprobado = m.estatusAprobacion === "APROBADO";
-    let pendiente = m.estatusPago === "PENDIENTE_PAGO" ? monto : 0;
+    let pendiente = m.estatusPago === "PENDIENTE_PAGO" ? importe : 0;
     if (m.origen === "REPOSICION_GASTOS" && m.reposicionGastos) {
       const suma = (xs: { monto: unknown }[]) => xs.reduce((t, x) => t + Number(x.monto), 0);
       pendiente = estadoDeReposicion({
@@ -78,7 +81,7 @@ export async function obtenerMiReporte(usuario: UsuarioSesion, semanaId: string)
         abonado: suma(m.reposicionGastos.abonos),
         cerrada: m.reposicionGastos.cerrada,
         estatusPago: m.estatusPago,
-        montoMovimiento: monto,
+        montoMovimiento: importe,
       }).saldoPendiente;
     }
     return {

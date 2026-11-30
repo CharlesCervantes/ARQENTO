@@ -12,7 +12,14 @@ import {
   SinPermisoError,
   ProyectoNoEncontradoError,
 } from "@/lib/server/control-de-obra/proyectos";
-import { subirArchivo } from "@/lib/server/archivos";
+import { ValidacionError } from "@/lib/server/control-de-obra/proyectos";
+
+// Sección «Administración interna» del formulario (JSON). Ausente = el
+// formulario no la mostró (sin permiso o tipo Oficina): no se toca nada.
+function administracionInternaDesdeFormData(formData: FormData): string | undefined {
+  const valor = formData.get("administracionInterna");
+  return typeof valor === "string" && valor.length > 0 ? valor : undefined;
+}
 
 export type FormState = { error?: string } | undefined;
 
@@ -20,7 +27,7 @@ function mensajeError(error: unknown): string {
   if (error instanceof z.ZodError) {
     return error.issues[0]?.message ?? "Datos inválidos.";
   }
-  if (error instanceof SinPermisoError || error instanceof ProyectoNoEncontradoError) {
+  if (error instanceof SinPermisoError || error instanceof ProyectoNoEncontradoError || error instanceof ValidacionError) {
     return error.message;
   }
   if (error instanceof Error) return error.message;
@@ -62,12 +69,13 @@ export async function crearProyectoAction(
   const usuario = await requireSession();
 
   try {
-    await crearProyecto(usuario, datosDesdeFormData(formData));
+    await crearProyecto(usuario, datosDesdeFormData(formData), administracionInternaDesdeFormData(formData));
   } catch (error) {
     return { error: mensajeError(error) };
   }
 
   revalidatePath("/control-de-obra");
+  revalidatePath("/reporte-general");
   redirect("/control-de-obra");
 }
 
@@ -80,21 +88,19 @@ export async function editarProyectoAction(
   const confirmarEsquemaConDatos = formData.get("confirmarEsquemaConDatos") === "on";
 
   try {
-    const datos = datosDesdeFormData(formData);
-    // Solo se sube/reemplaza si de verdad se eligió un archivo — ausente
-    // aquí significa "no tocar la imagen actual" (ver comentario en
-    // DatosProyectoSchema, proyectos.ts).
-    const archivo = formData.get("imagen");
-    if (archivo instanceof File && archivo.size > 0) {
-      const subido = await subirArchivo(`proyectos/${id}`, archivo);
-      Object.assign(datos, { imagenRef: subido.ref, imagenNombre: subido.nombre });
-    }
-    await editarProyecto(usuario, id, datos, confirmarEsquemaConDatos);
+    await editarProyecto(
+      usuario,
+      id,
+      datosDesdeFormData(formData),
+      confirmarEsquemaConDatos,
+      administracionInternaDesdeFormData(formData)
+    );
   } catch (error) {
     return { error: mensajeError(error) };
   }
 
   revalidatePath("/control-de-obra");
+  revalidatePath("/reporte-general");
   revalidatePath(`/control-de-obra/${id}`);
   redirect(`/control-de-obra/${id}`);
 }

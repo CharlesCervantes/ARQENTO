@@ -2,10 +2,11 @@ import "server-only";
 import { cache } from "react";
 import * as z from "zod";
 import { db } from "@/lib/server/db";
-import { registrarAuditoria } from "@/lib/server/auditoria";
+import { registrarAuditoria, registrarAuditoriaTx } from "@/lib/server/auditoria";
 import {
   puedeAdministrarProyectos,
   puedeEliminarProyectos,
+  puedeGestionarAdministracionInterna,
   puedeVerContratoGeneralPrivado,
 } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
@@ -52,13 +53,9 @@ const DatosProyectoSchema = z.object({
   porcentajeAdministracionDefault: z.coerce.number().nonnegative().optional().nullable(),
   // Override privado del anterior — ver comentario en schema.prisma.
   porcentajeAdministracionPrivadoDefault: z.coerce.number().nonnegative().optional().nullable(),
-  // Imagen de portada (Inicio: dashboard ejecutivo, agosto 2026) — ausente
-  // (undefined) = no se tocó, deja el valor actual intacto; el server action
-  // solo los incluye aquí cuando de verdad se subió un archivo nuevo (nunca
-  // se manda como string vacío/null "por si acaso", eso borraría la imagen
-  // en cualquier guardado normal del formulario).
-  imagenRef: z.string().trim().optional(),
-  imagenNombre: z.string().trim().optional(),
+  // Imagen de portada: se retiró de los formularios (diciembre 2026). No
+  // está en este esquema a propósito: crear o editar nunca toca
+  // Proyecto.imagenRef/imagenNombre, que se conservan tal cual.
   // Supervisor responsable del proyecto (Contratistas: Control Contractual +
   // Estimaciones, septiembre 2026) — opcional, nunca obligatorio. String
   // vacía = quitar la asignación actual (se normaliza a null antes del
@@ -248,9 +245,38 @@ export async function proyectoTieneInformacionContractual(
   return Boolean(partida || concepto || contrato || asignacion || avance);
 }
 
-export async function crearProyecto(usuario: UsuarioSesion, datosCrudos: unknown) {
+// Administración interna (diciembre 2026): se guarda junto con el proyecto,
+// en la misma transacción. Solo Administrador/Director; si llega sin el
+// permiso (p. ej. Master editando el proyecto) se ignora y la configuración
+// actual no se toca — mismo criterio que podarPorcentajesPrivados. undefined
+// = el formulario no traía la sección.
+async function leerAdministracionInternaPermitida(usuario: UsuarioSesion, crudo: unknown) {
+  if (crudo === undefined || crudo === null || crudo === "") return null;
+  if (!puedeGestionarAdministracionInterna(usuario)) return null;
+  const { leerAdministracionInterna } = await import("@/lib/server/reporte-general/administracion-interna");
+  return leerAdministracionInterna(crudo);
+}
+
+async function guardarAdministracionInternaDelProyecto(
+  tx: Prisma.TransactionClient,
+  ctx: { empresaId: string; usuarioId: string },
+  proyectoId: string,
+  datos: Awaited<ReturnType<typeof leerAdministracionInternaPermitida>>
+) {
+  if (!datos) return;
+  const { guardarAdministracionInternaTx } = await import("@/lib/server/reporte-general/administracion-interna");
+  await guardarAdministracionInternaTx(tx, ctx, proyectoId, datos);
+}
+
+export async function crearProyecto(
+  usuario: UsuarioSesion,
+  datosCrudos: unknown,
+  administracionInternaCruda?: unknown
+) {
   const empresaId = requerirAdmin(usuario);
   const datos = podarPorcentajesPrivados(usuario, DatosProyectoSchema.parse(datosCrudos));
+  await validarSupervisorUsuarioId(empresaId, datos.supervisorUsuarioId);
+  const administracionInterna = await leerAdministracionInternaPermitida(usuario, administracionInternaCruda);
 
   // Obra formal nueva: el esquema contractual es obligatorio desde el inicio
   // (sección 3 del rediseño). No se aplica en editarProyecto — ahí debe seguir
@@ -262,40 +288,50 @@ export async function crearProyecto(usuario: UsuarioSesion, datosCrudos: unknown
     );
   }
 
-  // Toda obra nace con la partida ADITIVAS, siempre al final
-  // (lib/control-de-obra/partida-aditivas.ts); se crea junto con la obra.
-  // Gastos de Empresa (OFICINA) no es una obra y no lleva partidas.
-  const { partidas, ...proyecto } = await db.proyecto.create({
-    data: {
-      ...datos,
-      empresaId,
-      ...(datos.tipo !== "OFICINA" && {
-        partidas: { create: { nombre: NOMBRE_PARTIDA_ADITIVAS, orden: ORDEN_PARTIDA_ADITIVAS } },
-      }),
-    },
-    include: { partidas: true },
-  });
+  return db.$transaction(async (tx) => {
+    // Toda obra nace con la partida ADITIVAS, siempre al final
+    // (lib/control-de-obra/partida-aditivas.ts); se crea junto con la obra.
+    // Gastos de Empresa (OFICINA) no es una obra y no lleva partidas.
+    const { partidas, ...proyecto } = await tx.proyecto.create({
+      data: {
+        ...datos,
+        empresaId,
+        ...(datos.tipo !== "OFICINA" && {
+          partidas: { create: { nombre: NOMBRE_PARTIDA_ADITIVAS, orden: ORDEN_PARTIDA_ADITIVAS } },
+        }),
+      },
+      include: { partidas: true },
+    });
+    // El responsable de la obra debe poder verla (igual que al editar).
+    if (datos.supervisorUsuarioId) {
+      await tx.accesoObra.createMany({
+        data: [{ usuarioId: datos.supervisorUsuarioId, proyectoId: proyecto.id }],
+        skipDuplicates: true,
+      });
+    }
 
-  await registrarAuditoria({
-    empresaId,
-    usuarioId: usuario.id,
-    entidad: "Proyecto",
-    entidadId: proyecto.id,
-    accion: "CREAR",
-    valorNuevo: proyecto,
-  });
-  for (const partida of partidas) {
-    await registrarAuditoria({
+    await registrarAuditoriaTx(tx, {
       empresaId,
       usuarioId: usuario.id,
-      entidad: "Partida",
-      entidadId: partida.id,
+      entidad: "Proyecto",
+      entidadId: proyecto.id,
       accion: "CREAR",
-      valorNuevo: partida,
+      valorNuevo: proyecto,
     });
-  }
+    for (const partida of partidas) {
+      await registrarAuditoriaTx(tx, {
+        empresaId,
+        usuarioId: usuario.id,
+        entidad: "Partida",
+        entidadId: partida.id,
+        accion: "CREAR",
+        valorNuevo: partida,
+      });
+    }
 
-  return proyecto;
+    await guardarAdministracionInternaDelProyecto(tx, { empresaId, usuarioId: usuario.id }, proyecto.id, administracionInterna);
+    return proyecto;
+  }, { timeout: 30000 });
 }
 
 export async function editarProyecto(
@@ -306,11 +342,13 @@ export async function editarProyecto(
   // proyecto que ya tiene información contractual — el usuario debe confirmar
   // a propósito que la selección es correcta, porque después queda fija
   // (sección 3 del rediseño). Se valida aquí, no solo en la UI.
-  confirmarEsquemaConDatos = false
+  confirmarEsquemaConDatos = false,
+  administracionInternaCruda?: unknown
 ) {
   const empresaId = requerirAdmin(usuario);
   const datos = podarPorcentajesPrivados(usuario, DatosProyectoSchema.parse(datosCrudos));
   await validarSupervisorUsuarioId(empresaId, datos.supervisorUsuarioId);
+  const administracionInterna = await leerAdministracionInternaPermitida(usuario, administracionInternaCruda);
 
   const anterior = await db.proyecto.findFirst({ where: { id, empresaId } });
   if (!anterior) throw new ProyectoNoEncontradoError();
@@ -339,29 +377,32 @@ export async function editarProyecto(
     }
   }
 
-  const proyecto = await db.proyecto.update({
-    where: { id },
-    data: datos,
-  });
-  // El responsable nuevo de la obra debe poder verla.
-  if (datos.supervisorUsuarioId && datos.supervisorUsuarioId !== anterior.supervisorUsuarioId) {
-    await db.accesoObra.createMany({
-      data: [{ usuarioId: datos.supervisorUsuarioId, proyectoId: id }],
-      skipDuplicates: true,
+  return db.$transaction(async (tx) => {
+    const proyecto = await tx.proyecto.update({
+      where: { id },
+      data: datos,
     });
-  }
+    // El responsable nuevo de la obra debe poder verla.
+    if (datos.supervisorUsuarioId && datos.supervisorUsuarioId !== anterior.supervisorUsuarioId) {
+      await tx.accesoObra.createMany({
+        data: [{ usuarioId: datos.supervisorUsuarioId, proyectoId: id }],
+        skipDuplicates: true,
+      });
+    }
 
-  await registrarAuditoria({
-    empresaId,
-    usuarioId: usuario.id,
-    entidad: "Proyecto",
-    entidadId: proyecto.id,
-    accion: "EDITAR",
-    valorAnterior: anterior,
-    valorNuevo: proyecto,
-  });
+    await registrarAuditoriaTx(tx, {
+      empresaId,
+      usuarioId: usuario.id,
+      entidad: "Proyecto",
+      entidadId: proyecto.id,
+      accion: "EDITAR",
+      valorAnterior: anterior,
+      valorNuevo: proyecto,
+    });
 
-  return proyecto;
+    await guardarAdministracionInternaDelProyecto(tx, { empresaId, usuarioId: usuario.id }, id, administracionInterna);
+    return proyecto;
+  }, { timeout: 30000 });
 }
 
 const ESTATUS_VALIDOS: EstatusProyecto[] = [
@@ -571,6 +612,7 @@ export async function eliminarProyecto(usuario: UsuarioSesion, id: string) {
     await tx.movimientoSemanal.deleteMany({
       where: { beneficiarioProyectoId: { in: beneficiarioProyectoIds } },
     });
+    await tx.administracionInternaVersion.deleteMany({ where: { proyectoId: id } });
     await tx.estimacionCliente.deleteMany({ where: { proyectoId: id } });
     await tx.cierreSemanaProyecto.deleteMany({ where: { proyectoId: id } });
     await tx.avanceConcepto.deleteMany({ where: { conceptoId: { in: conceptoIds } } });
