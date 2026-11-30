@@ -30,6 +30,9 @@ export type FilaEstimacionExterna = {
   fechaRecepcion: string | null;
   // Dato de la hoja, no un cobro registrado. null sin permiso financiero.
   fechaPago: string | null;
+  // Fondo total histórico aplicado a esta estimación (solo Privado, con
+  // permiso financiero); null en General o sin permiso (diciembre 2026).
+  fondoAplicado: number | null;
 };
 
 export async function obtenerEstimacionesExternas(
@@ -48,7 +51,10 @@ export async function obtenerEstimacionesExternas(
       ...(opciones.semanaId && { semanaId: opciones.semanaId }),
       ...(opciones.hasta && { semana: { fechaInicio: { lte: opciones.hasta } } }),
     },
-    include: { semana: { select: { numero: true, anio: true } } },
+    include: {
+      semana: { select: { numero: true, anio: true } },
+      ...(capa === "privado" && verPago && { aplicacionesFondo: { where: { estatus: "VIGENTE" as const }, select: { monto: true } } }),
+    },
     orderBy: { numero: "asc" },
   });
   return filas.map((f) => ({
@@ -62,6 +68,10 @@ export async function obtenerEstimacionesExternas(
     concepto: f.concepto,
     fechaRecepcion: f.fechaRecepcion,
     fechaPago: verPago ? f.fechaPago : null,
+    fondoAplicado:
+      capa === "privado" && verPago && "aplicacionesFondo" in f
+        ? (f.aplicacionesFondo as { monto: unknown }[]).reduce((t, a) => t + Number(a.monto), 0)
+        : null,
   }));
 }
 

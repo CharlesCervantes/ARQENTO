@@ -40,7 +40,7 @@ export default async function ControlContractualPage({
     obtenerControlContractual(usuario, id, "privado"),
     obtenerHistorialEstimacionesCliente(usuario, id, "privado"),
     obtenerEstimacionesExternas(usuario, id, "privado"),
-    obtenerAportacionesFondo(usuario, id),
+    obtenerAportacionesFondo(usuario, id, "privado"),
     // Solo si puede registrar — es Administrador/Director, el mismo rol-set
     // de Contabilidad (puedeVerContabilidad), así que nunca falla por
     // permiso aquí; se evita la consulta para quien solo puede ver.
@@ -72,6 +72,7 @@ export default async function ControlContractualPage({
         aportaciones={aportaciones}
         puedeRegistrar={puedeRegistrar}
         mediosFinancieros={mediosFinancieros}
+        permitirHistorico
       />
     </div>
   );

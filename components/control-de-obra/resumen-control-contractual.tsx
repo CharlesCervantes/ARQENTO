@@ -106,7 +106,9 @@ export function ResumenControlContractual({
             Fondo disponible del proyecto
           </p>
           <p className="mt-0.5 text-xs text-[var(--muted)]">
-            Efectivo real del proyecto — compartido entre General y Privado, nunca partido entre capas.
+            {datos.financiero.fondoHistorico
+              ? "Incluye el fondo recibido antes de ARQENTO, que solo existe en Privado. Las aportaciones normales se comparten con General."
+              : "Efectivo real del proyecto — compartido entre General y Privado, nunca partido entre capas."}
           </p>
           <dl className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-3">
             <Dato etiqueta="Total aportado" valor={formatMoney(datos.financiero.fondo.aportado)} />
@@ -121,8 +123,47 @@ export function ResumenControlContractual({
               />
             )}
           </dl>
+          {datos.financiero.fondoHistorico && <FondoHistorico resumen={datos.financiero.fondoHistorico} />}
         </Card>
       )}
+    </div>
+  );
+}
+
+// Fondo recibido antes de ARQENTO (diciembre 2026): cuánto cubrió de las
+// estimaciones privadas importadas y cuánto quedó para las nuevas.
+function FondoHistorico({ resumen }: { resumen: NonNullable<NonNullable<ControlContractual["financiero"]>["fondoHistorico"]> }) {
+  const total = resumen.modalidad === "FONDO_TOTAL_HISTORICO";
+  return (
+    <div className="mt-4 border-t border-[var(--border)] pt-4">
+      <p className="text-xs font-semibold text-[var(--foreground)]">
+        Fondo anterior a ARQENTO · {total ? "fondo total histórico" : "saldo disponible al corte"}
+      </p>
+      <dl className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <Dato etiqueta={total ? "Fondo total capturado" : "Saldo al corte capturado"} valor={formatMoney(resumen.aportado)} />
+        {total ? (
+          <>
+            <Dato
+              etiqueta={`Aplicado al histórico (${resumen.estimacionesCubiertas} de ${resumen.estimacionesImportadas} est.)`}
+              valor={formatMoney(resumen.aplicadoHistorico)}
+            />
+            <Dato
+              etiqueta="Histórico sin cubrir"
+              valor={formatMoney(resumen.pendienteHistorico)}
+              resaltar={resumen.pendienteHistorico > 0}
+            />
+          </>
+        ) : (
+          <Dato etiqueta="Aplicado al histórico" valor="No aplica" />
+        )}
+        <Dato etiqueta="Disponible para estimaciones nuevas" valor={formatMoney(resumen.disponible)} />
+      </dl>
+      <p className="mt-2 text-xs text-[var(--muted)]">
+        {total
+          ? `Las ${resumen.estimacionesImportadas} estimaciones privadas importadas suman ${formatMoney(resumen.importeImportado)} con IVA. Su folio, importe e historial no cambian.`
+          : "El saldo al corte ya descuenta las estimaciones importadas: no se aplica a ellas."}{" "}
+        No se cuenta como ingreso en Inicio ni en Contabilidad, y General no lo ve.
+      </p>
     </div>
   );
 }

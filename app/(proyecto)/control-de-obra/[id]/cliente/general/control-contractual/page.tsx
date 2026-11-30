@@ -42,7 +42,7 @@ export default async function ClienteGeneralControlContractualPage({
     obtenerControlContractual(usuario, id, "operativo"),
     obtenerHistorialEstimacionesCliente(usuario, id, "operativo"),
     obtenerEstimacionesExternas(usuario, id, "operativo"),
-    puedeVerFinanciero ? obtenerAportacionesFondo(usuario, id) : Promise.resolve([]),
+    puedeVerFinanciero ? obtenerAportacionesFondo(usuario, id, "operativo") : Promise.resolve([]),
     puedeRegistrar ? listarMediosFinancieros(usuario, true) : Promise.resolve([]),
   ]);
 

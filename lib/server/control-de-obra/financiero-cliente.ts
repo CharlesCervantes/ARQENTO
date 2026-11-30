@@ -26,6 +26,15 @@ import {
   situacionCobroCapa,
   type EstadoCobro,
 } from "@/lib/control-de-obra/cobro-estimacion";
+import { fondoCubierto, situacionFondo } from "@/lib/control-de-obra/fondo-cliente";
+import {
+  aMovimientoFondo,
+  aplicarFondoHistoricoTx,
+  movimientosFondoTx,
+  resumenFondoHistoricoTx,
+  situacionFondoTx,
+  type ResumenFondoHistorico,
+} from "./fondo-historico";
 import { SinPermisoError, ValidacionError, obtenerProyecto } from "./proyectos";
 import { RegistroNoEncontradoError } from "./estructura-contractual";
 
@@ -40,9 +49,6 @@ function numOrNull(valor: { toNumber(): number } | null): number | null {
   return valor === null ? null : valor.toNumber();
 }
 
-function suma(movs: { tipo: string; monto: Prisma.Decimal }[], tipo: string): number {
-  return movs.filter((m) => m.tipo === tipo).reduce((t, m) => t + Number(m.monto), 0);
-}
 
 export type CapaValorizacion = "operativo" | "privado";
 
@@ -136,14 +142,12 @@ export async function aplicarFondoAEstimacionTx(
     where: { id: estimacionClienteCapaId, estimacionCliente: { empresaId: ctx.empresaId, proyectoId: ctx.proyectoId } },
   });
 
-  const movimientosProyecto = await tx.movimientoFinancieroCliente.findMany({
-    where: { proyectoId: ctx.proyectoId, empresaId: ctx.empresaId, estatus: "VIGENTE" },
-    select: { tipo: true, monto: true, estimacionClienteCapaId: true },
-  });
-  // Fondo disponible del proyecto — SIEMPRE todas las capas juntas, nunca
-  // particionado (ver comentario arriba).
-  const disponible =
-    suma(movimientosProyecto, "APORTACION_FONDO") - suma(movimientosProyecto, "APLICACION_ESTIMACION");
+  // Fondo disponible para ESTA capa (lib/control-de-obra/fondo-cliente.ts):
+  // el fondo normal es compartido por ambas capas, como siempre; el fondo
+  // histórico (recibido antes de ARQENTO) solo existe para Privado, así que
+  // General nunca lo consume aunque se emita primero (diciembre 2026).
+  const fondo = await situacionFondoTx(tx, ctx.proyectoId, { empresaId: ctx.empresaId });
+  const disponible = capaRow.capa === "PRIVADO" ? fondo.privado.disponible : fondo.operativo.disponible;
   if (disponible <= 0) return { aplicado: 0 };
 
   // Una sola realidad de dinero (ver obtenerCapaCobroReal) — si esta capa ya
@@ -285,6 +289,9 @@ export type ControlContractual = {
     totalCubierto: number;
     pendienteFinancieroReal: number;
     fondo: { aportado: number; aplicado: number; disponible: number } | null;
+    // Solo Privado: fondo recibido antes de ARQENTO y cuánto cubrió del
+    // histórico importado (diciembre 2026).
+    fondoHistorico: ResumenFondoHistorico | null;
   } | null;
 };
 
@@ -538,10 +545,7 @@ export async function obtenerControlContractual(
     totalEmitidoPorCapa(proyectoId, capaEnum, hastaSemanaFechaInicio),
     totalTrabajosEmitidoPorCapa(proyectoId, capaEnum, hastaSemanaFechaInicio),
     totalEstimadoExterno(proyectoId, capaEnum, hastaSemanaFechaInicio),
-    db.movimientoFinancieroCliente.findMany({
-      where: { proyectoId, estatus: "VIGENTE", ...(corte && { createdAt: { lte: corte.fechaCorte } }) },
-      select: { tipo: true, monto: true },
-    }),
+    puedeVerFinanciero ? movimientosFondoTx(db, proyectoId, { hasta: corte?.fechaCorte }) : Promise.resolve([]),
     // Cobro real por estimación de esta capa: los movimientos vigentes de
     // TODAS las capas de su estimación (ver situacionCobroCapa).
     db.estimacionClienteCapa.findMany({
@@ -572,9 +576,10 @@ export async function obtenerControlContractual(
 
   let financiero: ControlContractual["financiero"] = null;
   if (puedeVerFinanciero) {
-    // Fondo — proyecto-wide, todas las capas juntas (efectivo real, único).
-    const aportado = suma(movimientosProyecto, "APORTACION_FONDO");
-    const aplicadoTotalProyecto = suma(movimientosProyecto, "APLICACION_ESTIMACION");
+    // Fondo de ESTA capa: el normal es compartido por ambas; el histórico
+    // (antes de ARQENTO) solo aparece en Privado (fondo-cliente.ts).
+    const situacion = situacionFondo(movimientosProyecto.map(aMovimientoFondo));
+    const fondoCapa = capaEnum === "PRIVADO" ? situacion.privado : situacion.operativo;
 
     // Situación financiera de ESTA capa — suma, estimación por estimación,
     // el mismo cálculo que usa el historial (una sola fórmula, ver
@@ -589,7 +594,11 @@ export async function obtenerControlContractual(
     financiero = {
       totalCubierto,
       pendienteFinancieroReal: totalEmitidoCapa - totalCubierto,
-      fondo: aportado > 0 ? { aportado, aplicado: aplicadoTotalProyecto, disponible: aportado - aplicadoTotalProyecto } : null,
+      fondo: fondoCapa.aportado > 0 ? { aportado: fondoCapa.aportado, aplicado: fondoCapa.aplicado, disponible: fondoCapa.disponible } : null,
+      fondoHistorico:
+        capaEnum === "PRIVADO" && situacion.historico.modalidad
+          ? await resumenFondoHistoricoTx(db, proyectoId, corte?.fechaCorte)
+          : null,
     };
   }
 
@@ -732,11 +741,16 @@ export type FilaAportacionFondo = {
   registradoPorNombre: string;
   estatus: "VIGENTE" | "CANCELADO";
   motivoCancelacion: string | null;
+  // null = aportación normal. Las históricas solo llegan con permiso privado.
+  modalidadHistorica: "FONDO_TOTAL_HISTORICO" | "SALDO_AL_CORTE" | null;
 };
 
 export async function obtenerAportacionesFondo(
   usuario: UsuarioSesion,
-  proyectoId: string
+  proyectoId: string,
+  // Pantalla que lista: en General nunca aparece el fondo anterior a ARQENTO
+  // (es solo de Privado), aunque el usuario tenga permiso privado.
+  capa: CapaValorizacion
 ): Promise<FilaAportacionFondo[]> {
   // El fondo es una sola cifra compartida por ambas capas (no hay un "fondo
   // operativo" distinto de un "fondo privado"). Se usa el gate operativo
@@ -749,13 +763,20 @@ export async function obtenerAportacionesFondo(
   // Se listan también las CANCELADAS (nunca se borran) para trazabilidad —
   // los cálculos de fondo disponible (aplicarFondoAEstimacionTx/
   // obtenerControlContractual) son los que las ignoran, no esta lista.
+  // El fondo histórico (recibido antes de ARQENTO) es solo de Privado: se
+  // lista solo en Cliente Priv. y con permiso privado (diciembre 2026).
   const aportaciones = await db.movimientoFinancieroCliente.findMany({
-    where: { proyectoId, tipo: "APORTACION_FONDO" },
+    where: {
+      proyectoId,
+      tipo: "APORTACION_FONDO",
+      ...((capa === "operativo" || !puedeVerFinancieroCliente(usuario)) && { modalidadHistorica: null }),
+    },
     include: { registradoPor: { select: { nombre: true } } },
     orderBy: { fecha: "desc" },
   });
 
   return aportaciones.map((a) => ({
+    modalidadHistorica: a.modalidadHistorica,
     id: a.id,
     fecha: a.fecha.toISOString(),
     referencia: a.referencia,
@@ -811,6 +832,12 @@ async function crearDecoracionIngresoSiAplica(
   });
 }
 
+const ModalidadHistoricaSchema = z
+  .enum(["NORMAL", "FONDO_TOTAL_HISTORICO", "SALDO_AL_CORTE"])
+  .optional()
+  .default("NORMAL")
+  .transform((m) => (m === "NORMAL" ? null : m));
+
 export async function registrarAportacionFondo(
   usuario: UsuarioSesion,
   proyectoId: string,
@@ -819,9 +846,31 @@ export async function registrarAportacionFondo(
   if (!puedeRegistrarMovimientoFinancieroCliente(usuario)) throw new SinPermisoError();
   const empresaId = requerirEmpresa(usuario);
   const datos = DatosMovimientoSchema.parse(datosCrudos);
+  const modalidadHistorica = ModalidadHistoricaSchema.parse((datosCrudos as { modalidadHistorica?: unknown } | null)?.modalidadHistorica ?? undefined);
   await obtenerProyecto(usuario, proyectoId);
 
   return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM proyectos WHERE id = ${proyectoId} FOR UPDATE`;
+
+    // Fondo recibido antes de ARQENTO (diciembre 2026): uno vigente por
+    // proyecto, para que nunca convivan «fondo total» y «saldo al corte» (se
+    // descontarían dos veces las estimaciones importadas).
+    if (modalidadHistorica) {
+      const previo = await tx.movimientoFinancieroCliente.findFirst({
+        where: { proyectoId, empresaId, tipo: "APORTACION_FONDO", estatus: "VIGENTE", modalidadHistorica: { not: null } },
+        select: { id: true },
+      });
+      if (previo) {
+        throw new ValidacionError("Esta obra ya tiene un fondo anterior a ARQENTO vigente. Cancélalo antes de capturar otro.");
+      }
+      if (modalidadHistorica === "FONDO_TOTAL_HISTORICO") {
+        const importadas = await tx.estimacionExterna.count({ where: { proyectoId, empresaId, capa: "PRIVADO" } });
+        if (!importadas) {
+          throw new ValidacionError("La obra no tiene estimaciones privadas importadas a las que aplicar un fondo total. Captúralo como saldo al corte.");
+        }
+      }
+    }
+
     const movimiento = await tx.movimientoFinancieroCliente.create({
       data: {
         empresaId,
@@ -831,14 +880,19 @@ export async function registrarAportacionFondo(
         fecha: datos.fecha,
         referencia: datos.referencia || null,
         notas: datos.notas || null,
+        modalidadHistorica,
         registradoPorId: usuario.id,
       },
     });
 
     // APORTACION_FONDO es donde el dinero real entra a la Empresa — es el
     // único momento en que este anticipo/depósito tiene cuenta receptora y
-    // comprobante propios (Cobros de cliente, septiembre 2026).
-    await crearDecoracionIngresoSiAplica(tx, { empresaId, movimientoFinancieroClienteId: movimiento.id, registradoPorId: usuario.id }, datos);
+    // comprobante propios (Cobros de cliente, septiembre 2026). Un fondo
+    // anterior a ARQENTO no es dinero que entra hoy: nunca lleva decoración
+    // de Ingreso.
+    if (!modalidadHistorica) {
+      await crearDecoracionIngresoSiAplica(tx, { empresaId, movimientoFinancieroClienteId: movimiento.id, registradoPorId: usuario.id }, datos);
+    }
 
     await registrarAuditoriaTx(tx, {
       empresaId,
@@ -846,10 +900,17 @@ export async function registrarAportacionFondo(
       entidad: "MovimientoFinancieroCliente",
       entidadId: movimiento.id,
       accion: "CREAR",
-      valorNuevo: { tipo: "APORTACION_FONDO", monto: datos.monto, fecha: datos.fecha.toISOString() },
+      valorNuevo: { tipo: "APORTACION_FONDO", monto: datos.monto, fecha: datos.fecha.toISOString(), modalidadHistorica },
     });
 
-    return movimiento;
+    // El fondo total se aplica en el mismo paso a las estimaciones privadas
+    // importadas; lo que sobra queda disponible para Privado.
+    const historico =
+      modalidadHistorica === "FONDO_TOTAL_HISTORICO"
+        ? await aplicarFondoHistoricoTx(tx, { empresaId, proyectoId, usuarioId: usuario.id })
+        : null;
+
+    return { ...movimiento, historico };
   });
 }
 
@@ -1116,7 +1177,10 @@ export async function editarAportacionFondo(usuario: UsuarioSesion, movimientoId
         ...(datos.notas !== undefined && { notas: datos.notas || null }),
       },
     });
-    await actualizarDecoracionIngresoParcial(tx, { empresaId, movimientoFinancieroClienteId: movimientoId, registradoPorId: usuario.id }, datos);
+    // Un fondo anterior a ARQENTO nunca lleva decoración de Ingreso.
+    if (!movimiento.modalidadHistorica) {
+      await actualizarDecoracionIngresoParcial(tx, { empresaId, movimientoFinancieroClienteId: movimientoId, registradoPorId: usuario.id }, datos);
+    }
     await registrarAuditoriaTx(tx, {
       empresaId,
       usuarioId: usuario.id,
@@ -1146,17 +1210,18 @@ export async function editarMontoAportacionFondo(usuario: UsuarioSesion, movimie
   });
   if (!movimiento) throw new RegistroNoEncontradoError("La aportación");
   if (movimiento.estatus === "CANCELADO") throw new ValidacionError("Esta aportación está cancelada — no se puede editar.");
+  // El fondo anterior a ARQENTO ya se aplicó (o no) al histórico con su
+  // monto: para corregirlo se cancela y se captura de nuevo, así queda la
+  // traza completa de qué se aplicó con cada importe.
+  if (movimiento.modalidadHistorica) {
+    throw new ValidacionError("El monto de un fondo anterior a ARQENTO no se edita: cancélalo y captúralo de nuevo con el importe correcto.");
+  }
 
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM proyectos WHERE id = ${movimiento.proyectoId} FOR UPDATE`;
-    const movimientosProyecto = await tx.movimientoFinancieroCliente.findMany({
-      where: { proyectoId: movimiento.proyectoId, estatus: "VIGENTE" },
-      select: { id: true, tipo: true, monto: true },
-    });
-    const aportadoSinEste = suma(movimientosProyecto.filter((m) => m.id !== movimientoId), "APORTACION_FONDO");
-    const aplicadoTotal = suma(movimientosProyecto, "APLICACION_ESTIMACION");
-    const nuevoDisponible = aportadoSinEste + nuevoMonto - aplicadoTotal;
-    if (nuevoDisponible < 0) {
+    const movimientosProyecto = await movimientosFondoTx(tx, movimiento.proyectoId);
+    const conNuevoMonto = movimientosProyecto.map((m) => (m.id === movimientoId ? { ...aMovimientoFondo(m), monto: nuevoMonto } : aMovimientoFondo(m)));
+    if (!fondoCubierto(conNuevoMonto)) {
       throw new ValidacionError(
         "Esta aportación ya tiene aplicaciones de fondo hechas contra ella — cancela esas aplicaciones o registra la corrección como un nuevo movimiento en vez de reducir esta aportación."
       );
@@ -1198,8 +1263,10 @@ export async function cancelarMovimientoFinancieroCliente(
   if (!movimiento) throw new RegistroNoEncontradoError("El movimiento");
   if (movimiento.estatus === "CANCELADO") throw new ValidacionError("Este movimiento ya está cancelado.");
 
+  // Aportaciones y aplicaciones del fondo anterior a ARQENTO (sin capa de
+  // ARQENTO) son de Privado.
   const puedeGestionar =
-    movimiento.tipo === "APORTACION_FONDO"
+    movimiento.tipo === "APORTACION_FONDO" || movimiento.estimacionExternaId
       ? puedeRegistrarMovimientoFinancieroCliente(usuario)
       : puedeRegistrarParaCapa(usuario, movimiento.estimacionClienteCapa!.capa);
   if (!puedeGestionar) throw new SinPermisoError();
@@ -1207,15 +1274,38 @@ export async function cancelarMovimientoFinancieroCliente(
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM proyectos WHERE id = ${movimiento.proyectoId} FOR UPDATE`;
 
+    // Cancelar un fondo total histórico cancela también lo que se aplicó con
+    // él a las estimaciones importadas (nunca se borran, quedan canceladas con
+    // el mismo motivo). Se bloquea si el fondo ya cubrió estimaciones nuevas.
+    let aplicacionesHistoricas: string[] = [];
     if (movimiento.tipo === "APORTACION_FONDO") {
-      const movimientosProyecto = await tx.movimientoFinancieroCliente.findMany({
-        where: { proyectoId: movimiento.proyectoId, estatus: "VIGENTE" },
-        select: { id: true, tipo: true, monto: true },
-      });
-      const aportadoSinEste = suma(movimientosProyecto.filter((m) => m.id !== movimientoId), "APORTACION_FONDO");
-      const aplicadoTotal = suma(movimientosProyecto, "APLICACION_ESTIMACION");
-      if (aportadoSinEste - aplicadoTotal < 0) {
+      const movimientosProyecto = await movimientosFondoTx(tx, movimiento.proyectoId);
+      if (movimiento.modalidadHistorica === "FONDO_TOTAL_HISTORICO") {
+        aplicacionesHistoricas = movimientosProyecto.filter((m) => m.estimacionExternaId).map((m) => m.id);
+      }
+      const despues = movimientosProyecto
+        .filter((m) => m.id !== movimientoId && !aplicacionesHistoricas.includes(m.id))
+        .map(aMovimientoFondo);
+      if (!fondoCubierto(despues)) {
         throw new ValidacionError("Esta aportación ya tiene aplicaciones de fondo hechas contra ella — cancela primero esas aplicaciones.");
+      }
+    }
+
+    if (aplicacionesHistoricas.length) {
+      await tx.movimientoFinancieroCliente.updateMany({
+        where: { id: { in: aplicacionesHistoricas } },
+        data: { estatus: "CANCELADO", motivoCancelacion: datos.motivo, canceladoPorId: usuario.id, canceladoEn: new Date() },
+      });
+      for (const id of aplicacionesHistoricas) {
+        await registrarAuditoriaTx(tx, {
+          empresaId,
+          usuarioId: usuario.id,
+          entidad: "MovimientoFinancieroCliente",
+          entidadId: id,
+          accion: "CAMBIAR_ESTATUS",
+          valorAnterior: { estatus: "VIGENTE" },
+          valorNuevo: { estatus: "CANCELADO", motivo: datos.motivo, tipo: "APLICACION_ESTIMACION", porCancelacionDe: movimientoId },
+        });
       }
     }
 
