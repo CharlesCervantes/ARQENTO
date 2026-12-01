@@ -19,11 +19,14 @@ export default async function PersonalObraPage({
   }
   const p = await searchParams;
   const obras = await listarObrasFiltro(usuario);
+  const q = (p.q ?? "").trim().slice(0, 80);
   const estado: EstadoDirectorio = {
-    estatus: aFiltroEstatus(p.estatus),
+    // Una búsqueda nueva (sin estatus elegido) busca en todos: a quien se
+    // busca por NSS o CURP puede estar ya en baja.
+    estatus: p.estatus ? aFiltroEstatus(p.estatus) : q ? "todos" : "activos",
     // Solo una obra que el usuario puede ver; cualquier otro valor se ignora.
     obra: obras.some((o) => o.id === p.obra) ? p.obra! : null,
-    q: (p.q ?? "").trim().slice(0, 80),
+    q,
     vista: p.vista === "lista" ? "lista" : "tarjetas",
   };
   const [{ trabajadores, conteo }, bajas] = await Promise.all([

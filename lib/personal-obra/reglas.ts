@@ -99,7 +99,8 @@ export type EstadoDirectorio = { estatus: FiltroEstatus; obra: string | null; q:
 
 export function hrefDirectorio(e: EstadoDirectorio): string {
   const p = new URLSearchParams();
-  if (e.estatus !== "activos") p.set("estatus", e.estatus);
+  // Con búsqueda, el estatus va siempre explícito: sin él se busca en todos.
+  if (e.estatus !== "activos" || e.q) p.set("estatus", e.estatus);
   if (e.obra) p.set("obra", e.obra);
   if (e.q) p.set("q", e.q);
   if (e.vista !== "tarjetas") p.set("vista", e.vista);

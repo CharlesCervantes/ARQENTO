@@ -82,37 +82,7 @@ export function DirectorioView({
             </ul>
           </nav>
 
-          <form action="/personal-obra" method="get" role="search" className="flex min-w-[220px] flex-[1_1_420px] flex-wrap items-center gap-2.5">
-            {estado.estatus !== "activos" && <input type="hidden" name="estatus" value={estado.estatus} />}
-            {estado.vista !== "tarjetas" && <input type="hidden" name="vista" value={estado.vista} />}
-            <div className="flex min-h-12 min-w-[200px] flex-[1_1_240px] items-center gap-2.5 rounded-full bg-[var(--i-tarjeta)] pr-2 pl-4 text-[var(--i-tinta-3)] shadow-[var(--i-sombra)] focus-within:outline-2 focus-within:outline-[var(--marca-tinta)]">
-              <Search size={16} aria-hidden className="shrink-0" />
-              <label htmlFor="buscar-trabajador" className="sr-only">Buscar trabajador</label>
-              <input
-                id="buscar-trabajador"
-                type="search"
-                name="q"
-                defaultValue={estado.q}
-                placeholder="Buscar por nombre, NSS o CURP"
-                className="min-w-0 flex-1 bg-transparent text-sm text-[var(--i-tinta)] outline-none placeholder:text-[var(--i-tinta-3)]"
-              />
-              {estado.q && (
-                <Link href={hrefDirectorio({ ...estado, q: "" })} aria-label="Quitar búsqueda" className={cn("grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--i-suave)]", ANILLO_FOCO)}>
-                  <X size={16} aria-hidden />
-                </Link>
-              )}
-            </div>
-            <label htmlFor="filtro-obra" className="sr-only">Obra</label>
-            <select id="filtro-obra" name="obra" defaultValue={estado.obra ?? ""} className={cn(CAMPO, "min-h-12 w-auto max-w-[260px] rounded-full border-0 shadow-[var(--i-sombra)]")}>
-              <option value="">Todas las obras</option>
-              {obras.map((o) => (
-                <option key={o.id} value={o.id}>{o.nombre}</option>
-              ))}
-            </select>
-            <button type="submit" className={cn(BOTON_PILDORA, BOTON_CLARO, "min-h-12", ANILLO_FOCO)}>Aplicar</button>
-          </form>
-
-          <nav aria-label="Vista" className="inline-flex gap-0.5 rounded-full bg-[var(--i-tarjeta)] p-1 shadow-[var(--i-sombra)]">
+          <nav aria-label="Vista" className="ml-auto inline-flex gap-0.5 rounded-full bg-[var(--i-tarjeta)] p-1 shadow-[var(--i-sombra)]">
             {(
               [
                 { clave: "tarjetas", texto: "Tarjetas", Icono: LayoutGrid },
@@ -135,6 +105,36 @@ export function DirectorioView({
             ))}
           </nav>
         </div>
+
+        <form action="/personal-obra" method="get" role="search" className="flex flex-wrap items-center gap-2.5 sm:flex-nowrap">
+          {estado.estatus !== "activos" && <input type="hidden" name="estatus" value={estado.estatus} />}
+          {estado.vista !== "tarjetas" && <input type="hidden" name="vista" value={estado.vista} />}
+          <div className="flex min-h-12 min-w-0 flex-1 basis-full items-center sm:basis-auto gap-2.5 rounded-full bg-[var(--i-tarjeta)] pr-2 pl-4 text-[var(--i-tinta-3)] shadow-[var(--i-sombra)] focus-within:outline-2 focus-within:outline-[var(--marca-tinta)]">
+            <Search size={16} aria-hidden className="shrink-0" />
+            <label htmlFor="buscar-trabajador" className="sr-only">Buscar trabajador</label>
+            <input
+              id="buscar-trabajador"
+              type="search"
+              name="q"
+              defaultValue={estado.q}
+              placeholder="Buscar por nombre, NSS o CURP"
+              className="min-w-0 flex-1 bg-transparent text-sm text-[var(--i-tinta)] outline-none placeholder:text-[var(--i-tinta-3)]"
+            />
+            {estado.q && (
+              <Link href={hrefDirectorio({ ...estado, q: "" })} aria-label="Quitar búsqueda" className={cn("grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--i-suave)]", ANILLO_FOCO)}>
+                <X size={16} aria-hidden />
+              </Link>
+            )}
+          </div>
+          <label htmlFor="filtro-obra" className="sr-only">Obra</label>
+          <select id="filtro-obra" name="obra" defaultValue={estado.obra ?? ""} className={cn(CAMPO, "min-h-12 w-auto max-w-[260px] rounded-full border-0 shadow-[var(--i-sombra)]")}>
+            <option value="">Todas las obras</option>
+            {obras.map((o) => (
+              <option key={o.id} value={o.id}>{o.nombre}</option>
+            ))}
+          </select>
+          <button type="submit" className={cn(BOTON_PILDORA, BOTON_CLARO, "min-h-12", ANILLO_FOCO)}>Aplicar</button>
+        </form>
 
         {trabajadores.length === 0 ? (
           <p className={cn(PANEL, "p-7 text-center text-sm text-[var(--i-tinta-2)]")}>{vacio}</p>

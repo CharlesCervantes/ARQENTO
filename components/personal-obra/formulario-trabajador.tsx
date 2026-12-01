@@ -42,7 +42,7 @@ export function FormularioTrabajador({
         </div>
         <div>
           <label htmlFor="t-curp" className={ETIQUETA}>CURP</label>
-          <input id="t-curp" name="curp" maxLength={18} autoCapitalize="characters" placeholder="18 caracteres" defaultValue={trabajador?.curp ?? ""} className={cn(CAMPO, "uppercase")} />
+          <input id="t-curp" name="curp" maxLength={18} autoCapitalize="characters" placeholder="18 caracteres" defaultValue={trabajador?.curp ?? ""} className={cn(CAMPO, "uppercase placeholder:normal-case")} />
         </div>
         {nuevo && (
           <div className="sm:col-span-2">
