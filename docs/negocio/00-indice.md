@@ -19,6 +19,7 @@ módulo relacionado.
 | `03-modulo-reporte-general.md` | Especificación detallada del módulo Reporte General (entidades, flujos, reglas) — primer módulo a construir |
 | `05-modulo-contabilidad.md` | Rediseño del módulo Contabilidad: los cuatro ejes (inclusión/reconocimiento/CFDI/movimiento de dinero), Estado de Resultados, Cuentas por Cobrar/Pagar, Bancos/Tesorería |
 | `07-configuracion-empresa.md` | Página Configuración por empresa. Primera opción: corte semanal de gastos (cómo se asigna la semana de un gasto nuevo, puntos de registro y permisos) |
+| `08-personal-de-obra.md` | Personal de obra: directorio y expediente de trabajadores (INE, contrato, foto recortada), plantilla por obra, retiro, bajas IMSS pendientes y su confirmación, acceso por Empresa/obra/rol |
 | `comercializacion.md` | Módulo de Comercialización (v0.2): cotización de venta → OC de cliente, catálogo de productos y precios, función Vendedor, compras a proveedor, créditos con cuotas para cliente y proveedor, avisos internos, entregas y resultado. Incluye pendientes P1–P8 |
 
 ## Principios no negociables (aplican a todo el sistema)

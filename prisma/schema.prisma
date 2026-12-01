@@ -125,6 +125,7 @@ model Empresa {
   usuarios                Usuario[]
   registros               RegistroAuditoria[]
   proyectos               Proyecto[]
+  trabajadores            Trabajador[]
   beneficiarios           Beneficiario[]
   semanas                 Semana[]
   avancesConcepto         AvanceConcepto[]
@@ -303,6 +304,12 @@ model Usuario {
   movimientosFondoPuente         MovimientoSemanal[]            @relation("FondoPuente")
   movimientosLiquidados          MovimientoSemanal[]            @relation("MovimientoLiquidado")
   versionesAdministracionInterna AdministracionInternaVersion[]
+  trabajadoresCreados            Trabajador[]                   @relation("TrabajadorCreado")
+  asignacionesTrabajadorHechas   AsignacionTrabajadorObra[]     @relation("AsignacionTrabajadorHecha")
+  asignacionesTrabajadorRetiros  AsignacionTrabajadorObra[]     @relation("AsignacionTrabajadorRetiro")
+  bajasImssCreadas               BajaImss[]                     @relation("BajaImssCreada")
+  bajasImssConfirmadas           BajaImss[]                     @relation("BajaImssConfirmada")
+  bajasImssCanceladas            BajaImss[]                     @relation("BajaImssCancelada")
   comentarios                    ComentarioMovimiento[]
   avancesRegistrados             AvanceConcepto[]               @relation("AvanceRegistrado")
   avancesAprobados               AvanceConcepto[]               @relation("AvanceAprobado")
@@ -633,10 +640,11 @@ model Proyecto {
   supervisorUsuario   Usuario? @relation("ProyectoSupervisor", fields: [supervisorUsuarioId], references: [id])
   supervisorUsuarioId String?
 
-  accesosObra           AccesoObra[]
-  propuestasContrato    PropuestaContrato[]
-  estimacionesExternas  EstimacionExterna[]
-  administracionInterna AdministracionInternaVersion[]
+  accesosObra              AccesoObra[]
+  propuestasContrato       PropuestaContrato[]
+  estimacionesExternas     EstimacionExterna[]
+  administracionInterna    AdministracionInternaVersion[]
+  asignacionesTrabajadores AsignacionTrabajadorObra[]
 
   // Imagen de portada (Inicio: dashboard ejecutivo, agosto 2026) — mismo
   // patrón que GastoObra.ticketRef/ReciboPago.archivoEvidenciaRef: solo se
@@ -4074,4 +4082,118 @@ model VinculoSurtidoComercial {
   @@index([partidaEntregaId])
   @@index([partidaCompraId])
   @@map("vinculos_surtido_comercial")
+}
+
+// ---------------------------------------------------------------------------
+// Personal de obra (diciembre 2026). Ver docs/negocio/08-personal-de-obra.md.
+// Catálogo propio de trabajadores, separado de Beneficiario (los
+// beneficiarios son a quién se le paga y aparecen en Reporte General; un
+// trabajador de obra no). Un solo expediente por persona y empresa: CURP y
+// NSS son únicos por empresa cuando se capturan (índices parciales en la
+// migración).
+// ---------------------------------------------------------------------------
+
+model Trabajador {
+  id        String  @id @default(cuid())
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
+  empresaId String
+
+  nombre   String
+  puesto   String?
+  telefono String?
+  // Datos sensibles: solo los ve quien puede abrir el expediente.
+  nss      String?
+  curp     String?
+
+  // Documentos en el almacenamiento privado (mismo patrón que los tickets de
+  // gastos: referencia + nombre original, nunca el binario). La foto es el
+  // recorte de la INE que se usa como avatar; la INE completa se guarda
+  // aparte.
+  fotoRef          String?
+  ineFrenteRef     String?
+  ineFrenteNombre  String?
+  ineReversoRef    String?
+  ineReversoNombre String?
+  contratoRef      String?
+  contratoNombre   String?
+
+  creadoPor   Usuario  @relation("TrabajadorCreado", fields: [creadoPorId], references: [id])
+  creadoPorId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  asignaciones AsignacionTrabajadorObra[]
+  bajasImss    BajaImss[]
+
+  @@index([empresaId])
+  @@map("trabajadores")
+}
+
+// Una asignación por periodo en una obra. Retirar no borra: la deja
+// inactiva con fecha y quién. A lo más una asignación activa por trabajador y
+// obra (índice parcial en la migración).
+model AsignacionTrabajadorObra {
+  id           String     @id @default(cuid())
+  empresaId    String
+  trabajador   Trabajador @relation(fields: [trabajadorId], references: [id])
+  trabajadorId String
+  proyecto     Proyecto   @relation(fields: [proyectoId], references: [id])
+  proyectoId   String
+  activa       Boolean    @default(true)
+
+  asignadaEn    DateTime @default(now())
+  asignadaPor   Usuario  @relation("AsignacionTrabajadorHecha", fields: [asignadaPorId], references: [id])
+  asignadaPorId String
+
+  retiradaEn    DateTime?
+  retiradaPor   Usuario?  @relation("AsignacionTrabajadorRetiro", fields: [retiradaPorId], references: [id])
+  retiradaPorId String?
+  motivoRetiro  String?
+
+  bajasImss BajaImss[]
+
+  @@index([proyectoId, activa])
+  @@index([trabajadorId])
+  @@map("asignaciones_trabajador_obra")
+}
+
+enum EstatusBajaImss {
+  PENDIENTE
+  CONFIRMADA
+  CANCELADA // se reasignó a una obra antes de confirmarla
+}
+
+// Seguimiento de la baja ante el IMSS. Nace PENDIENTE cuando se retira al
+// trabajador de su última obra activa. Administración la confirma después de
+// verificar que se hizo (fecha efectiva + quién). Confirmar solo registra el
+// hecho en ARQENTO; no se comunica con el IMSS. A lo más una PENDIENTE por
+// trabajador (índice parcial en la migración).
+model BajaImss {
+  id           String                    @id @default(cuid())
+  empresaId    String
+  trabajador   Trabajador                @relation(fields: [trabajadorId], references: [id])
+  trabajadorId String
+  // El retiro que la originó (su última obra activa).
+  asignacion   AsignacionTrabajadorObra? @relation(fields: [asignacionId], references: [id])
+  asignacionId String?
+
+  estatus EstatusBajaImss @default(PENDIENTE)
+
+  creadaEn    DateTime @default(now())
+  creadaPor   Usuario  @relation("BajaImssCreada", fields: [creadaPorId], references: [id])
+  creadaPorId String
+
+  fechaEfectiva   DateTime? @db.Date
+  confirmadaEn    DateTime?
+  confirmadaPor   Usuario?  @relation("BajaImssConfirmada", fields: [confirmadaPorId], references: [id])
+  confirmadaPorId String?
+
+  canceladaEn       DateTime?
+  canceladaPor      Usuario?  @relation("BajaImssCancelada", fields: [canceladaPorId], references: [id])
+  canceladaPorId    String?
+  motivoCancelacion String?
+
+  @@index([empresaId, estatus])
+  @@index([trabajadorId])
+  @@map("bajas_imss")
 }

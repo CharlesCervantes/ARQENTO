@@ -4,6 +4,7 @@ import {
   esMaster,
   puedeVerContratoGeneralPrivado,
   puedeAdministrarProyectos,
+  puedeVerPersonalObra,
 } from "@/lib/server/permisos";
 import { NOMBRE_ROL } from "@/lib/roles";
 import {
@@ -78,6 +79,11 @@ export default async function ProyectoLayout({
           coincideSubrutas: true,
           pendiente: gastosPendientes,
         },
+        // Personal de obra (diciembre 2026): solo con el módulo y en obras
+        // (Gastos de Empresa no tiene plantilla).
+        ...(puedeVerPersonalObra(usuario) && proyecto.tipo !== "OFICINA"
+          ? [{ href: `/control-de-obra/${id}/ejecucion/personal`, label: "Personal" }]
+          : []),
       ],
     },
     {
