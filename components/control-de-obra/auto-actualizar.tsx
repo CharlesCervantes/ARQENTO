@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 // Actualización automática de una pantalla (diciembre 2026): piloto en Avance
 // de obra y en Gastos de la obra.
 //
-// - Cada INTERVALO_MS, y solo con la pestaña visible, pregunta a una ruta GET
+// - Cada `intervaloMs` (10 s en Avance, 5 s en Gastos), y solo con la
+//   pestaña visible, pregunta a una ruta GET
 //   de versión si cambió algo (una consulta ligera, sin importes). Al volver
 //   a la pestaña pregunta de inmediato.
 // - Solo si la versión cambió, recarga la ruta (router.refresh): los totales
@@ -17,13 +18,18 @@ import { useRouter } from "next/navigation";
 // - Nunca hay dos consultas en curso; un guardado propio ya trae la versión
 //   nueva con la página y no provoca una recarga extra.
 const INTERVALO_MS = 10_000;
+// Gastos de la obra consulta más seguido (decisión de Charles, diciembre 2026).
+const INTERVALO_GASTOS_MS = 5_000;
 
 export function AutoActualizar({
   urlVersion,
+  intervaloMs = INTERVALO_MS,
   version,
 }: {
   // Ruta GET que regresa { version }.
   urlVersion: string;
+  // Cada cuánto preguntar con la pestaña visible.
+  intervaloMs?: number;
   // Versión con la que se dibujó la página (cambia tras cada recarga).
   version: string;
 }) {
@@ -64,7 +70,7 @@ export function AutoActualizar({
       temporizador = setTimeout(async () => {
         await consultar();
         if (activo) programar();
-      }, INTERVALO_MS);
+      }, intervaloMs);
     }
 
     function alCambiarVisibilidad() {
@@ -84,7 +90,7 @@ export function AutoActualizar({
       enCurso?.abort();
       document.removeEventListener("visibilitychange", alCambiarVisibilidad);
     };
-  }, [urlVersion, router]);
+  }, [urlVersion, intervaloMs, router]);
 
   return null;
 }
@@ -105,6 +111,7 @@ export function AutoActualizarGastos({ proyectoId, semanaId, version }: { proyec
     <AutoActualizar
       urlVersion={`/api/control-de-obra/proyectos/${proyectoId}/gastos/version?semanaId=${encodeURIComponent(semanaId)}`}
       version={version}
+      intervaloMs={INTERVALO_GASTOS_MS}
     />
   );
 }
