@@ -5,7 +5,11 @@ import {
   fechaAParametro,
   parametroAFecha,
 } from "@/lib/server/semanas";
-import { obtenerAvanceSemanal, filtrarPartidasConMovimiento } from "@/lib/server/control-de-obra/avance";
+import {
+  obtenerAvanceSemanal,
+  filtrarPartidasConMovimiento,
+  obtenerVersionAvanceSemana,
+} from "@/lib/server/control-de-obra/avance";
 import { obtenerResumenCierreSemana } from "@/lib/server/control-de-obra/cierre-semana";
 import {
   puedeAdministrarProyectos,
@@ -19,6 +23,11 @@ import { FormAvanceSemanal } from "@/components/control-de-obra/form-avance-sema
 import { CierreSemanaAbierta } from "@/components/control-de-obra/cierre-semana-abierta";
 import { CierreSemanaCerrada } from "@/components/control-de-obra/cierre-semana-cerrada";
 import { Card } from "@/components/ui/card";
+import { AutoActualizarAvance } from "@/components/control-de-obra/auto-actualizar-avance";
+
+// Interruptor del piloto de actualización automática (diciembre 2026):
+// AVANCE_ACTUALIZACION_AUTOMATICA=off la apaga sin cambiar código.
+const actualizacionAutomatica = () => process.env.AVANCE_ACTUALIZACION_AUTOMATICA !== "off";
 
 export default async function AvanceObraPage({
   params,
@@ -40,9 +49,11 @@ export default async function AvanceObraPage({
   // Semana compartida con toda la empresa (la misma entidad que Reporte
   // General) — no se crea un ciclo semanal independiente para este módulo.
   const semana = await obtenerOCrearSemana(usuario.empresa.id, parametroAFecha(fechaParam));
-  const [partidas, resumenCierre] = await Promise.all([
+  const automatica = actualizacionAutomatica();
+  const [partidas, resumenCierre, version] = await Promise.all([
     obtenerAvanceSemanal(usuario, id, semana),
     obtenerResumenCierreSemana(usuario, id, semana.id),
+    automatica ? obtenerVersionAvanceSemana(usuario, id, semana.id) : Promise.resolve(null),
   ]);
   const semanaCerrada = resumenCierre.estatus === "CERRADA";
 
@@ -76,7 +87,9 @@ export default async function AvanceObraPage({
         </h1>
         <p className="mt-1 text-sm text-[var(--muted)]">
           Avance físico real por concepto · {formatearRangoSemana(semana)}
+          {version !== null && <> · Se actualiza sola mientras la ves</>}
         </p>
+        {version !== null && <AutoActualizarAvance proyectoId={id} semanaId={semana.id} version={version} />}
       </div>
 
       <ResumenAvance

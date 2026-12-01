@@ -1803,6 +1803,25 @@ Al subir a mano la cantidad de un concepto en Contrato General, el contrato del 
 
 Todo rol que reporta avance, Supervisor incluido, puede capturar la cantidad o el monto; el otro se calcula solo. Un concepto sin contratista usa el P.U. del concepto en Contrato General, el mismo que hereda la asignación. El monto tecleado se conserva exacto para el corte del contratista; la estimación al cliente sigue calculándose con la cantidad (3 decimales). Queda pendiente de aprobación como siempre, y la semana no cierra con conceptos sin contratista.
 
+### Dos personas capturando la misma partida (diciembre 2026)
+
+- **Qué se envía:** cada partida manda solo los conceptos modificados, incluido un cambio explícito a cero. Cada concepto va con la versión que el usuario vio al empezar a editarlo (fecha de última modificación del avance).
+- **Verificación en el guardado:** se bloquean los conceptos (mismo orden que aprobar). En la misma transacción se revisan la versión, la semana cerrada y el candado de cortes liquidados o con recibo firmado antes de escribir.
+- **Conceptos distintos:** se conservan ambos cambios.
+- **Mismo concepto ya guardado por otra persona** (o aprobado o rechazado después de abrir la pantalla):
+  - se rechaza la partida completa y no se escribe nada;
+  - la pantalla conserva la captura y muestra lo guardado (cantidad, monto, estado, quién y cuándo);
+  - el usuario puede elegir «Usar valor guardado» o volver a guardar, ya revisado, para conservar su captura.
+- Si lo guardado ya es exactamente lo capturado, no hay conflicto.
+
+### Actualización automática (piloto, diciembre 2026)
+
+- **Cuándo consulta:** mientras la pestaña está visible, Avance de obra pregunta cada 10 s si cambió algo de esa obra y semana, y pregunta de inmediato al volver a la pestaña. Con la pestaña oculta no consulta.
+- **Cómo consulta:** una ruta GET de solo lectura, `/api/control-de-obra/proyectos/[id]/avance/version`, con el mismo acceso que la pantalla. Regresa una huella sin importes: conteos y fechas de avance, cierre, partidas, conceptos y asignaciones. No es una Server Action, para no retrasar los guardados.
+- **Qué pasa cuando cambia:** solo entonces se recarga la tabla. Totales y columnas se recalculan en el servidor. Los conceptos que el usuario no está editando toman lo guardado; su captura en curso se conserva. Si cerraron o reabrieron la semana, la pantalla cambia a solo lectura o vuelve a ser editable.
+- **Interruptor:** `AVANCE_ACTUALIZACION_AUTOMATICA=off` lo apaga sin cambiar código.
+- **Costo estimado:** 6 consultas por minuto por usuario con la pantalla abierta (unas 3 lecturas cada una). Mientras alguien tenga la pantalla visible, la base de datos de producción no se suspende.
+
 ### Partida ADITIVAS (noviembre 2026)
 
 Toda obra nueva (formal o momentánea) nace con la partida «ADITIVAS», y esa partida siempre va al final: Contrato General, Privado, Avance, Contratistas, estimaciones y PDF. Las partidas que se agreguen después, también las que propone el Supervisor, quedan arriba de ella. El final se guarda como un orden reservado (`ORDEN_PARTIDA_ADITIVAS`, `lib/control-de-obra/partida-aditivas.ts`), y ninguna otra partida puede alcanzarlo. Cuenta como partida de aditivas cualquier partida activa cuyo nombre empiece con «Aditiva» o «Aditivas» (por ejemplo «ADITIVA 01»).
