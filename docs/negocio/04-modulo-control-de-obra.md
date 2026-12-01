@@ -1884,3 +1884,35 @@ Decisión de Charles.
 - **Solo Administrador y Director** generan recibos (y regeneran con folio nuevo) y suben el recibo firmado. Nada de esto cambia para ellos.
 - El Supervisor nunca ve recibos ni estimaciones de obras que no tiene asignadas.
 - **Reporte General, Administración:** nueva columna «Concepto» con el concepto de la persona en la obra. En una reposición (en cualquier sección), esa celda muestra de qué gastos se compone: el primero y cuántos más, y al abrirla cada gasto con su fecha e importe.
+
+> **Actualización (diciembre 2026):** el Supervisor también genera recibos y sube el firmado en sus obras. Ver «Supervisor de campo» al inicio de este documento.
+
+## 49.18 Gastos de la obra: actualización automática y ediciones simultáneas (diciembre 2026)
+
+**Actualización automática (piloto).** Aplica solo al listado de Gastos de la obra: Proyecto → Ejecución → Gastos, con la sección de reposiciones de esa misma pantalla.
+- **Cuándo consulta:** mientras la pestaña está visible, cada 10 s y en cuanto se vuelve a ella. Con la pestaña oculta no consulta.
+- **Cómo consulta:** una ruta GET de solo lectura, `/api/control-de-obra/proyectos/[id]/gastos/version`, con el mismo componente de Avance de obra.
+  - La huella cuenta gastos, reposiciones y abonos de la obra y la semana, y sus fechas de modificación. No incluye importes.
+  - Usa **los mismos filtros y permisos que el listado**: obras visibles del Supervisor, gastos «solo Privado», categorías sensibles y reposiciones visibles. Un cambio en algo que el usuario no ve no mueve su versión.
+- **Qué detecta:**
+  - registros, ediciones, aprobaciones, rechazos, cancelaciones, facturas, reposiciones y abonos;
+  - un gasto que el corte manda a la semana siguiente solo aparece a quien ve esa semana.
+- **Qué pasa cuando cambia:** solo entonces se recarga el listado y sus totales, con la semana elegida. Un formulario abierto conserva sus campos y el comprobante elegido.
+- **Interruptor:** `GASTOS_ACTUALIZACION_AUTOMATICA=off` en Vercel, con redeploy, lo apaga sin cambiar código.
+
+**Edición simultánea de un gasto pendiente.**
+- **Verificación al guardar:** el formulario envía la versión del gasto que se abrió (fecha de última modificación). La edición bloquea la fila del gasto (el mismo bloqueo que aprobar) y verifica la versión dentro de la transacción antes de escribir.
+- **Si alguien lo editó, aprobó, rechazó o canceló antes:**
+  - no se guarda nada;
+  - se avisa qué pasó, quién y cuándo, con lo guardado ahora (descripción, importe, estado y motivo de rechazo);
+  - la captura del usuario se conserva en el formulario.
+  - Si el gasto sigue editable, «Guardar mi versión» la guarda ya revisada. Si ya no es editable, la captura queda solo para revisarla.
+- **Detalles de implementación:**
+  - el formulario ya no se envía con la prop `action` de React, que limpiaba los campos y el comprobante también al regresar un error;
+  - antes de subir un comprobante se revisa la versión, para no dejar archivos sueltos si ya hay conflicto;
+  - quien no tiene permiso para editar el gasto recibe «sin permiso», no el detalle del conflicto.
+
+**Gastos recurrentes al abrir Gastos o Reporte General.**
+- Una sola lectura averigua qué plantillas activas ya tienen su ocurrencia: de la semana si es semanal o quincenal, del mes si es mensual. Si todas la tienen, no se abre ninguna transacción.
+- Solo las que faltan pasan por la transacción con bloqueo de siempre, así que la protección contra duplicados no cambia.
+- Antes, cada plantilla semanal abría su transacción en cada apertura e intentaba crear la ocurrencia, y el índice único la rechazaba.
