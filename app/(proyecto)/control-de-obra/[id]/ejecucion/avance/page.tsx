@@ -23,7 +23,7 @@ import { FormAvanceSemanal } from "@/components/control-de-obra/form-avance-sema
 import { CierreSemanaAbierta } from "@/components/control-de-obra/cierre-semana-abierta";
 import { CierreSemanaCerrada } from "@/components/control-de-obra/cierre-semana-cerrada";
 import { Card } from "@/components/ui/card";
-import { AutoActualizarAvance } from "@/components/control-de-obra/auto-actualizar-avance";
+import { AutoActualizarAvance } from "@/components/control-de-obra/auto-actualizar";
 
 // Interruptor del piloto de actualización automática (diciembre 2026):
 // AVANCE_ACTUALIZACION_AUTOMATICA=off la apaga sin cambiar código.

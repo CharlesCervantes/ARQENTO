@@ -68,6 +68,9 @@ import {
   rechazarGasto,
   cancelarGastoAprobado,
   registrarFacturaGasto,
+  verificarVersionGasto,
+  ConflictoGastoError,
+  type ConflictoGasto,
 } from "@/lib/server/control-de-obra/gastos";
 import { registrarAbonoReposicion } from "@/lib/server/control-de-obra/reposiciones";
 import {
@@ -1052,7 +1055,7 @@ function rutaRequisiciones(proyectoId: string): string {
 
 
 // `aviso`: confirmación de la semana asignada (corte semanal de gastos).
-export type GastoFormState = { error?: string; guardado?: boolean; aviso?: string } | undefined;
+export type GastoFormState = { error?: string; guardado?: boolean; aviso?: string; conflicto?: ConflictoGasto } | undefined;
 
 export async function crearGastoAction(
   proyectoId: string,
@@ -1089,7 +1092,14 @@ export async function editarGastoAction(
   formData: FormData
 ): Promise<GastoFormState> {
   const usuario = await requireSession();
+  // Versión del gasto que el usuario abrió (protección contra ediciones
+  // simultáneas, diciembre 2026).
+  const version = typeof formData.get("version") === "string" ? (formData.get("version") as string) : null;
   try {
+    // Antes de subir un comprobante: si alguien ya cambió el gasto, se avisa
+    // sin dejar un archivo suelto. editarGasto vuelve a verificar de forma
+    // atómica dentro de su transacción.
+    await verificarVersionGasto(usuario, gastoId, version);
     let ticketRef: string | null = null;
     let ticketNombre: string | null = null;
     const archivo = formData.get("ticket");
@@ -1102,8 +1112,10 @@ export async function editarGastoAction(
       ...datosGastoDesdeFormData(formData),
       ticketRef,
       ticketNombre,
+      version,
     });
   } catch (error) {
+    if (error instanceof ConflictoGastoError) return { error: error.message, conflicto: error.conflicto };
     return { error: mensajeError(error) };
   }
   revalidatePath(rutaReposiciones(proyectoId));

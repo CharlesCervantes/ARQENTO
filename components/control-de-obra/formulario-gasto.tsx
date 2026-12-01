@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useTransition } from "react";
 import { useActionState } from "react";
 import { createPortal } from "react-dom";
 import { Card } from "@/components/ui/card";
@@ -24,6 +24,14 @@ import {
   type GastoGlobalFormState,
 } from "@/app/(app)/gastos/actions";
 import type { FilaGasto } from "@/lib/server/control-de-obra/gastos";
+
+const ESTATUS_GASTO: Record<string, string> = {
+  BORRADOR: "Borrador",
+  PENDIENTE_REVISION: "Pendiente de revisión",
+  APROBADO: "Aprobado",
+  RECHAZADO: "Rechazado",
+  CANCELADO: "Cancelado",
+};
 import type { CorteGastos } from "@/lib/control-de-obra/corte-gastos";
 import { AvisoCorteGastos } from "./aviso-corte-gastos";
 
@@ -98,14 +106,27 @@ export function FormularioGasto({
     GastoFormState | GastoGlobalFormState,
     FormData
   >(action, undefined);
+  // Versión del gasto que el usuario abrió (edición): el servidor rechaza el
+  // guardado si alguien más lo cambió mientras tanto (diciembre 2026). Tras
+  // un conflicto en un gasto que sigue editable se toma la versión vigente:
+  // volver a guardar, ya revisado, sí procede.
+  const [version, setVersion] = useState(gasto?.version ?? "");
   const [stateAnterior, setStateAnterior] = useState(state);
   if (state !== stateAnterior) {
     setStateAnterior(state);
     if (state?.guardado) {
       if (!gasto) onGuardado?.(state.aviso);
       onClose();
+    } else if (state?.conflicto?.editable) {
+      setVersion(state.conflicto.version);
     }
   }
+  const conflicto = state?.conflicto ?? null;
+  // Envío manual, no con la prop `action` del <form>: React limpia los campos
+  // no controlados (incluido el comprobante elegido) al terminar una acción
+  // pasada así, también cuando regresa un error o un conflicto. Así la
+  // captura del usuario se conserva para que la revise.
+  const [, startTransition] = useTransition();
 
   // --- Paso 1: Destino (solo modo global, solo al crear) ------------------
   const [destino, setDestino] = useState<"proyecto" | "empresa">("proyecto");
@@ -187,8 +208,17 @@ export function FormularioGasto({
           )}
         </div>
 
-        <form ref={formRef} action={formAction} className="mt-3 space-y-3">
+        <form
+          ref={formRef}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const datos = new FormData(e.currentTarget);
+            startTransition(() => formAction(datos));
+          }}
+          className="mt-3 space-y-3"
+        >
           <input type="hidden" name="detalle" value={JSON.stringify(lineas)} />
+          {gasto && <input type="hidden" name="version" value={version} />}
           {esGlobal && !gasto && (
             <>
               <input type="hidden" name="destino" value={destino} />
@@ -519,7 +549,7 @@ export function FormularioGasto({
                 <button> nunca cambia de tipo y no hay carrera posible. */}
             <Button
               type="button"
-              disabled={esUltimoPaso ? pending : !puedeAvanzar()}
+              disabled={esUltimoPaso ? pending || (conflicto !== null && !conflicto.editable) : !puedeAvanzar()}
               onClick={() => {
                 if (esUltimoPaso) {
                   formRef.current?.requestSubmit();
@@ -532,7 +562,9 @@ export function FormularioGasto({
                 ? pending
                   ? "Guardando…"
                   : gasto
-                    ? "Guardar cambios"
+                    ? conflicto?.editable
+                      ? "Guardar mi versión"
+                      : "Guardar cambios"
                     : "Guardar gasto"
                 : "Siguiente"}
             </Button>
@@ -544,7 +576,26 @@ export function FormularioGasto({
               Cancelar
             </button>
           </div>
-          {state?.error && <p className="text-sm text-red-700">{state.error}</p>}
+          {conflicto ? (
+            <div className="enter rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
+              <p className="font-medium">{state?.error}</p>
+              <p className="mt-1.5">
+                Lo guardado ahora: <span className="font-medium">{conflicto.descripcion}</span> ·{" "}
+                <span className="tabular-nums">{formatMoney(conflicto.monto)}</span> ·{" "}
+                {ESTATUS_GASTO[conflicto.estatus] ?? conflicto.estatus}
+                {conflicto.quien && <> · {conflicto.quien}</>} ·{" "}
+                {new Date(conflicto.cuando).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" })}
+                {conflicto.motivoRechazo && <> · Motivo: {conflicto.motivoRechazo}</>}
+              </p>
+              <p className="mt-1.5 text-amber-800/90">
+                {conflicto.editable
+                  ? "Tu captura sigue en el formulario. Revísala y pulsa «Guardar mi versión» para conservarla, o «Cancelar» para quedarte con lo guardado."
+                  : "Tu captura sigue en el formulario para que la revises, pero este gasto ya no se puede editar."}
+              </p>
+            </div>
+          ) : (
+            state?.error && <p className="text-sm text-red-700">{state.error}</p>
+          )}
         </form>
       </Card>
     </div>,

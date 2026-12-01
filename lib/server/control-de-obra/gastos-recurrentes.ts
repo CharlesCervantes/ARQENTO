@@ -235,13 +235,19 @@ function semanaCoincideConFrecuenciaSimple(
   return false; // MENSUAL se resuelve aparte
 }
 
+function mesDeReferencia(fechaReferencia: Date) {
+  return {
+    inicioMes: new Date(fechaReferencia.getFullYear(), fechaReferencia.getMonth(), 1),
+    inicioMesSiguiente: new Date(fechaReferencia.getFullYear(), fechaReferencia.getMonth() + 1, 1),
+  };
+}
+
 async function existeOcurrenciaEnMesDeReferencia(
   tx: Prisma.TransactionClient,
   recurrenteId: string,
   fechaReferencia: Date
 ): Promise<boolean> {
-  const inicioMes = new Date(fechaReferencia.getFullYear(), fechaReferencia.getMonth(), 1);
-  const inicioMesSiguiente = new Date(fechaReferencia.getFullYear(), fechaReferencia.getMonth() + 1, 1);
+  const { inicioMes, inicioMesSiguiente } = mesDeReferencia(fechaReferencia);
   const existente = await tx.gastoObra.findFirst({
     where: {
       recurrenteId,
@@ -252,19 +258,62 @@ async function existeOcurrenciaEnMesDeReferencia(
   return Boolean(existente);
 }
 
+export type ResultadoRecurrentes = {
+  plantillas: number;
+  // Plantillas que necesitaron la transacción con bloqueo (les faltaba su
+  // ocurrencia en la lectura rápida).
+  revisadasConBloqueo: number;
+  generados: number;
+};
+
+// Se llama en cada apertura de Gastos y de Reporte General (y en cada
+// actualización automática de Gastos). Atajo (diciembre 2026): una sola
+// lectura averigua qué plantillas ya tienen su ocurrencia para esta semana
+// (semanal/quincenal) o este mes (mensual); si todas la tienen, termina sin
+// abrir ninguna transacción. Solo las que faltan pasan por la transacción
+// con bloqueo de siempre, que vuelve a revisar todo con la plantilla
+// bloqueada: la protección contra duplicados no cambia. Antes, cada plantilla
+// semanal abría su transacción e intentaba crear la ocurrencia en cada
+// apertura, y el índice único la rechazaba.
 export async function asegurarGastosRecurrentesGenerados(
   empresaId: string,
   semanaId: string
-): Promise<void> {
+): Promise<ResultadoRecurrentes> {
+  const resultado: ResultadoRecurrentes = { plantillas: 0, revisadasConBloqueo: 0, generados: 0 };
   const semana = await db.semana.findFirst({ where: { id: semanaId, empresaId } });
-  if (!semana) return;
+  if (!semana) return resultado;
 
-  const recurrentes = await db.gastoRecurrente.findMany({
+  const activas = await db.gastoRecurrente.findMany({
     where: { empresaId, activo: true, fechaInicio: { lte: semana.fechaInicio } },
   });
-  if (recurrentes.length === 0) return;
+  resultado.plantillas = activas.length;
+  if (activas.length === 0) return resultado;
+
+  // Lectura rápida, sin bloqueos: solo las plantillas que tocan esta semana.
+  const candidatas = activas.filter(
+    (r) => r.frecuencia === "MENSUAL" || semanaCoincideConFrecuenciaSimple(r.frecuencia, r.fechaInicio, semana.fechaInicio)
+  );
+  if (candidatas.length === 0) return resultado;
+  const simples = candidatas.filter((r) => r.frecuencia !== "MENSUAL").map((r) => r.id);
+  const mensuales = candidatas.filter((r) => r.frecuencia === "MENSUAL").map((r) => r.id);
+  const { inicioMes, inicioMesSiguiente } = mesDeReferencia(semana.fechaInicio);
+  const existentes = await db.gastoObra.findMany({
+    where: {
+      OR: [
+        ...(simples.length > 0 ? [{ recurrenteId: { in: simples }, semanaId: semana.id }] : []),
+        ...(mensuales.length > 0
+          ? [{ recurrenteId: { in: mensuales }, semana: { fechaInicio: { gte: inicioMes, lt: inicioMesSiguiente } } }]
+          : []),
+      ],
+    },
+    select: { recurrenteId: true },
+  });
+  const yaGeneradas = new Set(existentes.map((g) => g.recurrenteId));
+  const recurrentes = candidatas.filter((r) => !yaGeneradas.has(r.id));
+  if (recurrentes.length === 0) return resultado;
 
   for (const r of recurrentes) {
+    resultado.revisadasConBloqueo++;
     try {
       await db.$transaction(async (tx) => {
         // Bloqueo de fila sobre la plantilla — evita que dos llamadas
@@ -280,6 +329,7 @@ export async function asegurarGastosRecurrentesGenerados(
             ? !(await existeOcurrenciaEnMesDeReferencia(tx, r.id, semana.fechaInicio))
             : semanaCoincideConFrecuenciaSimple(r.frecuencia, r.fechaInicio, semana.fechaInicio);
         if (!debeGenerar) return;
+        resultado.generados++;
 
         const montoFijo = r.montoFijo !== null ? Number(r.montoFijo) : null;
         const creado = await tx.gastoObra.create({
@@ -325,10 +375,14 @@ export async function asegurarGastosRecurrentesGenerados(
     } catch (error) {
       // Carrera real: otra llamada concurrente ya generó esta misma
       // ocurrencia (recurrenteId+semanaId) — éxito idempotente, no error.
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") continue;
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        resultado.generados--;
+        continue;
+      }
       throw error;
     }
   }
+  return resultado;
 }
 
 // ---------------------------------------------------------------------------

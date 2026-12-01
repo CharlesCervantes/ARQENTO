@@ -6,7 +6,13 @@ import { requireSession } from "@/lib/server/auth/dal";
 import { subirArchivo } from "@/lib/server/archivos";
 import { obtenerOCrearSemanaActual } from "@/lib/server/semanas";
 import { obtenerOCrearProyectoOficina } from "@/lib/server/control-de-obra/proyecto-oficina";
-import { crearGasto, editarGasto } from "@/lib/server/control-de-obra/gastos";
+import {
+  crearGasto,
+  editarGasto,
+  verificarVersionGasto,
+  ConflictoGastoError,
+  type ConflictoGasto,
+} from "@/lib/server/control-de-obra/gastos";
 import {
   crearGastoRecurrente,
   editarGastoRecurrente,
@@ -54,7 +60,7 @@ async function resolverProyectoDestino(empresaId: string, formData: FormData): P
 }
 
 // `aviso`: confirmación de la semana asignada (corte semanal de gastos).
-export type GastoGlobalFormState = { error?: string; guardado?: boolean; aviso?: string } | undefined;
+export type GastoGlobalFormState = { error?: string; guardado?: boolean; aviso?: string; conflicto?: ConflictoGasto } | undefined;
 
 export async function crearGastoGlobalAction(
   _state: GastoGlobalFormState,
@@ -97,7 +103,14 @@ export async function editarGastoGlobalAction(
   formData: FormData
 ): Promise<GastoGlobalFormState> {
   const usuario = await requireSession();
+  // Versión del gasto que el usuario abrió (protección contra ediciones
+  // simultáneas, diciembre 2026).
+  const version = typeof formData.get("version") === "string" ? (formData.get("version") as string) : null;
   try {
+    // Antes de subir un comprobante: si alguien ya cambió el gasto, se avisa
+    // sin dejar un archivo suelto. editarGasto vuelve a verificar de forma
+    // atómica dentro de su transacción.
+    await verificarVersionGasto(usuario, gastoId, version);
     let ticketRef: string | null = null;
     let ticketNombre: string | null = null;
     const archivo = formData.get("ticket");
@@ -110,8 +123,10 @@ export async function editarGastoGlobalAction(
       ...datosGastoDesdeFormData(formData),
       ticketRef,
       ticketNombre,
+      version,
     });
   } catch (error) {
+    if (error instanceof ConflictoGastoError) return { error: error.message, conflicto: error.conflicto };
     return { error: mensajeError(error) };
   }
   revalidatePath("/gastos");
