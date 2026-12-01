@@ -181,8 +181,12 @@ function PartidaAvance({
   if (state !== stateAnterior) {
     setStateAnterior(state);
     if (state?.guardados !== undefined && !state.error) {
-      setBaseline(valores);
-      setBaselineMonto(valoresMonto);
+      // Solo los conceptos que se enviaron pasan a ser la nueva base: los
+      // demás pudieron recibir en este mismo render lo que guardó otra
+      // persona (sincronización de arriba) y no deben pisarse.
+      const enviados = conceptosModificados.map((c) => c.id);
+      setBaseline((prev) => ({ ...prev, ...Object.fromEntries(enviados.map((id) => [id, valores[id] ?? ""])) }));
+      setBaselineMonto((prev) => ({ ...prev, ...Object.fromEntries(enviados.map((id) => [id, valoresMonto[id] ?? ""])) }));
       setVersiones((prev) => ({ ...prev, ...state.versiones }));
       setConflictos({});
     } else if (state?.conflictos?.length) {
