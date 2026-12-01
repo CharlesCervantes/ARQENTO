@@ -69,18 +69,37 @@ export function nssValido(nss: string): boolean {
 
 // Documentos del expediente. «foto» es el recorte de la INE (avatar); la INE
 // completa se guarda aparte.
-export const TIPOS_DOCUMENTO = ["foto", "ine-frente", "ine-reverso", "contrato"] as const;
+export const TIPOS_DOCUMENTO = ["foto", "ine-frente", "ine-reverso", "csf", "comprobante-domicilio", "contrato"] as const;
 export type TipoDocumento = (typeof TIPOS_DOCUMENTO)[number];
 
 export const ETIQUETA_DOCUMENTO: Record<TipoDocumento, string> = {
   foto: "Foto",
   "ine-frente": "INE frente",
   "ine-reverso": "INE reverso",
+  csf: "Constancia de Situación Fiscal (CSF)",
+  "comprobante-domicilio": "Comprobante de domicilio",
   contrato: "Contrato personal",
 };
 
+/** Documentos que aceptan imagen o PDF y se cargan uno por uno (la INE de frente tiene su propio flujo con recorte). */
+export const DOCUMENTOS_SIMPLES = ["ine-reverso", "csf", "comprobante-domicilio", "contrato"] as const satisfies readonly TipoDocumento[];
+
 export function aTipoDocumento(valor: string): TipoDocumento | null {
   return (TIPOS_DOCUMENTO as readonly string[]).includes(valor) ? (valor as TipoDocumento) : null;
+}
+
+/**
+ * Fecha de ingreso «AAAA-MM-DD» válida, o null. Es una fecha de calendario:
+ * nunca pasa por la zona horaria del servidor. Admite ingresos anteriores a
+ * 2000 (personal con antigüedad), a diferencia de las fechas de Comercialización.
+ */
+export function fechaIngresoValida(valor: string | null | undefined): string | null {
+  const v = (valor ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) return null;
+  const anio = d.getUTCFullYear();
+  return anio >= 1950 && anio <= 2100 ? v : null;
 }
 
 // Una carga por solicitud, con el mismo margen que Comercialización

@@ -15,7 +15,7 @@ import {
 } from "@/lib/server/personal-obra";
 import { SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
-import type { TipoDocumento } from "@/lib/personal-obra/reglas";
+import { TIPOS_DOCUMENTO, type TipoDocumento } from "@/lib/personal-obra/reglas";
 
 export type EstadoPersonal = { error?: string; ok?: string } | undefined;
 
@@ -37,6 +37,7 @@ function datos(fd: FormData) {
     nombre: texto(fd, "nombre") ?? "",
     puesto: texto(fd, "puesto"),
     telefono: texto(fd, "telefono"),
+    fechaIngreso: texto(fd, "fechaIngreso"),
     nss: texto(fd, "nss"),
     curp: texto(fd, "curp"),
   };
@@ -113,13 +114,11 @@ export async function confirmarBajaAction(_: EstadoPersonal, fd: FormData): Prom
   return { ok: "Baja IMSS confirmada." };
 }
 
-const CAMPOS_ARCHIVO: TipoDocumento[] = ["foto", "ine-frente", "ine-reverso", "contrato"];
-
 export async function subirDocumentosAction(_: EstadoPersonal, fd: FormData): Promise<EstadoPersonal> {
   const usuario = await requireSession();
   const trabajadorId = texto(fd, "trabajadorId") ?? "";
   const archivos: Partial<Record<TipoDocumento, ArchivoRecibido>> = {};
-  for (const campo of CAMPOS_ARCHIVO) {
+  for (const campo of TIPOS_DOCUMENTO) {
     const v = fd.get(campo);
     if (v instanceof File && v.size > 0) archivos[campo] = { bytes: new Uint8Array(await v.arrayBuffer()), nombre: v.name };
   }

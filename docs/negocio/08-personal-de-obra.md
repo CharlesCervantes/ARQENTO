@@ -6,7 +6,28 @@ Módulo **Personal de obra** (diciembre 2026). Sirve para tres cosas:
 - saber quién está activo en cada obra;
 - dar seguimiento a las bajas del IMSS hasta confirmarlas.
 
-Estado: implementado en la rama `feature/personal-obra`, pendiente de revisión. La migración `20261211090000_personal_obra` todavía no está aplicada en producción.
+Estado: implementado en la rama `feature/personal-obra`, pendiente de revisión. Las migraciones `20261211090000_personal_obra` y `20261211100000_personal_obra_expediente` todavía no están aplicadas en producción.
+
+## Expediente
+
+| Campo | Notas |
+|---|---|
+| Nombre completo | Obligatorio. |
+| Puesto | Opcional. |
+| Fecha de ingreso a la empresa | Opcional. Es la fecha en que entró a la empresa, no a una obra: la fecha de cada obra la da su asignación. Se guarda como fecha de calendario (sin zona horaria) y admite años anteriores a 2000. |
+| Teléfono | Opcional, 10 dígitos (puede llevar lada internacional). |
+| CURP | Opcional, se valida el formato y es única por empresa. |
+| NSS | Opcional, 11 dígitos y único por empresa. |
+
+| Documento | Formato |
+|---|---|
+| INE frente | Solo imagen: al cargarla se recorta la foto del trabajador (avatar). |
+| INE reverso | Imagen o PDF. |
+| Constancia de Situación Fiscal (CSF) | Imagen o PDF. |
+| Comprobante de domicilio | Imagen o PDF. |
+| Contrato personal | Imagen o PDF. |
+
+Cada documento se puede reemplazar; el archivo anterior se borra del almacenamiento después de guardar el nuevo. El cambio queda en la bitácora.
 
 ## Decisiones confirmadas (1-dic-2026)
 
@@ -67,7 +88,7 @@ Cada operación queda en la bitácora de auditoría.
 - **Obra (Supervisor):** ve a quien está activo en una de sus obras. También ve a quien ya no tiene obras activas pero estuvo en una de las suyas, para dar seguimiento a la baja o reasignarlo. Si a esa persona la reasignan a una obra que no es suya, deja de verla.
 - **Archivos:**
   - El almacenamiento es privado.
-  - Foto, INE frente, INE reverso y contrato se sirven por `/api/personal-obra/[id]/archivo/[tipo]`. Esa ruta revisa sesión, empresa, módulo, rol y obra antes de redirigir a una URL firmada de 60 segundos (sin caché compartida).
+  - Foto, INE frente y reverso, CSF, comprobante de domicilio y contrato se sirven por `/api/personal-obra/[id]/archivo/[tipo]`. Esa ruta revisa sesión, empresa, módulo, rol y obra antes de redirigir a una URL firmada de 60 segundos (sin caché compartida).
   - Sin sesión responde 401. Sin acceso a ese expediente, 404. Sin el módulo, 403.
 
 ## Pantallas
@@ -76,8 +97,8 @@ Cada operación queda en la bitácora de auditoría.
 - Mismo patrón que Proyectos: vistas Tarjetas y Lista.
 - Filtros por estatus (Activos, Baja IMSS pendiente, Baja confirmada y Todos, con su conteo) y por obra.
 - Búsqueda por nombre, NSS o CURP.
-- Cada tarjeta muestra foto, nombre, puesto, obra y estatus.
-- Arriba aparece la vista rápida de **Bajas IMSS pendientes**. Administrador y Director confirman ahí mismo con la fecha efectiva.
+- Cada tarjeta muestra foto, nombre, puesto, todas sus obras activas y estatus. Un trabajador con dos obras aparece una sola vez (un expediente).
+- Arriba aparece siempre el panel de **Bajas IMSS pendientes**, también cuando no hay ninguna (con acceso a las confirmadas). Administrador y Director confirman ahí mismo con la fecha efectiva.
 
 **Expediente** (`/personal-obra/[id]`).
 - Datos editables y documentos.
@@ -90,13 +111,15 @@ Cada operación queda en la bitácora de auditoría.
 - Para cambiar la foto se vuelve a cargar la INE de frente.
 
 **Otros documentos.**
-- El reverso y el contrato aceptan imagen o PDF.
+- El reverso, la CSF, el comprobante de domicilio y el contrato aceptan imagen o PDF.
 - Límite de 4 MB por carga, el mismo margen que Comercialización por el límite de Vercel.
 
 **Pestaña Personal de la obra** (`/control-de-obra/[id]/ejecucion/personal`).
 - Muestra el conteo de activos y la lista de activos, cada uno con «Retirar».
 - Permite agregar a un trabajador ya registrado o registrar uno nuevo con la obra preseleccionada.
 - Lista los retiros recientes con el estado de su baja.
+
+**Avisos.** Asignar, retirar y confirmar la baja muestran su resultado en un aviso de la página, porque la fila que originó la acción desaparece al terminar.
 
 ## Modelo de datos
 

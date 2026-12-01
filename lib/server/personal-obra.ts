@@ -16,6 +16,7 @@ import {
   curpValida,
   cumpleFiltroEstatus,
   estatusTrabajador,
+  fechaIngresoValida,
   normalizarCurp,
   normalizarNss,
   nssValido,
@@ -224,6 +225,7 @@ export async function obtenerExpediente(usuario: UsuarioSesion, id: string) {
       nombre: true,
       puesto: true,
       telefono: true,
+      fechaIngreso: true,
       nss: true,
       curp: true,
       fotoRef: true,
@@ -231,6 +233,10 @@ export async function obtenerExpediente(usuario: UsuarioSesion, id: string) {
       ineFrenteNombre: true,
       ineReversoRef: true,
       ineReversoNombre: true,
+      csfRef: true,
+      csfNombre: true,
+      comprobanteDomicilioRef: true,
+      comprobanteDomicilioNombre: true,
       contratoRef: true,
       contratoNombre: true,
       createdAt: true,
@@ -271,14 +277,19 @@ export async function obtenerExpediente(usuario: UsuarioSesion, id: string) {
   const susObras = limitadoASusObras(usuario)
     ? new Set((await db.proyecto.findMany({ where: { empresaId, ...filtroObrasVisibles(usuario) }, select: { id: true } })).map((p) => p.id))
     : null;
-  const { fotoRef, ineFrenteRef, ineReversoRef, contratoRef, ...resto } = t;
+  // Las referencias al almacenamiento nunca salen del servidor: solo si hay
+  // documento. El archivo se abre por la ruta autenticada.
+  const { fotoRef, ineFrenteRef, ineReversoRef, csfRef, comprobanteDomicilioRef, contratoRef, fechaIngreso, ...resto } = t;
   return {
     ...resto,
+    fechaIngreso: fechaIngreso ? fechaIngreso.toISOString().slice(0, 10) : null,
     estatus: estatusTrabajador(t.asignaciones.filter((a) => a.activa).length, t.bajasImss),
     documentos: {
       foto: Boolean(fotoRef),
       "ine-frente": Boolean(ineFrenteRef),
       "ine-reverso": Boolean(ineReversoRef),
+      csf: Boolean(csfRef),
+      "comprobante-domicilio": Boolean(comprobanteDomicilioRef),
       contrato: Boolean(contratoRef),
     } satisfies Record<TipoDocumento, boolean>,
     // El Supervisor solo retira de sus obras.
@@ -301,6 +312,19 @@ const DatosTrabajadorSchema = z.object({
     .nullish()
     .transform((v) => (v ? v.replace(/[^\d+]/g, "") : null))
     .refine((v) => !v || /^\+?\d{10,13}$/.test(v), "El teléfono debe tener 10 dígitos (puede llevar lada internacional)."),
+  // Fecha de ingreso a la empresa, «AAAA-MM-DD». Se guarda como DATE.
+  fechaIngreso: z
+    .string()
+    .nullish()
+    .transform((v, ctx) => {
+      if (!v?.trim()) return null;
+      const f = fechaIngresoValida(v);
+      if (!f) {
+        ctx.addIssue({ code: "custom", message: "La fecha de ingreso no es válida." });
+        return z.NEVER;
+      }
+      return new Date(`${f}T00:00:00.000Z`);
+    }),
   nss: z
     .string()
     .nullish()
@@ -365,7 +389,7 @@ export async function editarTrabajador(usuario: UsuarioSesion, id: string, entra
     await db.$transaction(async (tx) => {
       const antes = await tx.trabajador.findFirst({
         where: { AND: [{ id, empresaId }, filtroTrabajadoresVisibles(usuario)] },
-        select: { nombre: true, puesto: true, telefono: true, nss: true, curp: true },
+        select: { nombre: true, puesto: true, telefono: true, fechaIngreso: true, nss: true, curp: true },
       });
       if (!antes) noEncontrado();
       await tx.trabajador.update({ where: { id }, data: datos });
@@ -546,12 +570,17 @@ export async function listarCandidatosParaObra(usuario: UsuarioSesion, proyectoI
 // Documentos (almacenamiento privado)
 // ---------------------------------------------------------------------------
 
-const COLUMNAS: Record<TipoDocumento, { ref: "fotoRef" | "ineFrenteRef" | "ineReversoRef" | "contratoRef"; nombre: "ineFrenteNombre" | "ineReversoNombre" | "contratoNombre" | null }> = {
+const COLUMNAS = {
   foto: { ref: "fotoRef", nombre: null },
   "ine-frente": { ref: "ineFrenteRef", nombre: "ineFrenteNombre" },
   "ine-reverso": { ref: "ineReversoRef", nombre: "ineReversoNombre" },
+  csf: { ref: "csfRef", nombre: "csfNombre" },
+  "comprobante-domicilio": { ref: "comprobanteDomicilioRef", nombre: "comprobanteDomicilioNombre" },
   contrato: { ref: "contratoRef", nombre: "contratoNombre" },
-};
+} as const satisfies Record<TipoDocumento, { ref: keyof Prisma.TrabajadorSelect; nombre: keyof Prisma.TrabajadorSelect | null }>;
+
+// Todas las columnas de referencia, para leerlas de una vez.
+const SELECT_REFS = Object.fromEntries(Object.values(COLUMNAS).map((c) => [c.ref, true])) as { [K in (typeof COLUMNAS)[TipoDocumento]["ref"]]: true };
 
 const EXTENSION: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
 
@@ -599,7 +628,7 @@ export async function guardarDocumentos(usuario: UsuarioSesion, trabajadorId: st
     }
     const anteriores = await db.$transaction(async (tx) => {
       await bloquearTrabajador(tx, empresaId, trabajadorId);
-      const antes = await tx.trabajador.findUniqueOrThrow({ where: { id: trabajadorId }, select: { fotoRef: true, ineFrenteRef: true, ineReversoRef: true, contratoRef: true } });
+      const antes = await tx.trabajador.findUniqueOrThrow({ where: { id: trabajadorId }, select: SELECT_REFS });
       const data: Prisma.TrabajadorUpdateInput = {};
       for (const t of tipos) {
         const c = COLUMNAS[t];
@@ -627,7 +656,7 @@ export async function referenciaDocumento(usuario: UsuarioSesion, trabajadorId: 
   const empresaId = requerirPersonal(usuario);
   const t = await db.trabajador.findFirst({
     where: { AND: [{ id: trabajadorId, empresaId }, filtroTrabajadoresVisibles(usuario)] },
-    select: { fotoRef: true, ineFrenteRef: true, ineReversoRef: true, contratoRef: true },
+    select: SELECT_REFS,
   });
   if (!t) noEncontrado();
   return t[COLUMNAS[tipo].ref];

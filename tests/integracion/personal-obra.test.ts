@@ -115,6 +115,15 @@ describe("Trabajador con dos obras activas", () => {
     const { id } = await alta(admin, 1);
     await p.asignarTrabajador(admin, id, OBRA_B);
     assert.equal((await p.obtenerExpediente(admin, id)).asignaciones.filter((a) => a.activa).length, 2);
+    // Aparece en ambas obras con el MISMO expediente (un solo registro).
+    const [enA, enB] = await Promise.all([p.listarPersonalDeObra(admin, PROYECTO), p.listarPersonalDeObra(admin, OBRA_B)]);
+    assert.deepEqual(enA.activos.map((a) => a.id), [id]);
+    assert.deepEqual(enB.activos.map((a) => a.id), [id]);
+    assert.equal(enA.activos[0].obrasActivas, 2);
+    assert.equal(await db.trabajador.count(), 1);
+    const enDirectorio = (await p.listarTrabajadores(admin, { estatus: "activos" })).trabajadores;
+    assert.equal(enDirectorio.length, 1);
+    assert.deepEqual(enDirectorio[0].obras.map((o) => o.nombre).sort(), ["Obra B", "Obra Prueba"]);
 
     const r1 = await p.retirarDeObra(admin, (await asignacionActiva(id, PROYECTO)).id);
     assert.deepEqual(r1, { bajaPendiente: false, obrasActivasRestantes: 1 });
@@ -179,6 +188,20 @@ describe("Alcance y validaciones", () => {
       const r = await p.listarTrabajadores(admin, { estatus: "todos", q });
       assert.equal(r.trabajadores.length, 1, q);
     }
+    // El Supervisor busca dentro de lo que puede ver: no encuentra al de otra obra por su NSS.
+    await alta(admin, 9, OBRA_B);
+    assert.equal((await p.listarTrabajadores(supervisor, { estatus: "todos", q: nss(9) })).trabajadores.length, 0);
+    assert.equal((await p.listarTrabajadores(admin, { estatus: "todos", q: nss(9) })).trabajadores.length, 1);
+  });
+
+  test("fecha de ingreso a la empresa: se guarda como fecha de calendario y se valida", async () => {
+    const { id } = await p.crearTrabajador(admin, { nombre: "Con Ingreso Ficticio", fechaIngreso: "1998-03-15", proyectoId: PROYECTO });
+    assert.equal((await p.obtenerExpediente(admin, id)).fechaIngreso, "1998-03-15");
+    await p.editarTrabajador(supervisor, id, { nombre: "Con Ingreso Ficticio", fechaIngreso: "2026-02-28" });
+    assert.equal((await p.obtenerExpediente(supervisor, id)).fechaIngreso, "2026-02-28");
+    await assert.rejects(p.editarTrabajador(admin, id, { nombre: "Con Ingreso Ficticio", fechaIngreso: "2026-02-30" }), /fecha de ingreso no es válida/);
+    await p.editarTrabajador(admin, id, { nombre: "Con Ingreso Ficticio", fechaIngreso: null });
+    assert.equal((await p.obtenerExpediente(admin, id)).fechaIngreso, null);
   });
 });
 
@@ -205,15 +228,24 @@ describe("Documentos del expediente", () => {
     const { id } = await alta(supervisor, 6);
     await p.guardarDocumentos(supervisor, id, { "ine-frente": { bytes: PNG, nombre: "ine.png" }, foto: { bytes: JPG, nombre: "foto.jpg" } });
     await p.guardarDocumentos(supervisor, id, { contrato: { bytes: PDF, nombre: "contrato.pdf" } });
+    await p.guardarDocumentos(supervisor, id, { csf: { bytes: PDF, nombre: "csf.pdf" } });
+    await p.guardarDocumentos(supervisor, id, { "comprobante-domicilio": { bytes: JPG, nombre: "recibo-luz.jpg" } });
     const t = await db.trabajador.findUniqueOrThrow({ where: { id } });
-    assert.ok(t.ineFrenteRef && t.fotoRef && t.contratoRef);
+    assert.ok(t.ineFrenteRef && t.fotoRef && t.contratoRef && t.csfRef && t.comprobanteDomicilioRef);
+    assert.equal(t.csfNombre, "csf.pdf");
+    assert.equal(t.comprobanteDomicilioNombre, "recibo-luz.jpg");
     assert.notEqual(t.ineFrenteRef, t.fotoRef);
     assert.match(t.ineFrenteRef, new RegExp(`^personal-obra/${EMPRESA}/${id}/ine-frente-[0-9a-f]+\\.png$`));
     assert.match(t.fotoRef, /\/foto-[0-9a-f]+\.jpg$/);
     assert.equal(t.contratoNombre, "contrato.pdf");
     const exp = await p.obtenerExpediente(supervisor, id);
-    assert.deepEqual(exp.documentos, { foto: true, "ine-frente": true, "ine-reverso": false, contrato: true });
-    assert.ok(!("ineFrenteRef" in exp));
+    assert.deepEqual(exp.documentos, { foto: true, "ine-frente": true, "ine-reverso": false, csf: true, "comprobante-domicilio": true, contrato: true });
+    for (const ref of ["fotoRef", "ineFrenteRef", "ineReversoRef", "csfRef", "comprobanteDomicilioRef", "contratoRef"]) assert.ok(!(ref in exp), ref);
+    // Reemplazar un documento borra el anterior del almacenamiento y deja el nuevo.
+    await p.guardarDocumentos(admin, id, { csf: { bytes: PDF, nombre: "csf-2026.pdf" } });
+    const t2 = await db.trabajador.findUniqueOrThrow({ where: { id } });
+    assert.notEqual(t2.csfRef, t.csfRef);
+    assert.equal(t2.csfNombre, "csf-2026.pdf");
 
     await assert.rejects(p.guardarDocumentos(admin, id, { "ine-frente": { bytes: PDF, nombre: "ine.pdf" } }), /imagen JPG o PNG/);
     await assert.rejects(p.guardarDocumentos(admin, id, { contrato: { bytes: new TextEncoder().encode("hola"), nombre: "x.txt" } }), /JPG o PNG, o un PDF/);
@@ -230,8 +262,10 @@ describe("Documentos del expediente", () => {
       await p.guardarDocumentos(admin, id, { "ine-frente": { bytes: PNG, nombre: "ine.png" }, foto: { bytes: JPG, nombre: "f.jpg" } });
       await p.guardarDocumentos(admin, id, { "ine-reverso": { bytes: JPG, nombre: "r.jpg" } });
       await p.guardarDocumentos(admin, id, { contrato: { bytes: PDF, nombre: "c.pdf" } });
+      await p.guardarDocumentos(admin, id, { csf: { bytes: PDF, nombre: "csf.pdf" } });
+      await p.guardarDocumentos(admin, id, { "comprobante-domicilio": { bytes: PDF, nombre: "dom.pdf" } });
     }
-    for (const tipo of ["ine-frente", "ine-reverso", "contrato", "foto"]) {
+    for (const tipo of ["ine-frente", "ine-reverso", "csf", "comprobante-domicilio", "contrato", "foto"]) {
       assert.equal(await pedir(null, enSuObra, tipo), 401, `sin sesión ${tipo}`);
       assert.equal(await pedir(adminAjeno.id, enSuObra, tipo), 404, `Empresa ajena ${tipo}`);
       assert.equal(await pedir(supervisor.id, enOtraObra, tipo), 404, `Supervisor fuera de su obra ${tipo}`);

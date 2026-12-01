@@ -29,11 +29,14 @@ export function BotonRetirar({
   compacto?: boolean;
 }) {
   const dialogo = useRef<HTMLDialogElement>(null);
-  const { estado, pendiente, onSubmit } = useAccion(async (s, fd) => {
-    const r = await retirarDeObraAction(s, fd);
-    if (r?.ok) dialogo.current?.close();
-    return r;
-  });
+  const { estado, pendiente, onSubmit } = useAccion(
+    async (s, fd) => {
+      const r = await retirarDeObraAction(s, fd);
+      if (r?.ok) dialogo.current?.close();
+      return r;
+    },
+    { avisoGlobal: true }
+  );
   return (
     <>
       <button
@@ -69,14 +72,13 @@ export function BotonRetirar({
           </div>
         </form>
       </dialog>
-      {estado?.ok && <span role="status" className="sr-only">{estado.ok}</span>}
     </>
   );
 }
 
 /** Confirmar la baja IMSS: fecha efectiva (por omisión, hoy). Solo Administrador/Director lo ven. */
 export function FormularioConfirmarBaja({ bajaId, trabajadorId, hoy }: { bajaId: string; trabajadorId: string; hoy: string }) {
-  const { estado, pendiente, onSubmit } = useAccion(confirmarBajaAction);
+  const { estado, pendiente, onSubmit } = useAccion(confirmarBajaAction, { avisoGlobal: true });
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-2">
       <input type="hidden" name="bajaId" value={bajaId} />
@@ -112,7 +114,7 @@ export function FormularioAsignar({
   rotulo: string;
   vacio: string;
 }) {
-  const { estado, pendiente, onSubmit } = useAccion(asignarTrabajadorAction);
+  const { estado, pendiente, onSubmit } = useAccion(asignarTrabajadorAction, { avisoGlobal: true });
   if (opciones.length === 0) return <p className="text-[13px] text-[var(--i-tinta-3)]">{vacio}</p>;
   const campo = trabajadorId ? "proyectoId" : "trabajadorId";
   return (
@@ -129,7 +131,7 @@ export function FormularioAsignar({
         </select>
         <button type="submit" disabled={pendiente} className={cn(BOTON_PILDORA, BOTON_OSCURO, ANILLO_FOCO)}>{pendiente ? "Asignando…" : "Asignar"}</button>
       </div>
-      <Mensaje estado={estado} />
+      <Mensaje estado={estado?.error ? estado : undefined} />
     </form>
   );
 }

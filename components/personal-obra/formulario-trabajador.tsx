@@ -6,7 +6,7 @@ import { ANILLO_FOCO } from "@/components/dashboard/inicio/comun";
 import { BOTON_OSCURO, BOTON_PILDORA, CAMPO, ETIQUETA, Mensaje } from "./comun";
 import { useAccion } from "./usar-accion";
 
-type Datos = { nombre: string; puesto: string | null; telefono: string | null; nss: string | null; curp: string | null };
+type Datos = { nombre: string; puesto: string | null; fechaIngreso: string | null; telefono: string | null; nss: string | null; curp: string | null };
 
 /** Alta (con su primera obra) o edición de los datos del expediente. */
 export function FormularioTrabajador({
@@ -31,6 +31,10 @@ export function FormularioTrabajador({
         <div>
           <label htmlFor="t-puesto" className={ETIQUETA}>Puesto</label>
           <input id="t-puesto" name="puesto" maxLength={80} placeholder="Ej. Albañil, Ayudante, Fierrero" defaultValue={trabajador?.puesto ?? ""} className={CAMPO} />
+        </div>
+        <div>
+          <label htmlFor="t-ingreso" className={ETIQUETA}>Fecha de ingreso a la empresa</label>
+          <input id="t-ingreso" name="fechaIngreso" type="date" min="1950-01-01" defaultValue={trabajador?.fechaIngreso ?? ""} className={cn(CAMPO, "tabular-nums")} />
         </div>
         <div>
           <label htmlFor="t-telefono" className={ETIQUETA}>Teléfono</label>
@@ -61,7 +65,7 @@ export function FormularioTrabajador({
         <button type="submit" disabled={pendiente} className={cn(BOTON_PILDORA, BOTON_OSCURO, ANILLO_FOCO)}>
           {pendiente ? "Guardando…" : nuevo ? "Registrar trabajador" : "Guardar datos"}
         </button>
-        {nuevo && <span className="text-[13px] text-[var(--i-tinta-3)]">Después podrás cargar la INE y el contrato en su expediente.</span>}
+        {nuevo && <span className="text-[13px] text-[var(--i-tinta-3)]">Después podrás cargar la INE, la CSF, el comprobante de domicilio y el contrato en su expediente.</span>}
       </div>
     </form>
   );

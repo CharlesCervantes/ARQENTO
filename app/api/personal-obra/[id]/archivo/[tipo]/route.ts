@@ -5,7 +5,8 @@ import { referenciaDocumento } from "@/lib/server/personal-obra";
 import { aTipoDocumento } from "@/lib/personal-obra/reglas";
 import { manejarErrorApi } from "../../../../control-de-obra/_lib/manejar-error";
 
-// Documentos del expediente de un trabajador (foto, INE y contrato). El
+// Documentos del expediente de un trabajador (foto, INE, CSF, comprobante de
+// domicilio y contrato). El
 // bucket es privado: antes de redirigir a una URL firmada de corta duración
 // se verifica sesión, Empresa, rol y obra (referenciaDocumento). Nunca se
 // guarda en caché compartida.

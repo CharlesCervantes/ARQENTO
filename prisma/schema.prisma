@@ -4098,12 +4098,14 @@ model Trabajador {
   empresa   Empresa @relation(fields: [empresaId], references: [id])
   empresaId String
 
-  nombre   String
-  puesto   String?
-  telefono String?
+  nombre       String
+  puesto       String?
+  telefono     String?
+  // Fecha de ingreso a la empresa (no a una obra: eso lo dice la asignación).
+  fechaIngreso DateTime? @db.Date
   // Datos sensibles: solo los ve quien puede abrir el expediente.
-  nss      String?
-  curp     String?
+  nss          String?
+  curp         String?
 
   // Documentos en el almacenamiento privado (mismo patrón que los tickets de
   // gastos: referencia + nombre original, nunca el binario). La foto es el
@@ -4116,6 +4118,11 @@ model Trabajador {
   ineReversoNombre String?
   contratoRef      String?
   contratoNombre   String?
+  // Constancia de Situación Fiscal y comprobante de domicilio.
+  csfRef                     String?
+  csfNombre                  String?
+  comprobanteDomicilioRef    String?
+  comprobanteDomicilioNombre String?
 
   creadoPor   Usuario  @relation("TrabajadorCreado", fields: [creadoPorId], references: [id])
   creadoPorId String

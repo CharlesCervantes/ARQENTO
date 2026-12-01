@@ -13,6 +13,7 @@ import { ANILLO_FOCO, PANEL } from "@/components/dashboard/inicio/comun";
 import { fuenteInicio } from "@/components/dashboard/inicio/fuente";
 import { Avatar, BOTON_CLARO, BOTON_PILDORA } from "@/components/personal-obra/comun";
 import { BotonRetirar, FormularioAsignar } from "@/components/personal-obra/acciones-plantilla";
+import { AvisosPersonal } from "@/components/personal-obra/avisos";
 
 // Pestaña «Personal» de la obra: quién está activo hoy (el conteo), asignar
 // y retirar, y los retiros recientes con el estado de su baja.
@@ -34,6 +35,7 @@ export default async function PersonalObraTab({ params }: PageProps<"/control-de
   const candidatos = asignable ? await listarCandidatosParaObra(usuario, id) : [];
 
   return (
+    <AvisosPersonal>
     <div className={cn("inicio font-medium", fuenteInicio.variable)}>
       <div className="flex flex-col gap-5">
         <header className="flex flex-wrap items-end justify-between gap-4">
@@ -111,5 +113,6 @@ export default async function PersonalObraTab({ params }: PageProps<"/control-de
         )}
       </div>
     </div>
+    </AvisosPersonal>
   );
 }

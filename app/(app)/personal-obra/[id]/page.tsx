@@ -56,12 +56,15 @@ export default async function ExpedientePage({ params, searchParams }: { params:
             </p>
             <div className="mt-2.5"><ChipEstatus estatus={t.estatus} /></div>
           </div>
-          <p className="text-xs text-[var(--i-tinta-3)]">Registrado el {formatearFecha(t.createdAt)} por {t.creadoPor.nombre}</p>
+          <div className="text-right text-xs text-[var(--i-tinta-3)]">
+            {t.fechaIngreso && <p className="font-semibold text-[var(--i-tinta-2)]">Ingreso a la empresa: {formatearFecha(`${t.fechaIngreso}T12:00:00`)}</p>}
+            <p>Registrado el {formatearFecha(t.createdAt)} por {t.creadoPor.nombre}</p>
+          </div>
         </header>
 
         {nuevo && !t.documentos["ine-frente"] && (
           <p role="status" className="rounded-2xl bg-[var(--i-ok-suave)] px-4 py-3 text-sm font-semibold text-[var(--i-ok)]">
-            Trabajador registrado. Carga su INE (frente y reverso) y su contrato para completar el expediente.
+            Trabajador registrado. Carga su INE (frente y reverso), CSF, comprobante de domicilio y contrato para completar el expediente.
           </p>
         )}
 
@@ -71,13 +74,19 @@ export default async function ExpedientePage({ params, searchParams }: { params:
             <Documentos
               trabajadorId={t.id}
               cargados={t.documentos}
-              nombres={{ "ine-frente": t.ineFrenteNombre, "ine-reverso": t.ineReversoNombre, contrato: t.contratoNombre }}
+              nombres={{
+                "ine-frente": t.ineFrenteNombre,
+                "ine-reverso": t.ineReversoNombre,
+                csf: t.csfNombre,
+                "comprobante-domicilio": t.comprobanteDomicilioNombre,
+                contrato: t.contratoNombre,
+              }}
             />
           </section>
 
           <section aria-labelledby="sec-datos" className={cn(PANEL, "flex flex-col gap-4 p-6")}>
             <h2 id="sec-datos" className="text-[17px] font-extrabold">Datos</h2>
-            <FormularioTrabajador trabajador={{ id: t.id, nombre: t.nombre, puesto: t.puesto, telefono: t.telefono, nss: t.nss, curp: t.curp }} />
+            <FormularioTrabajador trabajador={{ id: t.id, nombre: t.nombre, puesto: t.puesto, fechaIngreso: t.fechaIngreso, telefono: t.telefono, nss: t.nss, curp: t.curp }} />
           </section>
         </div>
 

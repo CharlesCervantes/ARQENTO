@@ -5,7 +5,7 @@ import { FileText, Upload } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { subirDocumentosAction } from "@/app/(app)/personal-obra/actions";
 import { ANILLO_FOCO } from "@/components/dashboard/inicio/comun";
-import { ETIQUETA_DOCUMENTO, MAX_BYTES_DOCUMENTO, type TipoDocumento } from "@/lib/personal-obra/reglas";
+import { DOCUMENTOS_SIMPLES, ETIQUETA_DOCUMENTO, MAX_BYTES_DOCUMENTO, type TipoDocumento } from "@/lib/personal-obra/reglas";
 import { BOTON_BORDE, BOTON_OSCURO, BOTON_PILDORA, Mensaje } from "./comun";
 import { useAccion } from "./usar-accion";
 
@@ -70,8 +70,9 @@ export function Documentos({
   return (
     <div className="flex flex-col gap-3">
       <FilaIneFrente trabajadorId={trabajadorId} cargado={cargados["ine-frente"]} nombre={nombres["ine-frente"] ?? null} tieneFoto={cargados.foto} />
-      <FilaDocumento trabajadorId={trabajadorId} tipo="ine-reverso" cargado={cargados["ine-reverso"]} nombre={nombres["ine-reverso"] ?? null} />
-      <FilaDocumento trabajadorId={trabajadorId} tipo="contrato" cargado={cargados.contrato} nombre={nombres.contrato ?? null} />
+      {DOCUMENTOS_SIMPLES.map((tipo) => (
+        <FilaDocumento key={tipo} trabajadorId={trabajadorId} tipo={tipo} cargado={cargados[tipo]} nombre={nombres[tipo] ?? null} />
+      ))}
     </div>
   );
 }

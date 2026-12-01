@@ -53,7 +53,8 @@ export function DirectorioView({
           </Link>
         </header>
 
-        {bajas.length > 0 && <PanelBajas bajas={bajas} puedeConfirmar={puedeConfirmar} hoy={hoy} />}
+        {/* Siempre visible: es el acceso a las Bajas IMSS pendientes, aunque hoy no haya. */}
+        <PanelBajas bajas={bajas} puedeConfirmar={puedeConfirmar} hoy={hoy} />
 
         <div className="flex flex-wrap items-center gap-3">
           <nav aria-label="Filtrar por estatus" className="max-w-full overflow-x-auto rounded-full bg-[var(--i-tarjeta)] p-1 shadow-[var(--i-sombra)]">
@@ -215,6 +216,19 @@ function Tabla({ trabajadores }: { trabajadores: TrabajadorListado[] }) {
 }
 
 function PanelBajas({ bajas, puedeConfirmar, hoy }: { bajas: BajaPendiente[]; puedeConfirmar: boolean; hoy: string }) {
+  if (bajas.length === 0) {
+    return (
+      <section aria-labelledby="bajas-pendientes" className={cn(PANEL, "flex flex-wrap items-center justify-between gap-2 px-5 py-4")}>
+        <h2 id="bajas-pendientes" className="flex items-center gap-2 text-[15px] font-extrabold">
+          Bajas IMSS pendientes
+          <span className="rounded-full bg-[var(--i-suave)] px-2 py-0.5 text-xs font-bold text-[var(--i-tinta-2)] tabular-nums">0</span>
+        </h2>
+        <Link href={hrefDirectorio({ estatus: "baja-confirmada", obra: null, q: "", vista: "lista" })} className={cn("rounded-lg text-[13px] font-semibold text-[var(--i-tinta-2)] underline-offset-2 hover:underline", ANILLO_FOCO)}>
+          Sin pendientes · ver bajas confirmadas
+        </Link>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="bajas-pendientes" className={cn(PANEL, "flex flex-col gap-3 p-5")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
