@@ -1890,7 +1890,7 @@ Decisión de Charles.
 ## 49.18 Gastos de la obra: actualización automática y ediciones simultáneas (diciembre 2026)
 
 **Actualización automática (piloto).** Aplica solo al listado de Gastos de la obra: Proyecto → Ejecución → Gastos, con la sección de reposiciones de esa misma pantalla.
-- **Cuándo consulta:** mientras la pestaña está visible, cada 10 s y en cuanto se vuelve a ella. Con la pestaña oculta no consulta.
+- **Cuándo consulta:** mientras la pestaña está visible, cada 5 s (Avance de obra sigue en 10 s) y en cuanto se vuelve a ella. Con la pestaña oculta no consulta.
 - **Cómo consulta:** una ruta GET de solo lectura, `/api/control-de-obra/proyectos/[id]/gastos/version`, con el mismo componente de Avance de obra.
   - La huella cuenta gastos, reposiciones y abonos de la obra y la semana, y sus fechas de modificación. No incluye importes.
   - Usa **los mismos filtros y permisos que el listado**: obras visibles del Supervisor, gastos «solo Privado», categorías sensibles y reposiciones visibles. Un cambio en algo que el usuario no ve no mueve su versión.
