@@ -73,6 +73,15 @@ export function baseDeImporteCongelado(p: {
 
 const centavos = (n: number) => Math.round(n * 100) / 100;
 
+// Columnas Importe / Adm. / Total de un renglón del PDF privado. Total es el
+// importe emitido con cargo; el cargo es la diferencia en centavos, para que
+// Importe + Adm. = Total siempre cuadre a la vista.
+export function desgloseRenglonPrivado(f: { importeEstaSemana: number; importeEstaSemanaBase: number }) {
+  const total = centavos(f.importeEstaSemana);
+  const importe = centavos(f.importeEstaSemanaBase);
+  return { importe, cargo: centavos(total - importe), total };
+}
+
 export type LineaResumen = { etiqueta: string; monto: number };
 
 // Renglones del resumen del PDF privado. "Trabajos con administración" ya
