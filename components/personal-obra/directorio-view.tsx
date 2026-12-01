@@ -20,6 +20,7 @@ export function DirectorioView({
   obras,
   bajas,
   puedeConfirmar,
+  buscaReservados,
   hoy,
 }: {
   estado: EstadoDirectorio;
@@ -28,6 +29,8 @@ export function DirectorioView({
   obras: { id: string; nombre: string }[];
   bajas: BajaPendiente[];
   puedeConfirmar: boolean;
+  /** Solo Administrador y Director buscan por NSS o CURP. */
+  buscaReservados: boolean;
   hoy: string;
 }) {
   const obraElegida = obras.find((o) => o.id === estado.obra) ?? null;
@@ -118,7 +121,7 @@ export function DirectorioView({
               type="search"
               name="q"
               defaultValue={estado.q}
-              placeholder="Buscar por nombre, NSS o CURP"
+              placeholder={buscaReservados ? "Buscar por nombre, NSS o CURP" : "Buscar por nombre"}
               className="min-w-0 flex-1 bg-transparent text-sm text-[var(--i-tinta)] outline-none placeholder:text-[var(--i-tinta-3)]"
             />
             {estado.q && (

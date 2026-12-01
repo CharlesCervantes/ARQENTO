@@ -34,7 +34,8 @@ Cada documento se puede reemplazar; el archivo anterior se borra del almacenamie
 | Tema | Decisión |
 |---|---|
 | Catálogo | Catálogo **nuevo** de trabajadores (`Trabajador`). No se reutiliza Personal/Beneficiario, porque un beneficiario es a quien se le paga y aparece cada semana en Reporte General. Se puede vincular más adelante. |
-| Supervisor | Registra trabajadores y ve el expediente completo (NSS, CURP, INE, contrato). También asigna y retira. Todo eso **solo en sus obras**. |
+| Supervisor | **Solo en sus obras**: ve la plantilla, las fotos y los estatus; registra, asigna y retira. *Cambio del 1-dic-2026:* ya **no** ve el expediente completo. |
+| Datos reservados | El NSS, la CURP y los documentos (INE frente y reverso, CSF, comprobante de domicilio, contrato) solo los ven, buscan, capturan y cargan el **Administrador** y el **Director** de la empresa (1-dic-2026). La foto (avatar) no es reservada. |
 | Confirmar la baja IMSS | Solo **Administrador** o **Director**. |
 | Reingreso | Si se reasigna a alguien con baja pendiente, la baja se **cancela** y queda en el historial como «cancelada por reasignación», con fecha y usuario. |
 | Menú | Módulo propio «Personal de obra» en el menú lateral, más una pestaña **Personal** dentro de cada obra (grupo Ejecución). |
@@ -48,7 +49,9 @@ Cada documento se puede reemplazar; el archivo anterior se borra del almacenamie
 - Otra empresa puede tener su propio expediente de la misma persona.
 - Formatos: la CURP lleva 18 caracteres con la estructura oficial y el NSS 11 dígitos. Solo se valida el formato; ARQENTO no consulta a RENAPO ni al IMSS.
 
-**Alta.** Todo trabajador nuevo se registra con su primera obra (es obligatoria), para que nadie quede fuera de todos los conteos. Los documentos se cargan después, en el expediente.
+**Alta.** Todo trabajador nuevo se registra con su primera obra (es obligatoria), para que nadie quede fuera de todos los conteos. Los documentos se cargan después, en el expediente. Si lo registra un Supervisor, el formulario no pide NSS ni CURP: los completa después Administración o Dirección, igual que los documentos y la foto (que sale de la INE de frente).
+
+> **Por confirmar:** que el Supervisor siga registrando sin NSS ni CURP (sin esos datos no se detecta un duplicado al registrar), y que no cargue la INE ni la foto. Se dejó así por mínimo acceso.
 
 **Asignación.**
 - Un trabajador puede estar activo en varias obras de su empresa al mismo tiempo.
@@ -84,24 +87,26 @@ Cada operación queda en la bitácora de auditoría.
 ## Acceso (siempre en el servidor)
 
 - **Empresa:** todo se filtra por la empresa de la sesión.
-- **Rol:** pueden ver y gestionar el Administrador, el Director y el Supervisor. Master no opera aquí.
+- **Rol:** pueden ver y gestionar la plantilla el Administrador, el Director y el Supervisor. Master no opera aquí.
+- **Datos reservados:** el NSS, la CURP y los documentos solo llegan al navegador del Administrador y el Director. Para el Supervisor el servidor no los manda (ni si existen ni cómo se llaman), no busca por ellos y rechaza capturarlos o cargarlos.
 - **Obra (Supervisor):** ve a quien está activo en una de sus obras. También ve a quien ya no tiene obras activas pero estuvo en una de las suyas, para dar seguimiento a la baja o reasignarlo. Si a esa persona la reasignan a una obra que no es suya, deja de verla.
 - **Archivos:**
   - El almacenamiento es privado.
   - Foto, INE frente y reverso, CSF, comprobante de domicilio y contrato se sirven por `/api/personal-obra/[id]/archivo/[tipo]`. Esa ruta revisa sesión, empresa, módulo, rol y obra antes de redirigir a una URL firmada de 60 segundos (sin caché compartida).
-  - Sin sesión responde 401. Sin acceso a ese expediente, 404. Sin el módulo, 403.
+  - La foto la abre quien ve al trabajador. Los demás documentos, solo Administrador y Director.
+  - Sin sesión responde 401. Sin acceso a ese expediente o a ese documento, 404 (como si no existiera). Sin el módulo, 403.
 
 ## Pantallas
 
 **Directorio** (`/personal-obra`).
 - Mismo patrón que Proyectos: vistas Tarjetas y Lista.
 - Filtros por estatus (Activos, Baja IMSS pendiente, Baja confirmada y Todos, con su conteo) y por obra.
-- Búsqueda por nombre, NSS o CURP.
+- Búsqueda por nombre; Administrador y Director también por NSS o CURP.
 - Cada tarjeta muestra foto, nombre, puesto, todas sus obras activas y estatus. Un trabajador con dos obras aparece una sola vez (un expediente).
 - Arriba aparece siempre el panel de **Bajas IMSS pendientes**, también cuando no hay ninguna (con acceso a las confirmadas). Administrador y Director confirman ahí mismo con la fecha efectiva.
 
 **Expediente** (`/personal-obra/[id]`).
-- Datos editables y documentos.
+- Datos editables y documentos. El Supervisor ve y edita nombre, puesto, teléfono y fecha de ingreso; en lugar de los documentos ve un aviso de que los consulta Administración o Dirección.
 - Obras activas, con «Retirar de la obra» y la opción de asignar a otra obra (o reasignar).
 - Historial de bajas IMSS y de obras.
 
@@ -134,4 +139,6 @@ Asignar, retirar, confirmar y cargar documentos bloquean la fila del trabajador 
 ## Pendiente
 
 - Aplicar la migración en producción y desplegar (requiere autorización aparte).
+  - Ensayo del 1-dic-2026 en una copia del respaldo de producción (79 migraciones, igual a producción tras el 30-nov): las dos migraciones son solo aditivas (3 tablas nuevas vacías, 1 tipo y 1 módulo habilitado para Grupo Conkuali); no cambió ninguna fila existente.
+  - Mientras la versión anterior siga publicada con las migraciones ya aplicadas, todo funciona igual, pero el menú de Grupo Conkuali muestra «Personal de obra · Próximamente» (sin enlace), porque esa versión no conoce el módulo. Desaparece al publicar la nueva; conviene migrar y publicar seguidos.
 - Vincular un trabajador con un beneficiario (pagos) si se decide más adelante.

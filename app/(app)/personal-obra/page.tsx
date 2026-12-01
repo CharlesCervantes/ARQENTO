@@ -1,5 +1,5 @@
 import { requireSession } from "@/lib/server/auth/dal";
-import { puedeConfirmarBajaImss, puedeVerPersonalObra } from "@/lib/server/permisos";
+import { puedeConfirmarBajaImss, puedeVerDatosReservadosPersonal, puedeVerPersonalObra } from "@/lib/server/permisos";
 import { listarBajasPendientes, listarObrasFiltro, listarTrabajadores } from "@/lib/server/personal-obra";
 import { aFiltroEstatus, type EstadoDirectorio } from "@/lib/personal-obra/reglas";
 import { hoyNegocio } from "@/lib/comercializacion/fechas";
@@ -41,6 +41,7 @@ export default async function PersonalObraPage({
       obras={obras}
       bajas={bajas}
       puedeConfirmar={puedeConfirmarBajaImss(usuario)}
+      buscaReservados={puedeVerDatosReservadosPersonal(usuario)}
       hoy={hoyNegocio()}
     />
   );

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { requireSession } from "@/lib/server/auth/dal";
-import { puedeVerPersonalObra } from "@/lib/server/permisos";
+import { puedeVerDatosReservadosPersonal, puedeVerPersonalObra } from "@/lib/server/permisos";
 import { listarObrasAsignables } from "@/lib/server/personal-obra";
 import { Card } from "@/components/ui/card";
 import { ANILLO_FOCO, PANEL } from "@/components/dashboard/inicio/comun";
@@ -28,7 +28,7 @@ export default async function NuevoTrabajadorPage({ searchParams }: { searchPara
           {obras.length === 0 ? (
             <p className="text-sm text-[var(--i-tinta-2)]">No tienes obras activas a las que asignar personal.</p>
           ) : (
-            <FormularioTrabajador obras={obras} obraInicial={obras.some((o) => o.id === obra) ? obra : null} />
+            <FormularioTrabajador datosReservados={puedeVerDatosReservadosPersonal(usuario)} obras={obras} obraInicial={obras.some((o) => o.id === obra) ? obra : null} />
           )}
         </section>
       </div>

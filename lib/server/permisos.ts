@@ -578,9 +578,10 @@ export function puedeLiquidarPagos(usuario: UsuarioSesion): boolean {
 // ---------------------------------------------------------------------------
 // Personal de obra (diciembre 2026, decisión de Charles). Ver
 // docs/negocio/08-personal-de-obra.md. Administrador y Director: todo. El
-// Supervisor registra trabajadores, ve su expediente completo (NSS, CURP,
-// INE, contrato), los asigna y los retira, solo en sus obras (cada consulta
-// pasa por filtroObrasVisibles). Master: no opera dentro de una Empresa.
+// Supervisor, solo en sus obras (cada consulta pasa por filtroObrasVisibles):
+// ve la plantilla, las fotos y los estatus, registra (sin NSS ni CURP), asigna
+// y retira. El NSS, la CURP y los documentos del expediente quedan reservados
+// a Administrador y Director. Master: no opera dentro de una Empresa.
 // ---------------------------------------------------------------------------
 
 export const MODULO_PERSONAL_OBRA = "personal_obra";
@@ -588,6 +589,15 @@ export const MODULO_PERSONAL_OBRA = "personal_obra";
 export function puedeVerPersonalObra(usuario: UsuarioSesion): boolean {
   if (!usuario.empresa || !empresaTieneModulo(usuario, MODULO_PERSONAL_OBRA)) return false;
   return usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR" || usuario.rol === "SUPERVISOR";
+}
+
+/**
+ * NSS, CURP y documentos del expediente (INE, CSF, comprobante, contrato):
+ * verlos, buscar por ellos, capturarlos y cargarlos. Solo Administrador y
+ * Director. La foto (avatar) no es reservada: el Supervisor la ve en sus obras.
+ */
+export function puedeVerDatosReservadosPersonal(usuario: UsuarioSesion): boolean {
+  return puedeVerPersonalObra(usuario) && (usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR");
 }
 
 /** Confirmar que la baja IMSS se realizó: solo Administrador y Director. */

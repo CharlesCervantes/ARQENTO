@@ -49,8 +49,15 @@ beforeEach(async () => {
 // CURP ficticia con formato válido; `n` (0–9) la hace única.
 const curp = (n: number) => `GODE5612${10 + n}HDFBCD09`;
 const nss = (n: number) => `1234567890${n}`;
+// El NSS y la CURP solo los captura Administrador o Director.
 const alta = (quien: UsuarioSesion, n: number, proyectoId = PROYECTO) =>
-  p.crearTrabajador(quien, { nombre: `Trabajador ${n} Ficticio`, puesto: "Albañil", telefono: "8112345678", nss: nss(n), curp: curp(n), proyectoId });
+  p.crearTrabajador(quien, {
+    nombre: `Trabajador ${n} Ficticio`,
+    puesto: "Albañil",
+    telefono: "8112345678",
+    ...(quien.rol === "SUPERVISOR" ? {} : { nss: nss(n), curp: curp(n) }),
+    proyectoId,
+  });
 const hoy = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Monterrey" }).format(new Date());
 const manana = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Monterrey" }).format(new Date(Date.now() + 86_400_000));
 const asignacionActiva = (trabajadorId: string, proyectoId: string) =>
@@ -100,7 +107,7 @@ describe("Obra de 10 trabajadores", () => {
     assert.equal(exp.asignaciones.length, 1);
     assert.equal(exp.asignaciones[0].activa, false);
     assert.equal(exp.asignaciones[0].motivoRetiro, "Terminó su frente");
-    assert.equal(exp.curp, curp(3));
+    assert.equal(exp.nombre, "Trabajador 3 Ficticio");
     assert.equal((await p.listarPersonalDeObra(admin, PROYECTO)).retiros[0].baja?.estatus, "CONFIRMADA");
 
     // Trazabilidad y no repetir.
@@ -203,6 +210,56 @@ describe("Alcance y validaciones", () => {
     await p.editarTrabajador(admin, id, { nombre: "Con Ingreso Ficticio", fechaIngreso: null });
     assert.equal((await p.obtenerExpediente(admin, id)).fechaIngreso, null);
   });
+
+  test("el Supervisor ve plantilla, foto y estatus de sus obras; NSS, CURP y documentos solo Administrador y Director", async () => {
+    const { id } = await alta(admin, 3);
+    const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+    const PDF = new TextEncoder().encode("%PDF-1.4 ficticio");
+    await p.guardarDocumentos(admin, id, { "ine-frente": { bytes: PNG, nombre: "ine.png" }, foto: { bytes: PNG, nombre: "f.png" } });
+    await p.guardarDocumentos(admin, id, { contrato: { bytes: PDF, nombre: "contrato-ficticio.pdf" } });
+
+    // Plantilla, foto y estatus: sí.
+    const plantilla = await p.listarPersonalDeObra(supervisor, PROYECTO);
+    assert.deepEqual(plantilla.activos.map((a) => [a.id, a.tieneFoto]), [[id, true]]);
+    const [enDirectorio] = (await p.listarTrabajadores(supervisor, { estatus: "todos", q: "trabajador 3" })).trabajadores;
+    assert.equal(enDirectorio.estatus, "ACTIVO");
+    assert.equal(enDirectorio.tieneFoto, true);
+
+    // NSS, CURP y documentos: no salen del servidor, ni sus nombres.
+    const exp = await p.obtenerExpediente(supervisor, id);
+    assert.equal(exp.datosReservados, false);
+    assert.equal(exp.nss, null);
+    assert.equal(exp.curp, null);
+    assert.equal(exp.contratoNombre, null);
+    assert.equal(exp.ineFrenteNombre, null);
+    assert.deepEqual(exp.documentos, { foto: true, "ine-frente": false, "ine-reverso": false, csf: false, "comprobante-domicilio": false, contrato: false });
+    assert.ok(!JSON.stringify(exp).includes(nss(3)) && !JSON.stringify(exp).includes(curp(3)));
+    // Tampoco se le puede buscar por ellos (revelaría el dato).
+    assert.equal((await p.listarTrabajadores(supervisor, { estatus: "todos", q: nss(3) })).trabajadores.length, 0);
+    assert.equal((await p.listarTrabajadores(supervisor, { estatus: "todos", q: curp(3).slice(0, 10) })).trabajadores.length, 0);
+
+    // Ni capturarlos ni cargar documentos; editar lo demás no borra lo reservado.
+    await assert.rejects(p.editarTrabajador(supervisor, id, { nombre: "Trabajador 3 Ficticio", nss: nss(4) }), /solo los capturan Administración o Dirección/);
+    await assert.rejects(p.crearTrabajador(supervisor, { nombre: "Nuevo Ficticio", curp: curp(4), proyectoId: PROYECTO }), /solo los capturan Administración o Dirección/);
+    await assert.rejects(p.guardarDocumentos(supervisor, id, { contrato: { bytes: PDF, nombre: "c.pdf" } }), /solo los cargan Administración o Dirección/);
+    await p.editarTrabajador(supervisor, id, { nombre: "Trabajador 3 Ficticio", puesto: "Fierrero" });
+    const enBd = await db.trabajador.findUniqueOrThrow({ where: { id }, select: { puesto: true, nss: true, curp: true } });
+    assert.deepEqual(enBd, { puesto: "Fierrero", nss: nss(3), curp: curp(3) });
+    // La bitácora de su edición no copia el NSS ni la CURP.
+    const ultima = await db.registroAuditoria.findFirstOrThrow({ where: { entidadId: id, usuarioId: supervisor.id }, orderBy: { createdAt: "desc" }, select: { valorAnterior: true, valorNuevo: true } });
+    assert.ok(!JSON.stringify(ultima).includes(nss(3)));
+
+    // Administrador y Director: todo.
+    for (const quien of [admin, director]) {
+      const e = await p.obtenerExpediente(quien, id);
+      assert.equal(e.datosReservados, true);
+      assert.equal(e.nss, nss(3));
+      assert.equal(e.curp, curp(3));
+      assert.equal(e.contratoNombre, "contrato-ficticio.pdf");
+      assert.equal(e.documentos.contrato, true);
+      assert.equal((await p.listarTrabajadores(quien, { estatus: "todos", q: nss(3) })).trabajadores.length, 1);
+    }
+  });
 });
 
 describe("Documentos del expediente", () => {
@@ -225,11 +282,11 @@ describe("Documentos del expediente", () => {
   }
 
   test("la INE completa y la foto recortada se guardan por separado; formato y tamaño se validan", async () => {
-    const { id } = await alta(supervisor, 6);
-    await p.guardarDocumentos(supervisor, id, { "ine-frente": { bytes: PNG, nombre: "ine.png" }, foto: { bytes: JPG, nombre: "foto.jpg" } });
-    await p.guardarDocumentos(supervisor, id, { contrato: { bytes: PDF, nombre: "contrato.pdf" } });
-    await p.guardarDocumentos(supervisor, id, { csf: { bytes: PDF, nombre: "csf.pdf" } });
-    await p.guardarDocumentos(supervisor, id, { "comprobante-domicilio": { bytes: JPG, nombre: "recibo-luz.jpg" } });
+    const { id } = await alta(admin, 6);
+    await p.guardarDocumentos(director, id, { "ine-frente": { bytes: PNG, nombre: "ine.png" }, foto: { bytes: JPG, nombre: "foto.jpg" } });
+    await p.guardarDocumentos(admin, id, { contrato: { bytes: PDF, nombre: "contrato.pdf" } });
+    await p.guardarDocumentos(admin, id, { csf: { bytes: PDF, nombre: "csf.pdf" } });
+    await p.guardarDocumentos(admin, id, { "comprobante-domicilio": { bytes: JPG, nombre: "recibo-luz.jpg" } });
     const t = await db.trabajador.findUniqueOrThrow({ where: { id } });
     assert.ok(t.ineFrenteRef && t.fotoRef && t.contratoRef && t.csfRef && t.comprobanteDomicilioRef);
     assert.equal(t.csfNombre, "csf.pdf");
@@ -238,7 +295,7 @@ describe("Documentos del expediente", () => {
     assert.match(t.ineFrenteRef, new RegExp(`^personal-obra/${EMPRESA}/${id}/ine-frente-[0-9a-f]+\\.png$`));
     assert.match(t.fotoRef, /\/foto-[0-9a-f]+\.jpg$/);
     assert.equal(t.contratoNombre, "contrato.pdf");
-    const exp = await p.obtenerExpediente(supervisor, id);
+    const exp = await p.obtenerExpediente(admin, id);
     assert.deepEqual(exp.documentos, { foto: true, "ine-frente": true, "ine-reverso": false, csf: true, "comprobante-domicilio": true, contrato: true });
     for (const ref of ["fotoRef", "ineFrenteRef", "ineReversoRef", "csfRef", "comprobanteDomicilioRef", "contratoRef"]) assert.ok(!(ref in exp), ref);
     // Reemplazar un documento borra el anterior del almacenamiento y deja el nuevo.
@@ -255,7 +312,7 @@ describe("Documentos del expediente", () => {
     await assert.rejects(p.guardarDocumentos(adminAjeno, id, { contrato: { bytes: PDF, nombre: "c.pdf" } }), /no existe o no pertenece/);
   });
 
-  test("sin permiso no se abren directamente la INE ni el contrato", async () => {
+  test("por URL directa: la foto para quien ve al trabajador; INE, CSF, comprobante y contrato solo Administrador y Director", async () => {
     const enSuObra = (await alta(admin, 7)).id;
     const enOtraObra = (await alta(admin, 8, OBRA_B)).id;
     for (const id of [enSuObra, enOtraObra]) {
@@ -269,7 +326,9 @@ describe("Documentos del expediente", () => {
       assert.equal(await pedir(null, enSuObra, tipo), 401, `sin sesión ${tipo}`);
       assert.equal(await pedir(adminAjeno.id, enSuObra, tipo), 404, `Empresa ajena ${tipo}`);
       assert.equal(await pedir(supervisor.id, enOtraObra, tipo), 404, `Supervisor fuera de su obra ${tipo}`);
-      assert.equal(await pedir(supervisor.id, enSuObra, tipo), "autorizado", `Supervisor en su obra ${tipo}`);
+      // En su obra el Supervisor abre la foto; el resto es reservado (como si no existiera).
+      assert.equal(await pedir(supervisor.id, enSuObra, tipo), tipo === "foto" ? "autorizado" : 404, `Supervisor en su obra ${tipo}`);
+      assert.equal(await pedir(director.id, enOtraObra, tipo), "autorizado", `Director ${tipo}`);
       assert.equal(await pedir(admin.id, enOtraObra, tipo), "autorizado", `Administrador ${tipo}`);
     }
     assert.equal(await pedir(admin.id, enSuObra, "otro"), 404);

@@ -10,10 +10,13 @@ type Datos = { nombre: string; puesto: string | null; fechaIngreso: string | nul
 
 /** Alta (con su primera obra) o edición de los datos del expediente. */
 export function FormularioTrabajador({
+  datosReservados,
   trabajador,
   obras,
   obraInicial,
 }: {
+  /** NSS y CURP: solo Administrador y Director los ven y capturan. */
+  datosReservados: boolean;
   trabajador?: Datos & { id: string };
   obras?: { id: string; nombre: string }[];
   obraInicial?: string | null;
@@ -40,6 +43,7 @@ export function FormularioTrabajador({
           <label htmlFor="t-telefono" className={ETIQUETA}>Teléfono</label>
           <input id="t-telefono" name="telefono" type="tel" inputMode="tel" placeholder="10 dígitos" defaultValue={trabajador?.telefono ?? ""} className={CAMPO} />
         </div>
+        {datosReservados && (<>
         <div>
           <label htmlFor="t-nss" className={ETIQUETA}>NSS</label>
           <input id="t-nss" name="nss" inputMode="numeric" maxLength={14} placeholder="11 dígitos" defaultValue={trabajador?.nss ?? ""} className={cn(CAMPO, "tabular-nums")} />
@@ -48,6 +52,7 @@ export function FormularioTrabajador({
           <label htmlFor="t-curp" className={ETIQUETA}>CURP</label>
           <input id="t-curp" name="curp" maxLength={18} autoCapitalize="characters" placeholder="18 caracteres" defaultValue={trabajador?.curp ?? ""} className={cn(CAMPO, "uppercase placeholder:normal-case")} />
         </div>
+        </>)}
         {nuevo && (
           <div className="sm:col-span-2">
             <label htmlFor="t-obra" className={ETIQUETA}>Obra en la que trabajará</label>
@@ -65,7 +70,13 @@ export function FormularioTrabajador({
         <button type="submit" disabled={pendiente} className={cn(BOTON_PILDORA, BOTON_OSCURO, ANILLO_FOCO)}>
           {pendiente ? "Guardando…" : nuevo ? "Registrar trabajador" : "Guardar datos"}
         </button>
-        {nuevo && <span className="text-[13px] text-[var(--i-tinta-3)]">Después podrás cargar la INE, la CSF, el comprobante de domicilio y el contrato en su expediente.</span>}
+        {nuevo && (
+          <span className="text-[13px] text-[var(--i-tinta-3)]">
+            {datosReservados
+              ? "Después podrás cargar la INE, la CSF, el comprobante de domicilio y el contrato en su expediente."
+              : "El NSS, la CURP y los documentos los completan Administración o Dirección."}
+          </span>
+        )}
       </div>
     </form>
   );

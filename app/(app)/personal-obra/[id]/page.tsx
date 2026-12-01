@@ -17,7 +17,9 @@ import { Documentos } from "@/components/personal-obra/documentos";
 import { BotonRetirar, FormularioAsignar, FormularioConfirmarBaja } from "@/components/personal-obra/acciones-plantilla";
 
 // Expediente del trabajador: datos, documentos (INE y contrato solo aquí,
-// detrás de la ruta autenticada), obras activas e historial completo.
+// detrás de la ruta autenticada), obras activas e historial completo. El NSS,
+// la CURP y los documentos solo llegan a Administrador y Director
+// (obtenerExpediente los omite para el Supervisor).
 export default async function ExpedientePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ nuevo?: string }> }) {
   const usuario = await requireSession();
   if (!puedeVerPersonalObra(usuario)) {
@@ -62,7 +64,7 @@ export default async function ExpedientePage({ params, searchParams }: { params:
           </div>
         </header>
 
-        {nuevo && !t.documentos["ine-frente"] && (
+        {nuevo && t.datosReservados && !t.documentos["ine-frente"] && (
           <p role="status" className="rounded-2xl bg-[var(--i-ok-suave)] px-4 py-3 text-sm font-semibold text-[var(--i-ok)]">
             Trabajador registrado. Carga su INE (frente y reverso), CSF, comprobante de domicilio y contrato para completar el expediente.
           </p>
@@ -71,6 +73,11 @@ export default async function ExpedientePage({ params, searchParams }: { params:
         <div className="grid gap-5 min-[1000px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <section aria-labelledby="sec-documentos" className={cn(PANEL, "flex flex-col gap-4 p-6")}>
             <h2 id="sec-documentos" className="text-[17px] font-extrabold">Documentos</h2>
+            {!t.datosReservados ? (
+              <p className="text-sm text-[var(--i-tinta-2)]">
+                La INE, la CSF, el comprobante de domicilio, el contrato, el NSS y la CURP solo los consultan y cargan Administración o Dirección.
+              </p>
+            ) : (
             <Documentos
               trabajadorId={t.id}
               cargados={t.documentos}
@@ -82,11 +89,12 @@ export default async function ExpedientePage({ params, searchParams }: { params:
                 contrato: t.contratoNombre,
               }}
             />
+            )}
           </section>
 
           <section aria-labelledby="sec-datos" className={cn(PANEL, "flex flex-col gap-4 p-6")}>
             <h2 id="sec-datos" className="text-[17px] font-extrabold">Datos</h2>
-            <FormularioTrabajador trabajador={{ id: t.id, nombre: t.nombre, puesto: t.puesto, fechaIngreso: t.fechaIngreso, telefono: t.telefono, nss: t.nss, curp: t.curp }} />
+            <FormularioTrabajador datosReservados={t.datosReservados} trabajador={{ id: t.id, nombre: t.nombre, puesto: t.puesto, fechaIngreso: t.fechaIngreso, telefono: t.telefono, nss: t.nss, curp: t.curp }} />
           </section>
         </div>
 

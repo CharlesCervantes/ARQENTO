@@ -4,7 +4,7 @@ import * as z from "zod";
 import { db } from "@/lib/server/db";
 import { registrarAuditoriaTx } from "@/lib/server/auditoria";
 import { eliminarArchivo, subirBytes } from "@/lib/server/archivos";
-import { puedeConfirmarBajaImss, puedeVerPersonalObra } from "@/lib/server/permisos";
+import { puedeConfirmarBajaImss, puedeVerDatosReservadosPersonal, puedeVerPersonalObra } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
 import { SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
@@ -31,8 +31,9 @@ import { Prisma } from "@/lib/generated/prisma/client";
 // Alcance, siempre en el servidor:
 // - Empresa: todo se filtra por la Empresa de la sesión; nunca por un id que
 //   mande el navegador.
-// - Rol: Administrador, Director y Supervisor ven y gestionan; confirmar la
-//   baja IMSS es solo de Administrador y Director. Master no opera aquí.
+// - Rol: Administrador, Director y Supervisor ven y gestionan la plantilla;
+//   confirmar la baja IMSS y el NSS, la CURP y los documentos (salvo la foto)
+//   son solo de Administrador y Director. Master no opera aquí.
 // - Obra: el Supervisor solo ve a quien está activo en una de sus obras, o a
 //   quien ya no tiene ninguna obra activa pero estuvo en una de las suyas
 //   (para dar seguimiento a la baja o reasignarlo). Si lo reasignan a una obra
@@ -144,11 +145,13 @@ export async function listarTrabajadores(
   if (q) {
     const qCurp = q.replace(/\s+/g, "").toUpperCase();
     const qNss = q.replace(/[\s-]+/g, "");
+    // Buscar por NSS o CURP revelaría esos datos: solo con acceso a ellos.
+    const reservados = puedeVerDatosReservadosPersonal(usuario);
     condiciones.push({
       OR: [
         { nombre: { contains: q, mode: "insensitive" } },
-        ...(qCurp.length >= 4 ? [{ curp: { contains: qCurp } }] : []),
-        ...(/^\d{4,}$/.test(qNss) ? [{ nss: { contains: qNss } }] : []),
+        ...(reservados && qCurp.length >= 4 ? [{ curp: { contains: qCurp } }] : []),
+        ...(reservados && /^\d{4,}$/.test(qNss) ? [{ nss: { contains: qNss } }] : []),
       ],
     });
   }
@@ -280,17 +283,28 @@ export async function obtenerExpediente(usuario: UsuarioSesion, id: string) {
   // Las referencias al almacenamiento nunca salen del servidor: solo si hay
   // documento. El archivo se abre por la ruta autenticada.
   const { fotoRef, ineFrenteRef, ineReversoRef, csfRef, comprobanteDomicilioRef, contratoRef, fechaIngreso, ...resto } = t;
+  // Sin acceso a datos reservados, el NSS, la CURP y los documentos ni
+  // siquiera salen del servidor (tampoco si existen ni cómo se llaman).
+  const reservados = puedeVerDatosReservadosPersonal(usuario);
   return {
     ...resto,
+    nss: reservados ? t.nss : null,
+    curp: reservados ? t.curp : null,
+    ineFrenteNombre: reservados ? t.ineFrenteNombre : null,
+    ineReversoNombre: reservados ? t.ineReversoNombre : null,
+    csfNombre: reservados ? t.csfNombre : null,
+    comprobanteDomicilioNombre: reservados ? t.comprobanteDomicilioNombre : null,
+    contratoNombre: reservados ? t.contratoNombre : null,
+    datosReservados: reservados,
     fechaIngreso: fechaIngreso ? fechaIngreso.toISOString().slice(0, 10) : null,
     estatus: estatusTrabajador(t.asignaciones.filter((a) => a.activa).length, t.bajasImss),
     documentos: {
       foto: Boolean(fotoRef),
-      "ine-frente": Boolean(ineFrenteRef),
-      "ine-reverso": Boolean(ineReversoRef),
-      csf: Boolean(csfRef),
-      "comprobante-domicilio": Boolean(comprobanteDomicilioRef),
-      contrato: Boolean(contratoRef),
+      "ine-frente": reservados && Boolean(ineFrenteRef),
+      "ine-reverso": reservados && Boolean(ineReversoRef),
+      csf: reservados && Boolean(csfRef),
+      "comprobante-domicilio": reservados && Boolean(comprobanteDomicilioRef),
+      contrato: reservados && Boolean(contratoRef),
     } satisfies Record<TipoDocumento, boolean>,
     // El Supervisor solo retira de sus obras.
     asignaciones: t.asignaciones.map((a) => ({ ...a, puedeRetirar: a.activa && (!susObras || susObras.has(a.proyecto.id)) })),
@@ -343,6 +357,18 @@ function vacioANull(datos: z.output<typeof DatosTrabajadorSchema>) {
   return { ...datos, puesto: datos.puesto || null };
 }
 
+/**
+ * Datos que el usuario puede guardar. Sin acceso a datos reservados, el NSS y
+ * la CURP no se capturan ni se tocan (los completa Administración); si llegan,
+ * se rechaza en vez de ignorarlos en silencio.
+ */
+function datosPermitidos(usuario: UsuarioSesion, entrada: DatosTrabajador) {
+  const datos = vacioANull(DatosTrabajadorSchema.parse(entrada));
+  if (puedeVerDatosReservadosPersonal(usuario)) return datos;
+  if (datos.nss || datos.curp) throw new SinPermisoPersonalError("El NSS y la CURP solo los capturan Administración o Dirección.");
+  return { nombre: datos.nombre, puesto: datos.puesto, telefono: datos.telefono, fechaIngreso: datos.fechaIngreso };
+}
+
 // Índices únicos parciales de la migración (CURP y NSS por Empresa) y la
 // asignación activa única: los traduce a un mensaje para la persona.
 function traducirDuplicado(error: unknown): never {
@@ -365,7 +391,7 @@ async function obraAsignable(tx: Prisma.TransactionClient, usuario: UsuarioSesio
 /** Alta con su primera obra (obligatoria): así nunca queda alguien fuera de todo conteo. */
 export async function crearTrabajador(usuario: UsuarioSesion, entrada: DatosTrabajador & { proyectoId: string }) {
   const empresaId = requerirPersonal(usuario);
-  const datos = vacioANull(DatosTrabajadorSchema.parse(entrada));
+  const datos = datosPermitidos(usuario, entrada);
   try {
     return await db.$transaction(async (tx) => {
       const obra = await obraAsignable(tx, usuario, empresaId, entrada.proyectoId);
@@ -384,12 +410,13 @@ export async function crearTrabajador(usuario: UsuarioSesion, entrada: DatosTrab
 
 export async function editarTrabajador(usuario: UsuarioSesion, id: string, entrada: DatosTrabajador) {
   const empresaId = requerirPersonal(usuario);
-  const datos = vacioANull(DatosTrabajadorSchema.parse(entrada));
+  const datos = datosPermitidos(usuario, entrada);
+  const reservados = puedeVerDatosReservadosPersonal(usuario);
   try {
     await db.$transaction(async (tx) => {
       const antes = await tx.trabajador.findFirst({
         where: { AND: [{ id, empresaId }, filtroTrabajadoresVisibles(usuario)] },
-        select: { nombre: true, puesto: true, telefono: true, fechaIngreso: true, nss: true, curp: true },
+        select: { nombre: true, puesto: true, telefono: true, fechaIngreso: true, nss: reservados, curp: reservados },
       });
       if (!antes) noEncontrado();
       await tx.trabajador.update({ where: { id }, data: datos });
@@ -614,6 +641,9 @@ export async function guardarDocumentos(usuario: UsuarioSesion, trabajadorId: st
   if (tipos.length === 0) throw new ValidacionError("Elige un archivo.");
   const total = tipos.reduce((s, t) => s + archivos[t]!.bytes.length, 0);
   if (total > MAX_BYTES_DOCUMENTO) throw new ValidacionError("Los archivos pesan más de 4 MB en total. Usa una foto en menor resolución.");
+  // Los documentos (y la foto, que sale de la INE de frente) los carga solo
+  // quien puede verlos.
+  if (!puedeVerDatosReservadosPersonal(usuario)) throw new SinPermisoPersonalError("Los documentos del expediente solo los cargan Administración o Dirección.");
   const mimes = Object.fromEntries(tipos.map((t) => [t, revisarArchivo(t, archivos[t]!)])) as Record<TipoDocumento, string>;
 
   const visible = await db.trabajador.findFirst({ where: { AND: [{ id: trabajadorId, empresaId }, filtroTrabajadoresVisibles(usuario)] }, select: { id: true } });
@@ -650,10 +680,13 @@ export async function guardarDocumentos(usuario: UsuarioSesion, trabajadorId: st
 
 /**
  * Referencia de un documento SOLO si el usuario puede abrir ese expediente
- * (Empresa, obra y rol). Lo usa la ruta que redirige a la URL firmada.
+ * (Empresa, obra y rol). Lo usa la ruta que redirige a la URL firmada. La foto
+ * la abre quien ve al trabajador; el resto, solo con acceso a datos
+ * reservados (sin él responde como si no existiera).
  */
 export async function referenciaDocumento(usuario: UsuarioSesion, trabajadorId: string, tipo: TipoDocumento): Promise<string | null> {
   const empresaId = requerirPersonal(usuario);
+  if (tipo !== "foto" && !puedeVerDatosReservadosPersonal(usuario)) noEncontrado();
   const t = await db.trabajador.findFirst({
     where: { AND: [{ id: trabajadorId, empresaId }, filtroTrabajadoresVisibles(usuario)] },
     select: SELECT_REFS,
