@@ -51,6 +51,7 @@ const PRIORIDAD_NAV: Record<string, number> = {
   inicio: -1,
   reporte_general: 0,
   control_de_obra: 1,
+  personal_obra: 2,
 };
 
 // Techo de ROL por módulo, además de si la Empresa lo tiene contratado — un
@@ -65,6 +66,7 @@ const PERMISO_MODULO: Record<string, (usuario: UsuarioSesion) => boolean> = {
   contabilidad: puedeVerContabilidad,
   compras: puedeAutorizarOrdenesCompra,
   comercializacion: puedeUsarComercializacion,
+  personal_obra: puedeVerPersonalObra,
 };
 
 // Único punto de construcción de "qué módulos ve este usuario en la nav" —
@@ -573,6 +575,36 @@ export function puedeLiquidarPagos(usuario: UsuarioSesion): boolean {
  * Administrador y Director. Nunca Supervisor ni Master (rol de plataforma).
  * Es información interna: no depende de Vista privada.
  */
+// ---------------------------------------------------------------------------
+// Personal de obra (diciembre 2026, decisión de Charles). Ver
+// docs/negocio/08-personal-de-obra.md. Administrador y Director: todo. El
+// Supervisor, solo en sus obras (cada consulta pasa por filtroObrasVisibles):
+// ve la plantilla, las fotos y los estatus, registra (sin NSS ni CURP), asigna
+// y retira. El NSS, la CURP y los documentos del expediente quedan reservados
+// a Administrador y Director. Master: no opera dentro de una Empresa.
+// ---------------------------------------------------------------------------
+
+export const MODULO_PERSONAL_OBRA = "personal_obra";
+
+export function puedeVerPersonalObra(usuario: UsuarioSesion): boolean {
+  if (!usuario.empresa || !empresaTieneModulo(usuario, MODULO_PERSONAL_OBRA)) return false;
+  return usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR" || usuario.rol === "SUPERVISOR";
+}
+
+/**
+ * NSS, CURP y documentos del expediente (INE, CSF, comprobante, contrato):
+ * verlos, buscar por ellos, capturarlos y cargarlos. Solo Administrador y
+ * Director. La foto (avatar) no es reservada: el Supervisor la ve en sus obras.
+ */
+export function puedeVerDatosReservadosPersonal(usuario: UsuarioSesion): boolean {
+  return puedeVerPersonalObra(usuario) && (usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR");
+}
+
+/** Confirmar que la baja IMSS se realizó: solo Administrador y Director. */
+export function puedeConfirmarBajaImss(usuario: UsuarioSesion): boolean {
+  return puedeVerPersonalObra(usuario) && (usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR");
+}
+
 export function puedeGestionarAdministracionInterna(usuario: UsuarioSesion): boolean {
   return usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR";
 }
