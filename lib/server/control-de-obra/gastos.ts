@@ -19,7 +19,7 @@ import { RegistroNoEncontradoError } from "./estructura-contractual";
 import { asignarGastoAReposicionTx } from "./reposiciones";
 import { asegurarEstimacionDeSemanaCerradaTx, intentarReclamarGastoParaCapas } from "./estimacion-cliente";
 import { EMPRESA_PROYECTO_LABEL } from "./proyecto-oficina";
-import { filtroGastosVisibles, limitadoASusObras } from "./obras-visibles";
+import { filtroGastosVisibles, filtroReposicionesVisibles, limitadoASusObras } from "./obras-visibles";
 import { aplicarCorteAlRegistrarGasto, describirSemanaGuardada } from "@/lib/server/configuracion/corte-gastos";
 
 function requerirEmpresa(usuario: UsuarioSesion): string {
@@ -100,9 +100,84 @@ const DatosGastoSchema = z.object({
   ticketRef: z.string().trim().optional().nullable(),
   ticketNombre: z.string().trim().optional().nullable(),
   detalle: z.array(LineaGastoSchema).optional(),
+  // Edición: versión del gasto que el usuario vio al abrirlo (updatedAt en
+  // ISO). Si al guardar ya no coincide, otra persona lo editó, aprobó o
+  // rechazó y no se guarda nada (diciembre 2026). undefined = sin
+  // verificación (llamadas internas; la pantalla siempre la manda).
+  version: z.string().trim().optional().nullable(),
 });
 
 export type DatosGasto = z.infer<typeof DatosGastoSchema>;
+
+// Qué pasó con un gasto mientras el usuario lo editaba.
+export type ConflictoGasto = {
+  tipo: "EDITADO" | "APROBADO" | "RECHAZADO" | "CANCELADO" | "OTRO";
+  quien: string | null;
+  cuando: string;
+  estatus: string;
+  descripcion: string;
+  monto: number;
+  motivoRechazo: string | null;
+  // Si todavía se puede editar: guardar otra vez, ya revisado, sí procede.
+  editable: boolean;
+  version: string;
+};
+
+export class ConflictoGastoError extends ValidacionError {
+  constructor(public readonly conflicto: ConflictoGasto) {
+    const quien = conflicto.quien ?? "Otra persona";
+    const textos: Record<ConflictoGasto["tipo"], string> = {
+      EDITADO: `${quien} editó este gasto mientras lo tenías abierto. No se guardaron tus cambios: revisa lo guardado y vuelve a guardar si quieres conservar los tuyos.`,
+      APROBADO: `${quien} aprobó este gasto mientras lo tenías abierto. Ya no se puede editar; no se guardaron tus cambios.`,
+      RECHAZADO: `${quien} rechazó este gasto mientras lo tenías abierto. Ya no se puede editar; no se guardaron tus cambios.`,
+      CANCELADO: `${quien} canceló este gasto mientras lo tenías abierto. Ya no se puede editar; no se guardaron tus cambios.`,
+      OTRO: `Este gasto cambió mientras lo tenías abierto. No se guardaron tus cambios.`,
+    };
+    super(textos[conflicto.tipo]);
+    this.name = "ConflictoGastoError";
+  }
+}
+
+async function conflictoDeGasto(
+  cliente: Prisma.TransactionClient,
+  g: { id: string; estatus: string; descripcion: string; monto: Prisma.Decimal; motivoRechazo: string | null; updatedAt: Date }
+): Promise<ConflictoGasto> {
+  const ultimo = await cliente.registroAuditoria.findFirst({
+    where: { entidad: "GastoObra", entidadId: g.id },
+    orderBy: { createdAt: "desc" },
+    select: { usuario: { select: { nombre: true } } },
+  });
+  const tipo: ConflictoGasto["tipo"] =
+    g.estatus === "APROBADO" ? "APROBADO"
+    : g.estatus === "RECHAZADO" ? "RECHAZADO"
+    : g.estatus === "CANCELADO" ? "CANCELADO"
+    : ESTATUS_EDITABLES.includes(g.estatus as (typeof ESTATUS_EDITABLES)[number]) ? "EDITADO"
+    : "OTRO";
+  return {
+    tipo,
+    quien: ultimo?.usuario?.nombre ?? null,
+    cuando: g.updatedAt.toISOString(),
+    estatus: g.estatus,
+    descripcion: g.descripcion,
+    monto: Number(g.monto),
+    motivoRechazo: g.motivoRechazo,
+    editable: ESTATUS_EDITABLES.includes(g.estatus as (typeof ESTATUS_EDITABLES)[number]),
+    version: g.updatedAt.toISOString(),
+  };
+}
+
+// Revisión previa, sin bloqueo, antes de subir un comprobante: si la versión
+// ya no coincide, se avisa sin subir nada. La verificación definitiva es la
+// de editarGasto, dentro de su transacción.
+export async function verificarVersionGasto(usuario: UsuarioSesion, gastoId: string, version: string | null | undefined) {
+  if (version === undefined || version === null) return;
+  if (!puedeCapturarGastos(usuario)) throw new SinPermisoError();
+  const empresaId = requerirEmpresa(usuario);
+  const g = await db.gastoObra.findFirst({ where: { AND: [{ id: gastoId, empresaId }, filtroGastosVisibles(usuario)] } });
+  if (!g) throw new RegistroNoEncontradoError("El gasto");
+  exigirPuedeEditarGasto(usuario, g);
+  if (g.updatedAt.toISOString() !== version) throw new ConflictoGastoError(await conflictoDeGasto(db, g));
+}
 
 // Resuelve a quién reponerle sin confiar en el cliente para el caso "YO" —
 // el beneficiario vinculado al usuario en sesión se consulta aquí mismo,
@@ -244,43 +319,59 @@ export async function crearGasto(
   });
 }
 
-export async function editarGasto(usuario: UsuarioSesion, gastoId: string, datosCrudos: unknown) {
-  if (!puedeCapturarGastos(usuario)) throw new SinPermisoError();
-  const empresaId = requerirEmpresa(usuario);
-  const datos = DatosGastoSchema.parse(datosCrudos);
-
-  const anterior = await db.gastoObra.findFirst({ where: { AND: [{ id: gastoId, empresaId }, filtroGastosVisibles(usuario)] } });
-  if (!anterior) throw new RegistroNoEncontradoError("El gasto");
+// Quién puede editar un gasto concreto: categoría actual y nueva permitidas, y
+// solo quien lo capturó salvo Administrador/Director/Master (mismo criterio
+// que el resto del sistema: capturar no da acceso a editar lo de alguien más,
+// revisar sí).
+function exigirPuedeEditarGasto(
+  usuario: UsuarioSesion,
+  anterior: { categoria: string; capturadoPorId: string },
+  categoriaNueva?: string
+) {
   // Se valida la categoría actual del gasto Y la nueva — nunca basta con
   // revisar solo a dónde se quiere mover si ya estaba en una categoría
   // sensible que este usuario ni siquiera debería tocar.
   requerirPermisoCategoria(usuario, anterior.categoria);
-  requerirPermisoCategoria(usuario, datos.categoria);
-
-  if (!ESTATUS_EDITABLES.includes(anterior.estatus as (typeof ESTATUS_EDITABLES)[number])) {
-    throw new ValidacionError("Este gasto ya no se puede editar — su revisión ya avanzó.");
-  }
-  // Solo quien lo capturó puede editarlo, salvo Administrador/Director/Master
-  // (mismo criterio que el resto del sistema: capturar no da acceso a editar
-  // lo de alguien más, revisar sí).
+  if (categoriaNueva !== undefined) requerirPermisoCategoria(usuario, categoriaNueva);
   if (anterior.capturadoPorId !== usuario.id && !puedeAprobarGastos(usuario)) {
     throw new SinPermisoError();
   }
+}
 
-  const tratamientoCliente = tratamientoAGuardar(
-    datos.tratamientoCliente,
-    anterior.tratamientoCliente,
-    puedeVerInformacionPrivada(usuario)
-  );
-  if (!tratamientoCliente) throw new SinPermisoError();
-
+export async function editarGasto(usuario: UsuarioSesion, gastoId: string, datosCrudos: unknown) {
+  if (!puedeCapturarGastos(usuario)) throw new SinPermisoError();
+  const empresaId = requerirEmpresa(usuario);
+  const datos = DatosGastoSchema.parse(datosCrudos);
   const pagadorBeneficiarioId = await resolverPagadorBeneficiarioId(usuario, empresaId, datos);
   const tieneDetalle = (datos.detalle?.length ?? 0) > 0;
   const monto = tieneDetalle ? totalDetalleGasto(datos.detalle!) : datos.monto;
   const descripcion = datos.descripcion || (tieneDetalle ? descripcionDesdeDetalle(datos.detalle!) : "");
   if (!descripcion) throw new ValidacionError("La descripción es obligatoria.");
 
-  const gasto = await db.$transaction(async (tx) => {
+  // Todo se revisa y se escribe con la fila del gasto bloqueada (el mismo
+  // bloqueo que toma aprobar): otra edición, una aprobación o un rechazo que
+  // termine antes cambia la versión y se detecta aquí; ninguno puede entrar
+  // entre la verificación y la escritura (diciembre 2026).
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM gastos_obra WHERE id = ${gastoId} FOR UPDATE`;
+    const anterior = await tx.gastoObra.findFirst({ where: { AND: [{ id: gastoId, empresaId }, filtroGastosVisibles(usuario)] } });
+    if (!anterior) throw new RegistroNoEncontradoError("El gasto");
+    exigirPuedeEditarGasto(usuario, anterior, datos.categoria);
+
+    if (datos.version !== undefined && datos.version !== null && datos.version !== anterior.updatedAt.toISOString()) {
+      throw new ConflictoGastoError(await conflictoDeGasto(tx, anterior));
+    }
+    if (!ESTATUS_EDITABLES.includes(anterior.estatus as (typeof ESTATUS_EDITABLES)[number])) {
+      throw new ValidacionError("Este gasto ya no se puede editar — su revisión ya avanzó.");
+    }
+
+    const tratamientoCliente = tratamientoAGuardar(
+      datos.tratamientoCliente,
+      anterior.tratamientoCliente,
+      puedeVerInformacionPrivada(usuario)
+    );
+    if (!tratamientoCliente) throw new SinPermisoError();
+
     const actualizado = await tx.gastoObra.update({
       where: { id: gastoId },
       data: {
@@ -318,20 +409,18 @@ export async function editarGasto(usuario: UsuarioSesion, gastoId: string, datos
       });
     }
 
+    await registrarAuditoriaTx(tx, {
+      empresaId,
+      usuarioId: usuario.id,
+      entidad: "GastoObra",
+      entidadId: actualizado.id,
+      accion: "EDITAR",
+      valorAnterior: { descripcion: anterior.descripcion, monto: Number(anterior.monto) },
+      valorNuevo: { descripcion: actualizado.descripcion, monto: Number(actualizado.monto) },
+    });
+
     return actualizado;
   });
-
-  await registrarAuditoria({
-    empresaId,
-    usuarioId: usuario.id,
-    entidad: "GastoObra",
-    entidadId: gasto.id,
-    accion: "EDITAR",
-    valorAnterior: { descripcion: anterior.descripcion, monto: Number(anterior.monto) },
-    valorNuevo: { descripcion: gasto.descripcion, monto: Number(gasto.monto) },
-  });
-
-  return gasto;
 }
 
 // Enviar a revisión — de BORRADOR a PENDIENTE_REVISION. En la práctica un
@@ -734,6 +823,8 @@ export type FilaGasto = {
   reposicionGastosId: string | null;
   ordenCompraId: string | null;
   detalle: { descripcion: string; unidad: string; cantidad: number; precioUnitario: number }[];
+  // updatedAt en ISO: la pantalla la manda al editar (ver editarGasto).
+  version: string;
 };
 
 const SELECT_FILA_GASTO = {
@@ -774,6 +865,7 @@ function aFilaGasto(usuario: UsuarioSesion, g: GastoObraConRelaciones): FilaGast
     motivoRechazo: g.motivoRechazo,
     reposicionGastosId: g.reposicionGastosId,
     ordenCompraId: g.ordenCompraId,
+    version: g.updatedAt.toISOString(),
     detalle: g.detalle.map((d) => ({
       descripcion: d.descripcion,
       unidad: d.unidad,
@@ -794,6 +886,14 @@ function categoriasOcultasPara(usuario: UsuarioSesion): string[] {
   );
 }
 
+// Qué gastos de una obra y semana ve este usuario. Única fuente para el
+// listado (obtenerGastos) y su versión (obtenerVersionGastosSemana): un gasto
+// que no ve tampoco mueve su versión.
+function filtroListadoGastos(usuario: UsuarioSesion, proyectoId: string, semanaId: string): Prisma.GastoObraWhereInput {
+  const categoriasOcultas = categoriasOcultasPara(usuario);
+  return { AND: [filtroGastosVisibles(usuario)], proyectoId, semanaId, ...(categoriasOcultas.length > 0 && { categoria: { notIn: categoriasOcultas } }) };
+}
+
 export async function obtenerGastos(
   usuario: UsuarioSesion,
   proyectoId: string,
@@ -802,14 +902,43 @@ export async function obtenerGastos(
   if (!puedeCapturarGastos(usuario)) throw new SinPermisoError();
   await obtenerProyecto(usuario, proyectoId);
 
-  const categoriasOcultas = categoriasOcultasPara(usuario);
   const gastos = await db.gastoObra.findMany({
-    where: { AND: [filtroGastosVisibles(usuario)], proyectoId, semanaId, ...(categoriasOcultas.length > 0 && { categoria: { notIn: categoriasOcultas } }) },
+    where: filtroListadoGastos(usuario, proyectoId, semanaId),
     include: SELECT_FILA_GASTO,
     orderBy: { fecha: "desc" },
   });
 
   return gastos.map((g) => aFilaGasto(usuario, g));
+}
+
+// ---------------------------------------------------------------------------
+// Actualización automática del listado de Gastos de la obra (piloto,
+// diciembre 2026)
+// ---------------------------------------------------------------------------
+
+// Huella de lo que muestra Gastos de la obra para una semana: gastos (altas,
+// ediciones, aprobaciones, rechazos, cancelaciones, facturas), reposiciones
+// (creadas, cerradas, liquidadas) y sus abonos. Con los MISMOS filtros y
+// permisos que el listado: lo que el usuario no ve no mueve su versión. Solo
+// lectura: conteos y fechas, sin importes.
+export async function obtenerVersionGastosSemana(
+  usuario: UsuarioSesion,
+  proyectoId: string,
+  semanaId: string
+): Promise<string> {
+  if (!puedeCapturarGastos(usuario)) throw new SinPermisoError();
+  const empresaId = requerirEmpresa(usuario);
+  await obtenerProyecto(usuario, proyectoId);
+  const filtroReposiciones: Prisma.ReposicionGastosWhereInput = { proyectoId, semanaId, ...filtroReposicionesVisibles(usuario) };
+  const [semana, gastos, reposiciones, abonos] = await Promise.all([
+    db.semana.count({ where: { id: semanaId, empresaId } }),
+    db.gastoObra.aggregate({ where: filtroListadoGastos(usuario, proyectoId, semanaId), _count: { _all: true }, _max: { updatedAt: true } }),
+    db.reposicionGastos.aggregate({ where: filtroReposiciones, _count: { _all: true }, _max: { updatedAt: true } }),
+    db.abonoReposicion.count({ where: { reposicion: filtroReposiciones } }),
+  ]);
+  if (semana !== 1) throw new RegistroNoEncontradoError("La semana");
+  const t = (d: Date | null) => (d ? d.getTime().toString(36) : "-");
+  return [gastos._count._all, t(gastos._max.updatedAt), reposiciones._count._all, t(reposiciones._max.updatedAt), abonos].join(".");
 }
 
 export type FilaGastoGlobal = FilaGasto & { proyectoNombre: string; esEmpresa: boolean };
