@@ -624,3 +624,46 @@ export async function hayAvancePendiente(proyectoId: string): Promise<boolean> {
   });
   return total > 0;
 }
+
+// ---------------------------------------------------------------------------
+// Actualización automática (piloto, diciembre 2026)
+// ---------------------------------------------------------------------------
+
+// Huella de lo que muestra Avance de obra para una obra y semana: cambia con
+// cualquier captura, edición, aprobación o rechazo de avance, con cerrar o
+// reabrir la semana, con altas, bajas o ediciones de partidas y conceptos, y
+// con asignaciones de conceptos a contratistas (P.U. contratado).
+// Una sola consulta de solo lectura (conteos y fechas, sin importes). La
+// pantalla la consulta cada 10 s y solo recarga la tabla cuando cambia.
+// Mismo control de acceso que la pantalla: empresa, obras visibles del
+// Supervisor y semana de su empresa.
+export async function obtenerVersionAvanceSemana(
+  usuario: UsuarioSesion,
+  proyectoId: string,
+  semanaId: string
+): Promise<string> {
+  const empresaId = requerirEmpresa(usuario);
+  await obtenerProyecto(usuario, proyectoId);
+  const [fila] = await db.$queryRaw<
+    { semana: number; avances: number; avance: Date | null; cierre: Date | null; estatus: string | null; conceptos: number; concepto: Date | null; partida: Date | null; asignaciones: number; asignacion: Date | null }[]
+  >`
+    SELECT
+      (SELECT count(*)::int FROM semanas WHERE id = ${semanaId} AND "empresaId" = ${empresaId}) AS semana,
+      count(a.id)::int AS avances,
+      max(a."updatedAt") AS avance,
+      (SELECT max(cs."updatedAt") FROM cierres_semana_proyecto cs WHERE cs."proyectoId" = ${proyectoId} AND cs."semanaId" = ${semanaId}) AS cierre,
+      (SELECT max(cs.estatus::text) FROM cierres_semana_proyecto cs WHERE cs."proyectoId" = ${proyectoId} AND cs."semanaId" = ${semanaId}) AS estatus,
+      (SELECT count(*)::int FROM conceptos c JOIN partidas p ON p.id = c."partidaId" WHERE p."proyectoId" = ${proyectoId}) AS conceptos,
+      (SELECT max(c."updatedAt") FROM conceptos c JOIN partidas p ON p.id = c."partidaId" WHERE p."proyectoId" = ${proyectoId}) AS concepto,
+      (SELECT max(p."updatedAt") FROM partidas p WHERE p."proyectoId" = ${proyectoId}) AS partida,
+      (SELECT count(*)::int FROM contrato_conceptos cc JOIN conceptos c ON c.id = cc."conceptoId" JOIN partidas p ON p.id = c."partidaId" WHERE p."proyectoId" = ${proyectoId}) AS asignaciones,
+      (SELECT max(cc."updatedAt") FROM contrato_conceptos cc JOIN conceptos c ON c.id = cc."conceptoId" JOIN partidas p ON p.id = c."partidaId" WHERE p."proyectoId" = ${proyectoId}) AS asignacion
+    FROM avance_conceptos a
+    JOIN conceptos c ON c.id = a."conceptoId"
+    JOIN partidas p ON p.id = c."partidaId"
+    WHERE a."semanaId" = ${semanaId} AND p."proyectoId" = ${proyectoId}
+  `;
+  if (!fila || fila.semana !== 1) throw new RegistroNoEncontradoError("La semana");
+  const t = (d: Date | null) => (d ? d.getTime().toString(36) : "-");
+  return [fila.avances, t(fila.avance), t(fila.cierre), fila.estatus ?? "-", fila.conceptos, t(fila.concepto), t(fila.partida), fila.asignaciones, t(fila.asignacion)].join(".");
+}
