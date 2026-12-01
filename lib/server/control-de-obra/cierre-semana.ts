@@ -30,12 +30,15 @@ function requerirReabrir(usuario: UsuarioSesion): string {
 // abierta (reapertura parcial, sección "reconciliación" del diseño).
 // ---------------------------------------------------------------------------
 
+// `cliente`: la transacción del guardado de avance, para revisar las reglas
+// con lo que ya está bloqueado (diciembre 2026).
 export async function verificarSemanaEditable(
   proyectoId: string,
   semanaId: string,
-  conceptoIds: string[]
+  conceptoIds: string[],
+  cliente: Prisma.TransactionClient = db
 ): Promise<void> {
-  const cierre = await db.cierreSemanaProyecto.findUnique({
+  const cierre = await cliente.cierreSemanaProyecto.findUnique({
     where: { proyectoId_semanaId: { proyectoId, semanaId } },
   });
   if (cierre?.estatus === "CERRADA") {
@@ -50,7 +53,7 @@ export async function verificarSemanaEditable(
   // evidencia firmada — un recibo firmado es un compromiso real ya entregado
   // al contratista, aunque Reporte General todavía no lo marque Liquidado
   // (el flujo real es jueves firma, viernes se paga y ahí sí se liquida).
-  const bloqueados = await db.corteSemanalConcepto.findMany({
+  const bloqueados = await cliente.corteSemanalConcepto.findMany({
     where: {
       conceptoId: { in: conceptoIds },
       corteSemanal: {

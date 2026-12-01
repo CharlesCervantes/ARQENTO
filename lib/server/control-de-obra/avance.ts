@@ -92,6 +92,9 @@ export type ConceptoConAvance = Omit<ConceptoBase, CamposDecimalConcepto> &
     montoEstaSemana: number | null;
     // null = nada capturado todavía esta semana (no hay fila que aprobar).
     estatusAprobacion: EstatusAprobacionAvance | null;
+    // Versión del avance de esta semana (updatedAt en ISO; "" = sin avance).
+    // La pantalla la devuelve al guardar para no pisar un cambio ajeno.
+    versionAvance: string;
     // P.U. CONTRATADO (resuelto vía ContratoConcepto) — distinto del
     // presupuesto `Concepto.precioUnitarioContratista` (Etapa B, Contrato
     // General) que ya viene incluido arriba. null si el concepto no tiene
@@ -144,6 +147,9 @@ export async function obtenerAvanceSemanal(
   const estatusPorConcepto = new Map(
     filasEstaSemana.map((f) => [f.conceptoId, f.estatusAprobacion])
   );
+  // Versión que la pantalla devuelve al guardar (protección contra
+  // sobrescrituras, diciembre 2026): "" = todavía sin avance esta semana.
+  const versionPorConcepto = new Map(filasEstaSemana.map((f) => [f.conceptoId, versionAvance(f.updatedAt)]));
 
   return partidas.map((partida) => ({
     ...partida,
@@ -167,6 +173,7 @@ export async function obtenerAvanceSemanal(
         estaSemana,
         montoEstaSemana,
         estatusAprobacion: estatusSemana,
+        versionAvance: versionPorConcepto.get(concepto.id) ?? "",
         precioUnitarioContratistaContratado:
           resolucionContratista.get(concepto.id)?.precioUnitarioContratista ?? null,
         contratadoSiSeAprueba:
@@ -244,6 +251,12 @@ const FilaCapturaSchema = z.object({
   // Monto exacto tecleado (cuando la captura fue por el campo Monto) — ver
   // comentario de AvanceConcepto.montoEjecutado en el schema.
   montoEjecutado: z.coerce.number().nonnegative().max(99_999_999_999, "El monto es demasiado grande.").optional().nullable(),
+  // Versión que el usuario vio al empezar a editar (diciembre 2026): el
+  // updatedAt del AvanceConcepto en ISO, o "" si todavía no existía. Si al
+  // guardar ya no coincide, otra persona cambió ese concepto y la partida no
+  // se guarda. undefined = sin verificación (solo llamadas internas; la
+  // pantalla siempre la manda).
+  version: z.string().optional().nullable(),
 });
 
 const CapturaAvanceSchema = z.object({
@@ -251,100 +264,67 @@ const CapturaAvanceSchema = z.object({
   filas: z.array(FilaCapturaSchema),
 });
 
+// Lo que otra persona guardó en un concepto mientras el usuario lo editaba.
+export type ConflictoAvance = {
+  conceptoId: string;
+  descripcion: string;
+  cantidadGuardada: number;
+  montoGuardado: number | null;
+  estatusAprobacion: EstatusAprobacionAvance;
+  guardadoPor: string | null;
+  guardadoEn: string;
+  // Versión vigente: con ella, un nuevo guardado (ya revisado) sí procede.
+  version: string;
+};
+
+export class ConflictoAvanceError extends ValidacionError {
+  constructor(public readonly conflictos: ConflictoAvance[]) {
+    const n = conflictos.length;
+    super(
+      n === 1
+        ? `Alguien más guardó «${conflictos[0].descripcion}» mientras lo editabas. No se guardó nada de esta partida: revisa el valor guardado y vuelve a guardar.`
+        : `Alguien más guardó ${n} de estos conceptos mientras los editabas. No se guardó nada de esta partida: revisa los valores guardados y vuelve a guardar.`
+    );
+    this.name = "ConflictoAvanceError";
+  }
+}
+
+export const versionAvance = (updatedAt: Date | null | undefined) => (updatedAt ? updatedAt.toISOString() : "");
+
+const mismoValor = (a: number | null, b: number | null) => (a === null || b === null ? a === b : Math.abs(a - b) < 1e-9);
+
 export async function guardarAvanceSemanal(
   usuario: UsuarioSesion,
   proyectoId: string,
   datosCrudos: unknown
-): Promise<{ guardados: number }> {
+): Promise<{ guardados: number; versiones: Record<string, string> }> {
   if (!puedeReportarAvance(usuario)) throw new SinPermisoError();
   const empresaId = requerirEmpresa(usuario);
   await obtenerProyecto(usuario, proyectoId);
 
   const datos = CapturaAvanceSchema.parse(datosCrudos);
-  if (datos.filas.length === 0) return { guardados: 0 };
+  if (datos.filas.length === 0) return { guardados: 0, versiones: {} };
 
   const semana = await db.semana.findFirst({ where: { id: datos.semanaId, empresaId } });
   if (!semana) throw new RegistroNoEncontradoError("La semana");
 
-  // Bloqueo general: la semana está cerrada para este proyecto (candado
-  // fino por concepto liquidado se revisa más abajo, una vez resuelto qué
-  // conceptos de verdad van a cambiar).
-  await verificarSemanaEditable(proyectoId, semana.id, []);
-
   // Solo conceptos que en verdad pertenecen a este proyecto (protege contra
   // enviar ids de otro proyecto/empresa).
-  const conceptoIds = datos.filas.map((f) => f.conceptoId);
   const conceptos = await db.concepto.findMany({
-    where: { id: { in: conceptoIds }, partida: { proyectoId } },
+    where: { id: { in: datos.filas.map((f) => f.conceptoId) }, partida: { proyectoId } },
     select: { id: true, descripcion: true },
   });
   const conceptoPorId = new Map(conceptos.map((c) => [c.id, c]));
+  const filas = datos.filas.filter((f) => conceptoPorId.has(f.conceptoId));
+  if (filas.length === 0) return { guardados: 0, versiones: {} };
 
-  const existentes = await db.avanceConcepto.findMany({
-    where: { conceptoId: { in: [...conceptoPorId.keys()] }, semanaId: semana.id },
-  });
-  const existentePorConcepto = new Map(existentes.map((f) => [f.conceptoId, f]));
-
-  // Pase 1: validar TODO antes de escribir nada. Exceder lo contratado no
-  // impide guardar: queda pendiente y lo decide quien aprueba.
-  const porGuardar: {
-    conceptoId: string;
-    cantidadEjecutada: number;
-    montoEjecutado: number | null;
-    existenteId?: string;
-    valorPrevio: number;
-    montoPrevio: number | null;
-  }[] = [];
-
-  for (const fila of datos.filas) {
-    const concepto = conceptoPorId.get(fila.conceptoId);
-    if (!concepto) continue; // no pertenece a este proyecto — se ignora
-
-    const existente = existentePorConcepto.get(fila.conceptoId);
-    const valorPrevio = existente ? Number(existente.cantidadEjecutada) : 0;
-    const montoPrevio = existente?.montoEjecutado != null ? Number(existente.montoEjecutado) : null;
-    const montoNuevo = fila.montoEjecutado ?? null;
-    if (fila.cantidadEjecutada === valorPrevio && montoNuevo === montoPrevio) continue; // sin cambios
-
+  // Validaciones que no dependen de lo guardado.
+  for (const fila of filas) {
     // Un monto menor a 0.001 unidades daría cantidad 0: no contaría en nada.
-    if (fila.cantidadEjecutada === 0 && (montoNuevo ?? 0) > 0) {
-      throw new ValidacionError(`"${concepto.descripcion}": el monto es muy pequeño para su precio unitario.`);
+    if (fila.cantidadEjecutada === 0 && (fila.montoEjecutado ?? 0) > 0) {
+      throw new ValidacionError(`"${conceptoPorId.get(fila.conceptoId)!.descripcion}": el monto es muy pequeño para su precio unitario.`);
     }
-
-    porGuardar.push({
-      conceptoId: fila.conceptoId,
-      cantidadEjecutada: fila.cantidadEjecutada,
-      montoEjecutado: montoNuevo,
-      existenteId: existente?.id,
-      valorPrevio,
-      montoPrevio,
-    });
   }
-
-  if (porGuardar.length === 0) return { guardados: 0 };
-
-  // Candado fino: aunque la semana esté abierta (nunca se cerró, o se
-  // reabrió), un concepto que ya forma parte de un corte LIQUIDADO queda
-  // protegido — solo se revisa contra lo que de verdad va a cambiar. Se
-  // revisa ANTES de escribir nada, con el mismo criterio de "validar todo,
-  // escribir después" del resto de la función.
-  await verificarSemanaEditable(
-    proyectoId,
-    semana.id,
-    porGuardar.map((f) => f.conceptoId)
-  );
-
-  // Pase 2: escribir + auditar en una sola transacción, agrupado en un
-  // puñado de queries en vez de 2×N (antes: un upsert + un registrarAuditoria
-  // por fila, secuenciales — confirmado con evidencia real que esto escala
-  // linealmente, ~96ms por concepto adicional; auditoría de rendimiento,
-  // agosto 2026, Etapa B). "Cualquier guardado regresa el registro a
-  // PENDIENTE" (aprobar sigue siendo una acción explícita aparte) se
-  // conserva exactamente igual, tanto para lo nuevo como para lo editado.
-  const paraCrear = porGuardar.filter((f) => !f.existenteId);
-  const paraActualizar = porGuardar.filter(
-    (f): f is typeof f & { existenteId: string } => f.existenteId !== undefined
-  );
 
   type AuditoriaPendiente = {
     entidadId: string;
@@ -354,12 +334,102 @@ export async function guardarAvanceSemanal(
   };
 
   try {
-    await db.$transaction(async (tx) => {
+    return await db.$transaction(async (tx) => {
+      // Bloqueo de los conceptos (mismo orden que aprobar: concepto, luego su
+      // avance; ids ordenados para no cruzar bloqueos entre dos guardados).
+      // Dos guardados, o un guardado y una aprobación, del mismo concepto se
+      // ejecutan uno tras otro: la versión se verifica y se escribe sin que
+      // otro cambio pueda entrar en medio, también cuando el avance todavía
+      // no existía (dos capturas nuevas a la vez).
+      const ids = [...new Set(filas.map((f) => f.conceptoId))].sort();
+      await tx.$queryRaw`SELECT id FROM conceptos WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+
+      // Semana cerrada: se revisa aquí, con los conceptos ya bloqueados (un
+      // cierre que terminó mientras se capturaba también se detecta).
+      await verificarSemanaEditable(proyectoId, semana.id, [], tx);
+
+      const actuales = await tx.avanceConcepto.findMany({
+        where: { conceptoId: { in: ids }, semanaId: semana.id },
+      });
+      const actualPorConcepto = new Map(actuales.map((a) => [a.conceptoId, a]));
+
+      // Pase 1: versión, cambios reales y conflictos — nada se escribe si
+      // algún concepto de la partida tiene conflicto.
+      const conflictos: ConflictoAvance[] = [];
+      const porGuardar: {
+        conceptoId: string;
+        cantidadEjecutada: number;
+        montoEjecutado: number | null;
+        existenteId?: string;
+        valorPrevio: number;
+        montoPrevio: number | null;
+      }[] = [];
+      for (const fila of filas) {
+        const actual = actualPorConcepto.get(fila.conceptoId);
+        const valorPrevio = actual ? Number(actual.cantidadEjecutada) : 0;
+        const montoPrevio = actual?.montoEjecutado != null ? Number(actual.montoEjecutado) : null;
+        const montoNuevo = fila.montoEjecutado ?? null;
+        const sinCambio = mismoValor(fila.cantidadEjecutada, valorPrevio) && mismoValor(montoNuevo, montoPrevio);
+        const versionVista = fila.version;
+        const versionActual = versionAvance(actual?.updatedAt);
+        // Si lo guardado ya es exactamente lo que el usuario quiere, no hay
+        // nada que pisar aunque la versión haya cambiado.
+        if (sinCambio) continue;
+        if (versionVista !== undefined && (versionVista ?? "") !== versionActual && actual) {
+          conflictos.push({
+            conceptoId: fila.conceptoId,
+            descripcion: conceptoPorId.get(fila.conceptoId)!.descripcion,
+            cantidadGuardada: valorPrevio,
+            montoGuardado: montoPrevio,
+            estatusAprobacion: actual.estatusAprobacion,
+            // Quién lo guardó (o lo aprobó/rechazó): se resuelve abajo, solo si hay conflicto.
+            guardadoPor: (actual.estatusAprobacion !== "PENDIENTE" ? actual.aprobadoPorId : null) ?? actual.registradoPorId,
+            guardadoEn: actual.updatedAt.toISOString(),
+            version: versionActual,
+          });
+          continue;
+        }
+        porGuardar.push({
+          conceptoId: fila.conceptoId,
+          cantidadEjecutada: fila.cantidadEjecutada,
+          montoEjecutado: montoNuevo,
+          existenteId: actual?.id,
+          valorPrevio,
+          montoPrevio,
+        });
+      }
+      if (conflictos.length > 0) {
+        const usuarios = await tx.usuario.findMany({
+          where: { id: { in: conflictos.map((c) => c.guardadoPor).filter((x): x is string => Boolean(x)) } },
+          select: { id: true, nombre: true },
+        });
+        const nombre = new Map(usuarios.map((u) => [u.id, u.nombre]));
+        throw new ConflictoAvanceError(conflictos.map((c) => ({ ...c, guardadoPor: c.guardadoPor ? (nombre.get(c.guardadoPor) ?? null) : null })));
+      }
+
+      const versiones: Record<string, string> = Object.fromEntries(
+        actuales.map((a) => [a.conceptoId, versionAvance(a.updatedAt)])
+      );
+      if (porGuardar.length === 0) return { guardados: 0, versiones };
+
+      // Candado fino: un concepto que ya forma parte de un corte LIQUIDADO o
+      // con recibo firmado queda protegido aunque la semana esté abierta.
+      await verificarSemanaEditable(
+        proyectoId,
+        semana.id,
+        porGuardar.map((f) => f.conceptoId),
+        tx
+      );
+
+      // Pase 2: escribir + auditar agrupado en un puñado de sentencias
+      // (auditoría de rendimiento, agosto 2026, Etapa B). "Cualquier guardado
+      // regresa el registro a PENDIENTE" se conserva igual.
+      const paraCrear = porGuardar.filter((f) => !f.existenteId);
+      const paraActualizar = porGuardar.filter(
+        (f): f is typeof f & { existenteId: string } => f.existenteId !== undefined
+      );
       const auditorias: AuditoriaPendiente[] = [];
 
-      // Nuevo: una sola sentencia INSERT ... VALUES (...), (...), ... para
-      // todas las filas nuevas — createManyAndReturn regresa los ids
-      // generados, necesarios para auditar cada uno por separado después.
       if (paraCrear.length > 0) {
         const creados = await tx.avanceConcepto.createManyAndReturn({
           data: paraCrear.map((f) => ({
@@ -371,8 +441,9 @@ export async function guardarAvanceSemanal(
             registradoPorId: usuario.id,
             estatusAprobacion: "PENDIENTE",
           })),
-          select: { id: true, conceptoId: true },
+          select: { id: true, conceptoId: true, updatedAt: true },
         });
+        for (const c of creados) versiones[c.conceptoId] = versionAvance(c.updatedAt);
         const idPorConcepto = new Map(creados.map((c) => [c.conceptoId, c.id]));
         for (const f of paraCrear) {
           const id = idPorConcepto.get(f.conceptoId);
@@ -386,14 +457,9 @@ export async function guardarAvanceSemanal(
         }
       }
 
-      // Existente: una sola sentencia UPDATE ... FROM (VALUES ...) — Postgres
-      // actualiza cada fila con su propio valor de cantidad en un solo
-      // round-trip, en vez de N UPDATE separados. Los ids interpolados vienen
-      // de `existenteId` (ids ya resueltos server-side contra este proyecto/
-      // semana, nunca del input crudo del usuario) y cada valor pasa por el
-      // mecanismo de parámetros de Prisma (tagged template + Prisma.sql/
-      // Prisma.join) — nunca concatenación de texto, cero riesgo de
-      // inyección SQL.
+      // Existente: una sola sentencia UPDATE ... FROM (VALUES ...). Los ids
+      // vienen de `existenteId` (resueltos server-side) y cada valor pasa por
+      // parámetros de Prisma — nunca concatenación de texto.
       if (paraActualizar.length > 0) {
         const valores = Prisma.join(
           paraActualizar.map(
@@ -402,7 +468,7 @@ export async function guardarAvanceSemanal(
           ),
           ", "
         );
-        await tx.$executeRaw`
+        const actualizados = await tx.$queryRaw<{ conceptoId: string; updatedAt: Date }[]>`
           UPDATE avance_conceptos AS a
           SET
             "cantidadEjecutada" = v.cantidad,
@@ -414,7 +480,9 @@ export async function guardarAvanceSemanal(
             "updatedAt" = now()
           FROM (VALUES ${valores}) AS v(id, cantidad, monto)
           WHERE a.id = v.id
+          RETURNING a."conceptoId", a."updatedAt"
         `;
+        for (const a of actualizados) versiones[a.conceptoId] = versionAvance(a.updatedAt);
         for (const f of paraActualizar) {
           auditorias.push({
             entidadId: f.existenteId,
@@ -425,9 +493,6 @@ export async function guardarAvanceSemanal(
         }
       }
 
-      // Auditoría: un registro por concepto (nunca uno global) en una sola
-      // sentencia INSERT — mismo contenido que registrarAuditoria/Tx
-      // generarían fila por fila, solo agrupado.
       if (auditorias.length > 0) {
         await tx.registroAuditoria.createMany({
           data: auditorias.map((a) => ({
@@ -443,13 +508,13 @@ export async function guardarAvanceSemanal(
           })),
         });
       }
+
+      return { guardados: porGuardar.length, versiones };
     });
   } catch (error) {
-    // Carrera real: dos requests intentando CREAR (nunca antes capturado)
-    // avance para el mismo concepto+semana al mismo tiempo — el @@unique lo
-    // impide a nivel de base de datos, la segunda transacción completa se
-    // revierte (nunca una escritura parcial) y se le pide reintentar con
-    // datos frescos, en vez de pisar en silencio lo que la primera ya guardó.
+    // Defensivo: con el bloqueo por concepto dos capturas nuevas del mismo
+    // concepto ya no pueden chocar en el índice único; si ocurriera, la
+    // transacción completa se revierte (nunca una escritura parcial).
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       throw new ValidacionError(
         "Alguien más acaba de capturar avance para uno de estos conceptos en esta semana. Actualiza la página e intenta de nuevo."
@@ -457,8 +522,6 @@ export async function guardarAvanceSemanal(
     }
     throw error;
   }
-
-  return { guardados: porGuardar.length };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { Fragment, useActionState, useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Table, Thead, Tr, Th, Td } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ import {
   cambiarEstatusAprobacionAvanceAction,
   type AvanceFormState,
 } from "@/app/(proyecto)/control-de-obra/[id]/actions";
-import type { obtenerAvanceSemanal } from "@/lib/server/control-de-obra/avance";
+import type { ConflictoAvance, obtenerAvanceSemanal } from "@/lib/server/control-de-obra/avance";
 
 type Partidas = Awaited<ReturnType<typeof obtenerAvanceSemanal>>;
 type ConceptoConAvance = Partidas[number]["conceptos"][number];
@@ -112,12 +112,56 @@ function PartidaAvance({
   );
   const [valoresMonto, setValoresMonto] = useState<Record<string, string>>(baselineMonto);
 
-  const conceptosModificados = partida.conceptos.filter(
-    (c) =>
-      (valores[c.id] ?? "") !== (baseline[c.id] ?? "") ||
-      (valoresMonto[c.id] ?? "") !== (baselineMonto[c.id] ?? "")
+  // Protección contra sobrescrituras (diciembre 2026): la versión de cada
+  // concepto que el usuario vio al empezar a editarlo. Solo se envían los
+  // conceptos modificados, cada uno con su versión; si otra persona lo guardó
+  // mientras tanto, el servidor rechaza la partida completa y regresa lo
+  // guardado (conflictos), sin tocar lo que el usuario estaba capturando.
+  const [versiones, setVersiones] = useState<Record<string, string>>(() =>
+    Object.fromEntries(partida.conceptos.map((c) => [c.id, c.versionAvance]))
   );
+  const [conflictos, setConflictos] = useState<Record<string, ConflictoAvance>>({});
+
+  const esModificado = (id: string) =>
+    (valores[id] ?? "") !== (baseline[id] ?? "") || (valoresMonto[id] ?? "") !== (baselineMonto[id] ?? "");
+  const conceptosModificados = partida.conceptos.filter((c) => esModificado(c.id));
   const dirty = conceptosModificados.length > 0;
+
+  // Datos nuevos del servidor (otro guardado propio o de otra persona): los
+  // conceptos que el usuario NO está editando toman lo guardado y su versión.
+  // Los que sí está editando conservan su captura y la versión con la que
+  // empezó: si alguien más los cambió, el guardado lo detecta.
+  const [conceptosVistos, setConceptosVistos] = useState(partida.conceptos);
+  if (partida.conceptos !== conceptosVistos) {
+    setConceptosVistos(partida.conceptos);
+    const libres = partida.conceptos.filter((c) => !esModificado(c.id) && !conflictos[c.id]);
+    if (libres.length > 0) {
+      const cantidades = Object.fromEntries(libres.map((c) => [c.id, cantidadInicial(c)]));
+      const montos = Object.fromEntries(libres.map((c) => [c.id, montoInicial(c)]));
+      setBaseline((prev) => ({ ...prev, ...cantidades }));
+      setValores((prev) => ({ ...prev, ...cantidades }));
+      setBaselineMonto((prev) => ({ ...prev, ...montos }));
+      setValoresMonto((prev) => ({ ...prev, ...montos }));
+      setVersiones((prev) => ({ ...prev, ...Object.fromEntries(libres.map((c) => [c.id, c.versionAvance])) }));
+    }
+  }
+
+  // «Usar valor guardado»: descarta la captura de ese concepto y toma lo que
+  // otra persona guardó (queda sin cambios pendientes).
+  function usarValorGuardado(concepto: ConceptoConAvance, c: ConflictoAvance) {
+    const cantidad = c.cantidadGuardada > 0 ? new Prisma.Decimal(c.cantidadGuardada).toDecimalPlaces(3).toString() : "";
+    const monto = c.montoGuardado !== null ? String(c.montoGuardado) : montoDesdeCantidad(cantidad, precioDeCaptura(concepto));
+    setBaseline((prev) => ({ ...prev, [concepto.id]: cantidad }));
+    setValores((prev) => ({ ...prev, [concepto.id]: cantidad }));
+    setBaselineMonto((prev) => ({ ...prev, [concepto.id]: monto }));
+    setValoresMonto((prev) => ({ ...prev, [concepto.id]: monto }));
+    setVersiones((prev) => ({ ...prev, [concepto.id]: c.version }));
+    setConflictos((prev) => {
+      const siguiente = { ...prev };
+      delete siguiente[concepto.id];
+      return siguiente;
+    });
+  }
 
   useEffect(() => {
     marcarPartida(partida.id, dirty);
@@ -139,6 +183,14 @@ function PartidaAvance({
     if (state?.guardados !== undefined && !state.error) {
       setBaseline(valores);
       setBaselineMonto(valoresMonto);
+      setVersiones((prev) => ({ ...prev, ...state.versiones }));
+      setConflictos({});
+    } else if (state?.conflictos?.length) {
+      // No se guardó nada. La captura se conserva; se muestra lo guardado y
+      // se toma su versión: volver a guardar, ya revisado, sí procede.
+      const nuevos = state.conflictos;
+      setConflictos((prev) => ({ ...prev, ...Object.fromEntries(nuevos.map((c) => [c.conceptoId, c])) }));
+      setVersiones((prev) => ({ ...prev, ...Object.fromEntries(nuevos.map((c) => [c.conceptoId, c.version])) }));
     }
   }
 
@@ -217,6 +269,10 @@ function PartidaAvance({
                       concepto={concepto}
                       valor={valores[concepto.id] ?? ""}
                       valorMonto={valoresMonto[concepto.id] ?? ""}
+                      modificado={esModificado(concepto.id)}
+                      version={versiones[concepto.id] ?? ""}
+                      conflicto={conflictos[concepto.id] ?? null}
+                      onUsarGuardado={(c) => usarValorGuardado(concepto, c)}
                       onCambiar={(v) => actualizarValor(concepto.id, v)}
                       onCambiarMonto={(v) => actualizarMonto(concepto.id, v)}
                       puedeAprobar={puedeAprobar}
@@ -261,6 +317,10 @@ function FilaConcepto({
   concepto,
   valor,
   valorMonto,
+  modificado,
+  version,
+  conflicto,
+  onUsarGuardado,
   onCambiar,
   onCambiarMonto,
   puedeAprobar,
@@ -271,6 +331,12 @@ function FilaConcepto({
   concepto: ConceptoConAvance;
   valor: string;
   valorMonto: string;
+  // Solo un concepto modificado lleva nombre en el formulario (se envía), con
+  // la versión que el usuario vio al empezar a editarlo.
+  modificado: boolean;
+  version: string;
+  conflicto: ConflictoAvance | null;
+  onUsarGuardado: (c: ConflictoAvance) => void;
   onCambiar: (nuevaCantidad: string) => void;
   onCambiarMonto: (nuevoMonto: string) => void;
   puedeAprobar: boolean;
@@ -324,8 +390,12 @@ function FilaConcepto({
   }
 
   return (
+    <Fragment>
     <Tr>
-      <Td className="align-top font-medium whitespace-pre-line">{concepto.descripcion}</Td>
+      <Td className="align-top font-medium whitespace-pre-line">
+        {concepto.descripcion}
+        {modificado && <input type="hidden" name={`version_${concepto.id}`} value={version} />}
+      </Td>
       <Td className="text-[var(--muted)]">{concepto.unidad}</Td>
       <Td className="text-right tabular-nums">{formatCantidad(concepto.cantidadTotal)}</Td>
       <Td className="text-right tabular-nums text-[var(--muted)]">
@@ -340,7 +410,7 @@ function FilaConcepto({
       <Td className="bg-[var(--brand)]/[0.02]">
         <input
           type="number"
-          name={`cantidad_${concepto.id}`}
+          name={modificado ? `cantidad_${concepto.id}` : undefined}
           min={0}
           step="0.001"
           value={valor}
@@ -364,7 +434,9 @@ function FilaConcepto({
                 lo usa como importe real del corte, en vez de recalcularlo
                 desde la cantidad ya redondeada a 3 decimales (evita perder
                 centavos frente a lo que el contratista realmente pidió). */}
-            <input type="hidden" name={`monto_${concepto.id}`} value={montoAEnviar(concepto, valor, valorMonto)} />
+            {modificado && (
+              <input type="hidden" name={`monto_${concepto.id}`} value={montoAEnviar(concepto, valor, valorMonto)} />
+            )}
             <input
               type="text"
               inputMode="decimal"
@@ -436,6 +508,31 @@ function FilaConcepto({
         </div>
       </Td>
     </Tr>
+    {conflicto && (
+      <Tr>
+        <Td colSpan={11} className="bg-amber-50 py-2.5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-amber-900">
+            <span>
+              <span className="font-medium">{conflicto.guardadoPor ?? "Otra persona"}</span> guardó{" "}
+              <span className="font-semibold tabular-nums">{formatCantidad(conflicto.cantidadGuardada)} {concepto.unidad}</span>
+              {conflicto.montoGuardado !== null && <> ({formatMoney(conflicto.montoGuardado)})</>}
+              {conflicto.estatusAprobacion !== "PENDIENTE" && <> · {conflicto.estatusAprobacion === "APROBADO" ? "aprobado" : "rechazado"}</>}{" "}
+              el {new Date(conflicto.guardadoEn).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" })}. Tu captura:{" "}
+              <span className="font-semibold tabular-nums">{valor === "" ? "0" : formatCantidad(Number(valor))} {concepto.unidad}</span>.
+            </span>
+            <button
+              type="button"
+              onClick={() => onUsarGuardado(conflicto)}
+              className="font-medium text-[var(--brand)] hover:underline"
+            >
+              Usar valor guardado
+            </button>
+            <span className="text-amber-800/80">o vuelve a guardar para conservar tu captura.</span>
+          </div>
+        </Td>
+      </Tr>
+    )}
+    </Fragment>
   );
 }
 
