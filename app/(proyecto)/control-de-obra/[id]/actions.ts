@@ -26,6 +26,8 @@ import {
 import { puedeProponerContrato } from "@/lib/server/permisos";
 import {
   guardarAvanceSemanal,
+  ConflictoAvanceError,
+  type ConflictoAvance,
   cambiarEstatusAprobacionAvance,
 } from "@/lib/server/control-de-obra/avance";
 import {
@@ -223,10 +225,16 @@ export async function crearContratoAction(
   return undefined;
 }
 
-export type AvanceFormState = { error?: string; guardados?: number } | undefined;
+// versiones: la versión vigente de cada concepto enviado tras guardar (la
+// pantalla la usa como nueva base). conflictos: lo que otra persona guardó en
+// esos conceptos; con conflictos no se guardó nada de la partida.
+export type AvanceFormState =
+  | { error?: string; guardados?: number; versiones?: Record<string, string>; conflictos?: ConflictoAvance[] }
+  | undefined;
 
 const PREFIJO_CANTIDAD = "cantidad_";
 const PREFIJO_MONTO = "monto_";
+const PREFIJO_VERSION = "version_";
 
 export async function guardarAvanceAction(
   proyectoId: string,
@@ -244,6 +252,13 @@ export async function guardarAvanceAction(
       .filter(([nombre]) => nombre.startsWith(PREFIJO_MONTO))
       .map(([nombre, valor]) => [nombre.slice(PREFIJO_MONTO.length), valor])
   );
+  // La pantalla solo manda los conceptos modificados, cada uno con la
+  // versión que el usuario vio al empezar a editarlo ("" = no existía).
+  const versionPorConcepto = new Map(
+    [...formData.entries()]
+      .filter(([nombre]) => nombre.startsWith(PREFIJO_VERSION))
+      .map(([nombre, valor]) => [nombre.slice(PREFIJO_VERSION.length), typeof valor === "string" ? valor : ""])
+  );
 
   const filas = [...formData.entries()]
     .filter(([nombre]) => nombre.startsWith(PREFIJO_CANTIDAD))
@@ -254,6 +269,9 @@ export async function guardarAvanceAction(
         conceptoId,
         cantidadEjecutada: valor,
         montoEjecutado: monto && monto !== "" ? monto : undefined,
+        // Sin versión en el formulario = "" (no existía): nunca se omite la
+        // verificación desde la pantalla.
+        version: versionPorConcepto.get(conceptoId) ?? "",
       };
     });
 
@@ -261,13 +279,14 @@ export async function guardarAvanceAction(
   try {
     resultado = await guardarAvanceSemanal(usuario, proyectoId, { semanaId, filas });
   } catch (error) {
+    if (error instanceof ConflictoAvanceError) return { error: error.message, conflictos: error.conflictos };
     return { error: mensajeError(error) };
   }
 
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/avance`);
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/contratistas`);
   revalidatePath("/control-de-obra");
-  return { guardados: resultado.guardados };
+  return { guardados: resultado.guardados, versiones: resultado.versiones };
 }
 
 export async function cambiarEstatusAprobacionAvanceAction(
