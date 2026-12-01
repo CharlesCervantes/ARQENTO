@@ -521,7 +521,7 @@ function FilaConcepto({
               <span className="font-semibold tabular-nums">{formatCantidad(conflicto.cantidadGuardada)} {concepto.unidad}</span>
               {conflicto.montoGuardado !== null && <> ({formatMoney(conflicto.montoGuardado)})</>}
               {conflicto.estatusAprobacion !== "PENDIENTE" && <> · {conflicto.estatusAprobacion === "APROBADO" ? "aprobado" : "rechazado"}</>}{" "}
-              el {new Date(conflicto.guardadoEn).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" })}. Tu captura:{" "}
+              el {new Date(conflicto.guardadoEn).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" })} · Tu captura:{" "}
               <span className="font-semibold tabular-nums">{valor === "" ? "0" : formatCantidad(Number(valor))} {concepto.unidad}</span>.
             </span>
             <button
