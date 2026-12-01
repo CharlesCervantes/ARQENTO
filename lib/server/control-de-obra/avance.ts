@@ -630,7 +630,9 @@ export async function hayAvancePendiente(proyectoId: string): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 // Huella de lo que muestra Avance de obra para una obra y semana: cambia con
-// cualquier captura, edición, aprobación o rechazo de avance, con cerrar o
+// cualquier captura, edición, aprobación o rechazo de avance DE CUALQUIER
+// SEMANA de la obra (aprobar una semana anterior cambia «Anterior» y
+// «Acumulado» de la semana abierta), con cerrar o
 // reabrir la semana, con altas, bajas o ediciones de partidas y conceptos, y
 // con asignaciones de conceptos a contratistas (P.U. contratado).
 // Una sola consulta de solo lectura (conteos y fechas, sin importes). La
@@ -661,7 +663,7 @@ export async function obtenerVersionAvanceSemana(
     FROM avance_conceptos a
     JOIN conceptos c ON c.id = a."conceptoId"
     JOIN partidas p ON p.id = c."partidaId"
-    WHERE a."semanaId" = ${semanaId} AND p."proyectoId" = ${proyectoId}
+    WHERE p."proyectoId" = ${proyectoId}
   `;
   if (!fila || fila.semana !== 1) throw new RegistroNoEncontradoError("La semana");
   const t = (d: Date | null) => (d ? d.getTime().toString(36) : "-");

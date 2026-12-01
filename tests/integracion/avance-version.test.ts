@@ -71,6 +71,17 @@ describe("Versión de Avance de obra", () => {
     assert.notEqual(await version(), v4, "concepto nuevo");
   });
 
+  test("aprobar avance de una semana ANTERIOR mueve la versión de la semana abierta (cambia su Anterior/Acumulado)", async () => {
+    const anterior = await db.semana.create({ data: { empresaId: (await db.semana.findUniqueOrThrow({ where: { id: SEMANA } })).empresaId, numero: 40, anio: 2026, fechaInicio: new Date(Date.UTC(2026, 8, 28)), fechaFin: new Date(Date.UTC(2026, 9, 3)) } });
+    await av.guardarAvanceSemanal(admin, PROYECTO, { semanaId: anterior.id, filas: [{ conceptoId: X, cantidadEjecutada: 4, version: "" }] });
+    const v0 = await version();
+    const [antes] = await av.obtenerAvanceSemanal(admin, PROYECTO, { id: SEMANA, fechaInicio: new Date(Date.UTC(2026, 9, 5)) });
+    await av.cambiarEstatusAprobacionAvance(admin, X, anterior.id, "APROBADO");
+    const [despues] = await av.obtenerAvanceSemanal(admin, PROYECTO, { id: SEMANA, fechaInicio: new Date(Date.UTC(2026, 9, 5)) });
+    assert.deepEqual([antes.conceptos[0].anterior, despues.conceptos[0].anterior], [0, 4], "la semana abierta sí cambia");
+    assert.notEqual(await version(), v0, "y su versión también, para que la pantalla se actualice");
+  });
+
   test("un cambio en otra obra no mueve la versión de esta", async () => {
     const v0 = await version();
     const otra = await db.proyecto.create({ data: { empresaId: (await db.proyecto.findUniqueOrThrow({ where: { id: PROYECTO } })).empresaId, nombre: "Otra obra" } });
