@@ -45,6 +45,10 @@ export type FilaEstimacionDocumento = {
   cantidadEstaSemana: number;
   cantidadAcumulada: number;
   importeEstaSemana: number;
+  // Importe de la semana antes de administración/utilidad (P.U. base ×
+  // cantidad, o el importe fijado de la capa). El PDF de Cliente Priv. lo
+  // muestra aparte del cargo: Importe + Adm. = Total (importeEstaSemana).
+  importeEstaSemanaBase: number;
   importeAcumulado: number;
   cantidadPorEjercer: number;
   importePorEjercer: number;
@@ -94,6 +98,7 @@ function aFilaDocumento(f: FilaEstimacionCapa): FilaEstimacionDocumento {
     cantidadEstaSemana: f.cantidadEstaSemana,
     cantidadAcumulada: f.cantidadAcumulada,
     importeEstaSemana: f.importeEstaSemana,
+    importeEstaSemanaBase: f.importeEstaSemanaBase,
     importeAcumulado: f.importeAcumulado,
     cantidadPorEjercer: f.cantidadPorEjercer,
     importePorEjercer: f.importePorEjercer,

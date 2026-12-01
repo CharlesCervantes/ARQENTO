@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { importesBase, resumenPdfPrivado, tasasDeTrabajos, baseDeImporteCongelado } from "@/lib/control-de-obra/presentacion-estimacion-privada";
+import { importesBase, resumenPdfPrivado, tasasDeTrabajos, baseDeImporteCongelado, desgloseRenglonPrivado } from "@/lib/control-de-obra/presentacion-estimacion-privada";
 
 const CASO = {
   esquemaContractual: "ADMINISTRACION" as const,
@@ -67,5 +67,17 @@ describe("importes fijados por capa (cantidad estimada por capa)", () => {
     const [t] = tasasDeTrabajos([{ precioUnitarioBase: 5500, cantidadEstaSemana: 1, porcentajeAplicado: 12, importeEstaSemanaBase: 6000 }]);
     assert.equal(t.base, 6000);
     assert.equal(Math.round(t.monto), 720);
+  });
+
+  test("renglón del PDF privado: Importe, Adm. y Total por separado (JOR 4 × $950 al 18%)", () => {
+    // Caso real reportado: 4 × 950 = 3,800; Adm. 18% = 684; Total 4,484.
+    assert.deepEqual(desgloseRenglonPrivado({ importeEstaSemanaBase: 3800, importeEstaSemana: 4484 }), {
+      importe: 3800,
+      cargo: 684,
+      total: 4484,
+    });
+    // Con decimales flotantes, Importe + Adm. cuadra en centavos con el Total.
+    const d = desgloseRenglonPrivado({ importeEstaSemanaBase: 1000 / 3, importeEstaSemana: (1000 / 3) * 1.18 });
+    assert.equal(Math.round((d.importe + d.cargo) * 100), Math.round(d.total * 100));
   });
 });

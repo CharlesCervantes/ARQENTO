@@ -1,6 +1,6 @@
 import { Document, Page, View, Text, Image, StyleSheet } from "@react-pdf/renderer";
 import type { DatosDocumentoEstimacion } from "@/lib/server/control-de-obra/documentos-estimacion";
-import { resumenPdfPrivado } from "@/lib/control-de-obra/presentacion-estimacion-privada";
+import { desgloseRenglonPrivado, resumenPdfPrivado } from "@/lib/control-de-obra/presentacion-estimacion-privada";
 import { aplanarGastosCobrables } from "@/lib/control-de-obra/lineas-gasto-estimacion";
 
 // Documento @react-pdf/renderer del historial documental — se renderiza en
@@ -65,6 +65,7 @@ const styles = StyleSheet.create({
   colMonto: { flex: 1.3, textAlign: "right" },
   colEstado: { flex: 1, textAlign: "right" },
   colDescripcion: { flex: 3 },
+  colDescripcionAngosta: { flex: 2.6 },
   colUnidad: { flex: 1, textAlign: "center" },
   colCantidad: { flex: 1, textAlign: "right" },
   colPU: { flex: 1, textAlign: "right" },
@@ -284,9 +285,11 @@ function TablaExternas({ filas }: { filas: DatosDocumentoEstimacion["externas"] 
 function PaginaEstimacionSemanal({ datos }: { datos: DatosDocumentoEstimacion }) {
   const { estimacionSemanal: es } = datos;
   const esPrivado = datos.capa === "privado";
-  // Solo Cliente Priv.: P.U. va en base y el importe incluye el cargo.
+  // Solo Cliente Priv. con cargo: P.U. e Importe van en base y el cargo de
+  // cada renglón se muestra aparte (Importe + Adm. = Total).
   const abreviatura = es.esquemaContractual === "ADMINISTRACION" ? "Adm." : "Util.";
   const incluyeCargo = esPrivado && es.administracionTrabajos !== 0;
+  const colDescripcion = incluyeCargo ? styles.colDescripcionAngosta : styles.colDescripcion;
   return (
     <Page size="LETTER" style={styles.page}>
       <View style={styles.encabezado}>
@@ -306,21 +309,28 @@ function PaginaEstimacionSemanal({ datos }: { datos: DatosDocumentoEstimacion })
 
       <View style={styles.seccion}>
         <View style={styles.tablaEncabezado}>
-          <Text style={styles.colDescripcion}>Concepto</Text>
+          <Text style={colDescripcion}>Concepto</Text>
           <Text style={styles.colUnidad}>Unidad</Text>
-          <Text style={styles.colCantidad}>Cant. semana</Text>
-          <Text style={styles.colPU}>{incluyeCargo ? `P.U. sin ${abreviatura}` : "P.U."}</Text>
-          <Text style={styles.colImporte}>{incluyeCargo ? `Importe + ${abreviatura}` : "Importe"}</Text>
+          <Text style={styles.colCantidad}>Cantidad</Text>
+          <Text style={styles.colPU}>P.U.</Text>
+          <Text style={styles.colImporte}>Importe</Text>
+          {incluyeCargo && <Text style={styles.colImporte}>{abreviatura}</Text>}
+          {incluyeCargo && <Text style={styles.colImporte}>Total</Text>}
         </View>
-        {es.filas.map((f, i) => (
-          <View style={styles.tablaFila} key={i}>
-            <Text style={styles.colDescripcion}>{f.descripcionConcepto}</Text>
-            <Text style={styles.colUnidad}>{f.unidad}</Text>
-            <Text style={styles.colCantidad}>{formatCantidad(f.cantidadEstaSemana)}</Text>
-            <Text style={styles.colPU}>{formatMoney(f.precioUnitario)}</Text>
-            <Text style={styles.colImporte}>{formatMoney(f.importeEstaSemana)}</Text>
-          </View>
-        ))}
+        {es.filas.map((f, i) => {
+          const d = incluyeCargo ? desgloseRenglonPrivado(f) : null;
+          return (
+            <View style={styles.tablaFila} key={i}>
+              <Text style={colDescripcion}>{f.descripcionConcepto}</Text>
+              <Text style={styles.colUnidad}>{f.unidad}</Text>
+              <Text style={styles.colCantidad}>{formatCantidad(f.cantidadEstaSemana)}</Text>
+              <Text style={styles.colPU}>{formatMoney(f.precioUnitario)}</Text>
+              <Text style={styles.colImporte}>{formatMoney(d ? d.importe : f.importeEstaSemana)}</Text>
+              {d && <Text style={styles.colImporte}>{formatMoney(d.cargo)}</Text>}
+              {d && <Text style={styles.colImporte}>{formatMoney(d.total)}</Text>}
+            </View>
+          );
+        })}
       </View>
 
       {es.gastos.length > 0 && (
