@@ -29,11 +29,7 @@ import { MaterializarEstimacionHistorica } from "@/components/control-de-obra/ma
 import { Card } from "@/components/ui/card";
 import { DetalleExterna } from "@/components/control-de-obra/estimaciones-externas";
 import { obtenerDetalleEstimacionExterna } from "@/lib/server/control-de-obra/estimaciones-externas";
-import { EstimadoPrivadoSemana } from "@/components/control-de-obra/estimado-privado-semana";
-import {
-  obtenerEstimadosPrivadosSemana,
-  listarConceptosParaEstimadoPrivado,
-} from "@/lib/server/control-de-obra/estimado-privado";
+import Link from "next/link";
 import { puedeCapturarEstimadoPrivado } from "@/lib/server/permisos";
 import { etiquetaCargo, tasasDeTrabajos } from "@/lib/control-de-obra/presentacion-estimacion-privada";
 
@@ -115,16 +111,9 @@ export default async function ClientePrivadoEstimacionPage({
         conceptos: p.conceptos.map(aFilaTablaCapa),
       }));
 
-  // Captura privada independiente: semana no histórica y capa privada sin emitir.
-  const capturaPrivada =
-    puedeCapturarEstimadoPrivado(usuario) && !resumenCierre.historicoImportado
-      ? await Promise.all([
-          obtenerEstimadosPrivadosSemana(usuario, id, semana.id),
-          listarConceptosParaEstimadoPrivado(usuario, id),
-        ])
-      : null;
-  const capturaEditable =
-    !!capturaPrivada && (semanaCerrada ? congelado?.estimacion.estatus === "BORRADOR" : true);
+  // La captura del estimado privado de la semana vive ahora en Avance de
+  // obra (diciembre 2026); aquí solo se avisa dónde está.
+  const avisoCapturaPrivada = puedeCapturarEstimadoPrivado(usuario) && !resumenCierre.historicoImportado;
 
   const esquemaContractual = congelado?.estimacion.esquemaContractualUsado ?? proyecto.esquemaContractual;
 
@@ -261,14 +250,17 @@ export default async function ClientePrivadoEstimacionPage({
         </>
       )}
 
-      {capturaPrivada && (capturaEditable || capturaPrivada[0].length > 0) && (
-        <EstimadoPrivadoSemana
-          proyectoId={id}
-          semanaId={semana.id}
-          conceptos={capturaPrivada[1]}
-          estimados={capturaPrivada[0]}
-          editable={capturaEditable}
-        />
+      {avisoCapturaPrivada && (
+        <Card className="p-4 text-sm text-[var(--muted)]">
+          El estimado privado de la semana se captura en{" "}
+          <Link
+            href={`/control-de-obra/${id}/ejecucion/avance${fechaParam ? `?fecha=${fechaParam}` : ""}`}
+            className="font-medium text-[var(--brand)] hover:underline"
+          >
+            Avance de obra
+          </Link>{" "}
+          con la Vista privada.
+        </Card>
       )}
     </div>
   );

@@ -129,17 +129,18 @@ export async function crearPartidaAction(
 ): Promise<FormState> {
   const usuario = await requireSession();
   try {
-    const crear = puedeProponerContrato(usuario) ? proponerPartida : crearPartida;
-    await crear(usuario, proyectoId, {
+    const datos = {
       nombre: formData.get("nombre"),
       orden: formData.get("orden") || 0,
       icono: opcional(formData.get("icono")),
       color: opcional(formData.get("color")),
-    });
+    };
+    if (puedeProponerContrato(usuario)) await proponerPartida(usuario, proyectoId, datos);
+    else await crearPartida(usuario, proyectoId, datos, { soloPrivado: destinoSoloPrivado(formData) });
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/control-de-obra/${proyectoId}/contrato/general`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   return undefined;
 }
 
@@ -153,12 +154,29 @@ export async function crearConceptoAction(
   try {
     const datos = datosConceptoDeFormulario(formData);
     if (puedeProponerContrato(usuario)) await proponerConcepto(usuario, proyectoId, { partidaId }, datos);
-    else await crearConcepto(usuario, partidaId, datos);
+    else
+      await crearConcepto(usuario, partidaId, datos, {
+        soloPrivado: destinoSoloPrivado(formData),
+        precioUnitarioContratistaPrivado: opcional(formData.get("precioUnitarioContratistaPrivado")),
+      });
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/control-de-obra/${proyectoId}/contrato/general`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   return undefined;
+}
+
+// Con la Vista privada, el formulario pregunta «¿Para quién es?» (diciembre
+// 2026): la respuesta es obligatoria, no se supone ninguna. Sin la pregunta
+// (Vista privada apagada) siempre es general. El permiso real lo valida el
+// servidor (crearPartida/crearConcepto).
+function destinoSoloPrivado(formData: FormData): boolean {
+  if (formData.get("preguntaDestino") !== "1") return false;
+  const destino = formData.get("destino");
+  if (destino !== "general" && destino !== "privado") {
+    throw new ValidacionError("Elige si es para el contrato general o solo para privado.");
+  }
+  return destino === "privado";
 }
 
 function datosConceptoDeFormulario(formData: FormData) {
@@ -185,7 +203,7 @@ export async function proponerConceptoEnPropuestaAction(
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/control-de-obra/${proyectoId}/contrato/general`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   return undefined;
 }
 
@@ -340,7 +358,7 @@ export async function editarConceptoPrivadoAction(
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/control-de-obra/${proyectoId}/contrato/privado`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   return { guardado: true };
 }
 
@@ -473,8 +491,7 @@ export async function editarConceptoEstructuralAction(
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/control-de-obra/${proyectoId}/contrato/general`);
-  revalidatePath(`/control-de-obra/${proyectoId}/contrato/privado`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   return { guardado: true };
 }
 
@@ -501,8 +518,7 @@ export async function eliminarConceptoAction(
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/control-de-obra/${proyectoId}/contrato/general`);
-  revalidatePath(`/control-de-obra/${proyectoId}/contrato/privado`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/avance`);
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/contratistas`);
   return { resultado };
@@ -525,8 +541,7 @@ export async function eliminarPartidaAction(
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/control-de-obra/${proyectoId}/contrato/general`);
-  revalidatePath(`/control-de-obra/${proyectoId}/contrato/privado`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/avance`);
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/contratistas`);
   return resultado;
@@ -587,7 +602,7 @@ export async function cerrarSemanaAction(
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/avance`);
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/estimacion`);
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/control-contractual`);
-  revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/estimacion`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/control-contractual`);
   revalidatePath("/reporte-general");
   return { cerrado: true };
@@ -610,7 +625,7 @@ export async function reabrirSemanaAction(
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/avance`);
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/estimacion`);
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/control-contractual`);
-  revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/estimacion`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/control-contractual`);
   return { reabierta: true };
 }
@@ -706,7 +721,7 @@ export async function emitirEstimacionAction(
   }
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/estimacion`);
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/control-contractual`);
-  revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/estimacion`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/control-contractual`);
   return { emitida: true };
 }
@@ -733,7 +748,7 @@ export async function guardarEstimadoPrivadoAction(
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/estimacion`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   return { guardado: true };
 }
 
@@ -747,7 +762,7 @@ export async function eliminarEstimadoPrivadoAction(
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/estimacion`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   return undefined;
 }
 
@@ -771,7 +786,7 @@ export async function configurarIvaEstimacionAction(
     return { error: mensajeError(error) };
   }
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/estimacion`);
-  revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/estimacion`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   return { guardado: true };
 }
 
@@ -790,7 +805,7 @@ export async function materializarEstimacionHistoricaAction(
     const resultado = await materializarEstimacionHistorica(usuario, proyectoId, semanaId);
     revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/estimacion`);
     revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/control-contractual`);
-    revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/estimacion`);
+    revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
     revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/control-contractual`);
     return { generada: true, yaExistia: resultado.yaExistia };
   } catch (error) {

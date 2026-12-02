@@ -1142,6 +1142,10 @@ model Partida {
   // Conceptos, septiembre 2026).
   estatus EstatusPartida @default(ACTIVA)
 
+  // Partida solo privada (diciembre 2026): mismo criterio que
+  // Concepto.soloPrivado. Todo concepto que se crea en ella nace solo privado.
+  soloPrivado Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

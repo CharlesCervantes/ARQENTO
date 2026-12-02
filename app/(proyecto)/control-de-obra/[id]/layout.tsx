@@ -50,17 +50,10 @@ export default async function ProyectoLayout({
     ? await Promise.all([hayAvancePendiente(id), hayGastosPendientesRevision(id), hayPropuestasPendientes({ proyectoId: id })])
     : [false, false, false];
 
+  // Contrato General y Contrato General Priv. ya no son pestañas: su
+  // contenido vive en Avance de obra (diciembre 2026), y sus rutas viejas
+  // redirigen ahí.
   const grupos = [
-    {
-      label: "Contrato",
-      hrefActivo: `/control-de-obra/${id}/contrato`,
-      hijos: [
-        { href: `/control-de-obra/${id}/contrato/general`, label: "General", pendiente: propuestasPendientes },
-        ...(puedeVerPrivado
-          ? [{ href: `/control-de-obra/${id}/contrato/privado`, label: "Privado" }]
-          : []),
-      ],
-    },
     {
       label: "Ejecución",
       hrefActivo: `/control-de-obra/${id}/ejecucion`,
@@ -70,7 +63,7 @@ export default async function ProyectoLayout({
         {
           href: `/control-de-obra/${id}/ejecucion/avance`,
           label: "Avance de obra",
-          pendiente: avancePendiente,
+          pendiente: avancePendiente || propuestasPendientes,
         },
         { href: `/control-de-obra/${id}/ejecucion/contratistas`, label: "Contratistas" },
         {

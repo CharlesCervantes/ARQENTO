@@ -10,9 +10,15 @@ import {
   obtenerPartidasProyecto,
   obtenerPartidasProyectoPrivado,
   obtenerContratistasProyecto,
+  obtenerEstructuraContractual,
   asignarConcepto,
   crearContratoContratista,
+  crearPartida,
+  crearConcepto,
 } from "@/lib/server/control-de-obra/estructura-contractual";
+import { proponerConcepto } from "@/lib/server/control-de-obra/propuestas-contrato";
+import { obtenerCapaPrivadaAvance } from "@/lib/server/control-de-obra/avance-privado";
+import { SinPermisoError } from "@/lib/server/control-de-obra/proyectos";
 import { obtenerAvanceSemanal, guardarAvanceSemanal, cambiarEstatusAprobacionAvance } from "@/lib/server/control-de-obra/avance";
 import { obtenerEstimacionSemanalEnVivo } from "@/lib/server/control-de-obra/estimacion-cliente";
 import { calcularMontoContrato } from "@/lib/server/control-de-obra/financiero-cliente";
@@ -129,5 +135,51 @@ describe("Concepto solo privado", () => {
     // General: solo el muro (10 × 100 + 15 %). Privado: muro (10 × 120) + mobiliario (1 × 1000), + 15 %.
     assert.equal(Math.round(await calcularMontoContrato(PROYECTO, "ADMINISTRACION", porcentajes, "operativo")), 1150);
     assert.equal(Math.round(await calcularMontoContrato(PROYECTO, "ADMINISTRACION", porcentajes, "privado")), 2530);
+  });
+
+  test("partida solo privada: exige Vista privada y el Supervisor no la ve en ninguna parte", async () => {
+    await assert.rejects(crearPartida(adminSinVista, PROYECTO, { nombre: "Mobiliario" }, { soloPrivado: true }), SinPermisoError);
+    const partida = await crearPartida(admin, PROYECTO, { nombre: "Mobiliario" }, { soloPrivado: true });
+    assert.equal(partida.soloPrivado, true);
+
+    const nombres = (ps: { nombre: string }[]) => ps.map((p) => p.nombre);
+    assert.ok(!nombres(await obtenerAvanceSemanal(supervisor, PROYECTO, semana41)).includes("Mobiliario"));
+    assert.ok(!nombres((await obtenerEstructuraContractual(supervisor, PROYECTO)).partidas).includes("Mobiliario"));
+    assert.ok(!nombres((await obtenerContratistasProyecto(supervisor, PROYECTO)).partidas).includes("Mobiliario"));
+    assert.ok(!nombres(await obtenerPartidasProyecto(admin, PROYECTO)).includes("Mobiliario"), "Contrato General tampoco");
+    assert.ok(!nombres(await obtenerAvanceSemanal(adminSinVista, PROYECTO, semana41)).includes("Mobiliario"));
+    assert.ok(nombres(await obtenerAvanceSemanal(admin, PROYECTO, semana41)).includes("Mobiliario"));
+
+    // El Supervisor no puede proponer en ella ni un Admin sin Vista privada crear ahí.
+    await assert.rejects(proponerConcepto(supervisor, PROYECTO, { partidaId: partida.id }, { descripcion: "x", unidad: "PZA", cantidadContratada: 1 }), /partida/i);
+    await assert.rejects(crearConcepto(adminSinVista, partida.id, { descripcion: "x", unidad: "PZA", cantidadContratada: 1 }), /partida/i);
+
+    // Todo concepto en ella nace solo privado y necesita su P.U. privado.
+    await assert.rejects(crearConcepto(admin, partida.id, { descripcion: "Mesa", unidad: "PZA", cantidadContratada: 2, precioUnitarioContratista: 800 }), /P\.U\. privado/);
+    const mesa = await crearConcepto(admin, partida.id, { descripcion: "Mesa", unidad: "PZA", cantidadContratada: 2, precioUnitarioContratista: 800 }, { precioUnitarioContratistaPrivado: 1200 });
+    assert.equal(mesa.soloPrivado, true);
+    assert.equal(Number(mesa.precioUnitarioContratistaPrivado), 1200);
+  });
+
+  test("concepto solo privado en partida general: exige Vista privada", async () => {
+    const partida = await db.partida.findFirstOrThrow({ where: { proyectoId: PROYECTO, soloPrivado: false } });
+    const datos = { descripcion: "Cancel", unidad: "PZA", cantidadContratada: 1, precioUnitarioContratista: 300 };
+    await assert.rejects(crearConcepto(adminSinVista, partida.id, datos, { soloPrivado: true, precioUnitarioContratistaPrivado: 500 }), SinPermisoError);
+    await assert.rejects(crearConcepto(adminSinVista, partida.id, datos, { precioUnitarioContratistaPrivado: 500 }), SinPermisoError);
+    const cancel = await crearConcepto(admin, partida.id, datos, { soloPrivado: true, precioUnitarioContratistaPrivado: 500 });
+    assert.equal(cancel.soloPrivado, true);
+    const general = await crearConcepto(admin, partida.id, { ...datos, descripcion: "Cancel general" });
+    assert.equal(general.soloPrivado, false);
+    assert.ok(!(await obtenerAvanceSemanal(supervisor, PROYECTO, semana41)).flatMap((p) => p.conceptos).some((c) => c.id === cancel.id));
+  });
+
+  test("la capa privada de Avance solo sale con Vista privada", async () => {
+    await assert.rejects(obtenerCapaPrivadaAvance(supervisor, PROYECTO), SinPermisoError);
+    await assert.rejects(obtenerCapaPrivadaAvance(adminSinVista, PROYECTO), SinPermisoError);
+    const capa = await obtenerCapaPrivadaAvance(admin, PROYECTO);
+    assert.equal(capa.porConcepto[NORMAL].precioUnitario, 120);
+    assert.equal(capa.porConcepto[PRIVADO].precioUnitario, 1000);
+    assert.equal(capa.porConcepto[NORMAL].porcentajeAplicado, 15);
+    assert.equal(Math.round(capa.montoContratoPrivado), 2530);
   });
 });
