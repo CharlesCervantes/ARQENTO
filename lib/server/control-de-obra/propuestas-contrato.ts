@@ -116,6 +116,8 @@ export async function aprobarPropuesta(usuario: UsuarioSesion, proyectoId: strin
       data: {
         partidaId: partida.id, descripcion: p.descripcion, unidad: p.unidad!, cantidadContratada: p.cantidad!,
         precioUnitarioContratista: p.precioUnitarioContratista, precioUnitarioMateriales: p.precioUnitarioMateriales,
+        // Quién lo propuso y quién lo aprobó (diciembre 2026).
+        creadoPorId: p.solicitadoPorId, resueltoPorId: usuario.id, resueltoEn: new Date(),
       },
     });
     await registrarAuditoriaTx(tx, { empresaId, usuarioId: usuario.id, entidad: "Concepto", entidadId: concepto.id, accion: "CREAR", valorNuevo: { ...concepto, propuestaId: p.id, solicitadoPorId: p.solicitadoPorId } });

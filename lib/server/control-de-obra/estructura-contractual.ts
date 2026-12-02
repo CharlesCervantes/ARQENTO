@@ -116,6 +116,17 @@ export async function obtenerEstructuraContractual(
 // Indirectos/Herramienta/%/precio comercial. La protección de lo privado se
 // aplica aquí, en el select de la consulta — no solo ocultando columnas en el
 // componente (sección 49.6/49.9 de la documentación de negocio).
+// Icono y color de cada partida, por nombre (Cliente y Cliente Priv.,
+// diciembre 2026). Nada privado: solo la presentación de la partida.
+export async function iconosDePartidas(usuario: UsuarioSesion, proyectoId: string) {
+  await obtenerProyecto(usuario, proyectoId);
+  const partidas = await db.partida.findMany({
+    where: { proyectoId, estatus: "ACTIVA" },
+    select: { nombre: true, icono: true, color: true },
+  });
+  return Object.fromEntries(partidas.map((p) => [p.nombre, { icono: p.icono, color: p.color }]));
+}
+
 export async function obtenerPartidasProyecto(
   usuario: UsuarioSesion,
   proyectoId: string
@@ -635,7 +646,7 @@ export async function obtenerConceptoDetalle(usuario: UsuarioSesion, conceptoId:
   // propósito para que abrir el modal desde una pestaña nunca muestre eventos
   // de la otra (decisión de sesión, agosto 2026, misma regla que ya aplicaba
   // a qué se puede editar desde cada modo).
-  const [bitacoraOperativo, bitacoraPrivadaCompleta] = await Promise.all([
+  const [bitacoraRegistrada, bitacoraPrivadaCompleta, propuesta] = await Promise.all([
     db.registroAuditoria.findMany({
       where: { entidad: "Concepto", entidadId: conceptoId },
       orderBy: { createdAt: "desc" },
@@ -646,7 +657,33 @@ export async function obtenerConceptoDetalle(usuario: UsuarioSesion, conceptoId:
       orderBy: { createdAt: "desc" },
       include: { usuario: { select: { nombre: true } } },
     }),
+    // Concepto que nació de una propuesta del Supervisor (formato anterior).
+    db.propuestaContrato.findFirst({
+      where: { resultadoId: conceptoId, estatus: "APROBADA" },
+      select: { id: true, createdAt: true, solicitadoPor: { select: { nombre: true } } },
+    }),
   ]);
+
+  // Diciembre 2026: al aprobar una propuesta, la bitácora registraba solo
+  // «Creó el concepto» a nombre de quien aprobaba, y parecía que él lo había
+  // creado. Se muestra quién lo propuso (con la fecha de la propuesta) y que
+  // quien creó el registro aprobó esa propuesta. No se toca lo guardado.
+  type Entrada = (typeof bitacoraRegistrada)[number];
+  const bitacoraOperativo: Entrada[] = propuesta
+    ? [
+        ...bitacoraRegistrada.map((b) => (b.accion === "CREAR" ? ({ ...b, accion: "APROBAR_PROPUESTA" } as unknown as Entrada) : b)),
+        {
+          ...bitacoraRegistrada[bitacoraRegistrada.length - 1],
+          id: `propuesta-${propuesta.id}`,
+          accion: "PROPONER",
+          usuarioId: null,
+          usuario: { nombre: propuesta.solicitadoPor.nombre },
+          createdAt: propuesta.createdAt,
+          valorAnterior: null,
+          valorNuevo: null,
+        } as unknown as Entrada,
+      ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    : bitacoraRegistrada;
 
   const conAccesoPrivado = puedeVerContratoGeneralPrivado(usuario);
 

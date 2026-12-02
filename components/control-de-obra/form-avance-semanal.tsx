@@ -282,6 +282,8 @@ function PartidaAvance({
   // Con movimiento = lo guardado esta semana (en Priv., la cantidad privada).
   const conMovimiento = partida.conceptos.filter((c) => Number(cantidadInicialFila(c) || 0) > 0).length;
   const excedidos = partida.conceptos.filter((c) => c.contratadoSiSeAprueba !== null).length;
+  // Avance capturado esta semana que falta por aprobar (indicador naranja).
+  const porAprobarPartida = partida.conceptos.filter((c) => c.estatusAprobacion === "PENDIENTE" && c.estaSemana > 0).length;
 
   // Las partidas siempre empiezan cerradas (diciembre 2026); el indicador del
   // encabezado dice cuáles tienen movimiento. Después manda el usuario, y la
@@ -316,10 +318,18 @@ function PartidaAvance({
             {contrato.insigniasPorPartida[partida.id]}
           </span>
           <span className="flex items-center gap-3 text-xs text-[var(--muted)]">
+            {/* Naranja si al menos un avance de la partida falta por aprobar
+                (diciembre 2026); verde si todo lo capturado ya se aprobó. */}
             {conMovimiento > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-300">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1",
+                  porAprobarPartida > 0 ? "bg-orange-100 text-orange-800 ring-orange-300" : "bg-emerald-100 text-emerald-800 ring-emerald-300"
+                )}
+              >
+                <span className={cn("h-2 w-2 rounded-full", porAprobarPartida > 0 ? "bg-orange-500" : "bg-emerald-500")} />
                 {conMovimiento} con movimiento
+                {porAprobarPartida > 0 && ` · ${porAprobarPartida} por aprobar`}
               </span>
             )}
             {partida.conceptos.length} concepto

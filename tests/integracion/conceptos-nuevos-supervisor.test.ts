@@ -27,6 +27,7 @@ import { obtenerEstimacionSemanalEnVivo } from "@/lib/server/control-de-obra/est
 import { calcularDesgloseContrato } from "@/lib/server/control-de-obra/financiero-cliente";
 import { cerrarSemana } from "@/lib/server/control-de-obra/cierre-semana";
 import { SinPermisoError } from "@/lib/server/control-de-obra/proyectos";
+import { proponerConcepto, aprobarPropuesta } from "@/lib/server/control-de-obra/propuestas-contrato";
 import { usuarioDePrueba } from "../helpers/usuarios";
 import { EMPRESA, PROYECTO, SEMANA, admin, baseLimpiaConDatos, supervisor } from "./apoyo/base";
 
@@ -167,5 +168,18 @@ describe("Conceptos nuevos del Supervisor", () => {
     const privada = await db.partida.create({ data: { proyectoId: PROYECTO, nombre: "MOBILIARIO", soloPrivado: true } });
     await assert.rejects(crearConceptoSupervisor(supervisor, privada.id, { descripcion: "x", unidad: "PZA", cantidadContratada: 1 }), /partida/i);
     await assert.rejects(crearConceptoSupervisor(admin, partidaId, { descripcion: "x", unidad: "PZA", cantidadContratada: 1 }), SinPermisoError);
+  });
+
+  test("bitácora de un concepto que nació de una propuesta: quién la propuso y quién la aprobó", async () => {
+    const propuesta = await proponerConcepto(supervisor, PROYECTO, { partidaId }, { descripcion: "Salida de contacto", unidad: "SDA", cantidadContratada: 4, precioUnitarioContratista: 300 });
+    const { id } = await aprobarPropuesta(admin, PROYECTO, propuesta.id);
+    const c = await db.concepto.findUniqueOrThrow({ where: { id } });
+    assert.equal(c.creadoPorId, supervisor.id, "queda quién lo propuso");
+    assert.equal(c.resueltoPorId, admin.id);
+    const det = await obtenerConceptoDetalle(admin, id);
+    const acciones = det.bitacoraOperativo.map((b) => `${b.usuario?.nombre}:${b.accion}`);
+    assert.ok(acciones.includes("Supervisor Prueba:PROPONER"), acciones.join(", "));
+    assert.ok(acciones.includes("Admin Prueba:APROBAR_PROPUESTA"), acciones.join(", "));
+    assert.ok(!acciones.some((a) => a.endsWith(":CREAR")), "ya no dice que el que aprobó lo creó");
   });
 });

@@ -16,7 +16,7 @@ import {
 import { obtenerControlContractual } from "@/lib/server/control-de-obra/financiero-cliente";
 import { NavegacionSemana } from "@/components/control-de-obra/navegacion-semana";
 import { TablaEstimacion, type FilaTablaEstimacion } from "@/components/control-de-obra/tabla-estimacion";
-import { TablaGastosEstimacion } from "@/components/control-de-obra/tabla-gastos-estimacion";
+import { iconosDePartidas } from "@/lib/server/control-de-obra/estructura-contractual";
 import { ResumenEstimacionOperativa } from "@/components/control-de-obra/resumen-estimacion";
 import { ConfigurarIvaEstimacion } from "@/components/control-de-obra/configurar-iva-estimacion";
 import { EmitirEstimacion } from "@/components/control-de-obra/emitir-estimacion";
@@ -146,11 +146,11 @@ export default async function ClienteGeneralEstimacionPage({
         </Card>
       ) : (
         <>
-          <TablaEstimacion partidas={partidas} />
+          {/* Partidas → Gastos de obra / Materiales → ADITIVAS, todo cerrado. */}
+          <TablaEstimacion partidas={partidas} gastos={congelado ? congelado.gastos : preliminar.gastos} iconos={await iconosDePartidas(usuario, id)} />
 
           {congelado ? (
             <>
-              <TablaGastosEstimacion gastos={congelado.gastos} />
               <ResumenEstimacionOperativa
                 subtotalTrabajos={congelado.estimacion.subtotal}
                 gastosCobrables={congelado.estimacion.subtotalGastosCobrables}
@@ -186,7 +186,6 @@ export default async function ClienteGeneralEstimacionPage({
             // Semana abierta: avance + gastos cobrables que entrarían al
             // cerrar (mismos criterios que el cierre; solo lectura).
             <>
-              <TablaGastosEstimacion gastos={preliminar.gastos} />
               <ResumenEstimacionOperativa
                 subtotalTrabajos={preliminar.totales.subtotal}
                 gastosCobrables={preliminar.totales.subtotalGastosCobrables}

@@ -2,6 +2,7 @@ import { Card } from "@/components/ui/card";
 import { Table, Thead, Tr, Th, Td } from "@/components/ui/table";
 import { formatMoney } from "@/lib/dinero";
 import { aplanarGastosCobrables } from "@/lib/control-de-obra/lineas-gasto-estimacion";
+import { IconoPartida } from "@/components/control-de-obra/icono-partida";
 
 // Tabla plana de conceptos cobrables — cada línea de GastoObraDetalle
 // aparece directamente como fila (sin acordeón, sin "Ver detalle"), igual
@@ -18,20 +19,26 @@ export type FilaGastoTabla = {
 };
 
 export function TablaGastosEstimacion({ gastos }: { gastos: FilaGastoTabla[] }) {
-  if (gastos.length === 0) return null;
-
+  // Siempre visible, aunque la semana no tenga gastos cobrables: es la
+  // penúltima sección, antes de ADITIVAS (diciembre 2026).
   const lineas = aplanarGastosCobrables(gastos);
   const subtotal = lineas.reduce((t, l) => t + l.importe, 0);
 
+  // Cerrada al entrar y se abre con un clic (diciembre 2026), igual que las
+  // partidas.
   return (
     <Card className="enter overflow-hidden">
-      <div className="flex items-center justify-between px-5 py-4">
-        <span className="text-sm font-semibold text-[var(--foreground)]">Gastos de obra / Materiales</span>
-        <span className="text-xs text-[var(--muted)]">
-          Subtotal gastos{" "}
-          <span className="tabular-nums text-[var(--foreground)]">{formatMoney(subtotal)}</span>
+      <details>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 select-none [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-3">
+          <IconoPartida icono="carrito" color="amarillo" />
+          <span className="text-sm font-semibold text-[var(--foreground)]">Gastos de obra / Materiales</span>
         </span>
-      </div>
+        <span className="text-sm text-[var(--muted)]">
+          Subtotal gastos{" "}
+          <span className="text-base font-semibold tabular-nums text-[var(--foreground)]">{formatMoney(subtotal)}</span>
+        </span>
+      </summary>
       <div className="border-t border-[var(--border)]">
         <Table>
           <Thead>
@@ -44,6 +51,13 @@ export function TablaGastosEstimacion({ gastos }: { gastos: FilaGastoTabla[] }) 
             </Tr>
           </Thead>
           <tbody>
+            {lineas.length === 0 && (
+              <Tr>
+                <Td className="text-[var(--muted)]" colSpan={5}>
+                  Sin gastos cobrables esta semana.
+                </Td>
+              </Tr>
+            )}
             {lineas.map((l, i) => (
               <Tr key={i}>
                 <Td className="text-[var(--foreground)]">{l.descripcion}</Td>
@@ -70,6 +84,7 @@ export function TablaGastosEstimacion({ gastos }: { gastos: FilaGastoTabla[] }) 
           </tfoot>
         </Table>
       </div>
+      </details>
     </Card>
   );
 }
