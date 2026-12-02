@@ -87,6 +87,16 @@ describe("Concepto solo privado", () => {
     assert.deepEqual(await contratista(admin), [PRIVADO, NORMAL].sort());
   });
 
+  test("Avance de obra trae el nombre del contratista asignado (null sin contratista)", async () => {
+    const contrato = await crearContratoContratista(admin, PROYECTO, { nombreNuevoContratista: "Albañil ficticio", descripcion: "Prueba" });
+    await asignarConcepto(admin, contrato.id, { conceptoId: NORMAL });
+    const conceptos = (await obtenerAvanceSemanal(admin, PROYECTO, semana41)).flatMap((p) => p.conceptos);
+    assert.equal(conceptos.find((c) => c.id === NORMAL)!.nombreContratista, "Albañil ficticio");
+    assert.equal(conceptos.find((c) => c.id === PRIVADO)!.nombreContratista, null);
+    const delSupervisor = (await obtenerAvanceSemanal(supervisor, PROYECTO, semana41)).flatMap((p) => p.conceptos);
+    assert.equal(delSupervisor.find((c) => c.id === NORMAL)!.nombreContratista, "Albañil ficticio");
+  });
+
   test("sin permiso privado no se puede capturar avance ni asignarlo mandando su id", async () => {
     const r = await guardarAvanceSemanal(supervisor, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: PRIVADO, cantidadEjecutada: 0.5 }] });
     assert.equal(r.guardados, 0);
