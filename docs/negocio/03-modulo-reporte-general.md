@@ -215,6 +215,23 @@ estado de aprobación `Aprobado` — ya no se captura manualmente como en el Exc
 
 ---
 
+### 3.1 Pagos de semanas anteriores (diciembre 2026)
+
+Un pago de una semana anterior que sigue sin hacerse (aprobado y **pendiente
+de pago** o **pagado con puente**) se muestra también en la **semana actual**,
+con la etiqueta de su semana («de Semana 48 · 2026»).
+
+- **No se mueve ni se duplica:** sigue siendo de su semana y ahí se sigue
+  viendo.
+- **Liquidar desde la semana actual** liquida el original, y deja de aparecer.
+- **Totales:** no suma en los de la semana actual. Va aparte en la tarjeta
+  «Pendiente de semanas anteriores» y en el encabezado de cada obra
+  («+ $X de semanas anteriores»).
+- **Sin validar:** los pagos que el Supervisor capturó y nunca se validaron no
+  se arrastran.
+- Solo la semana en curso los recibe; al consultar una semana pasada se ve
+  como siempre.
+
 ## 4. Reglas de negocio confirmadas (acumuladas de sesiones anteriores + esta sesión)
 
 1. Los montos pueden cambiar entre la estimación inicial (lunes) y el pago final (viernes).

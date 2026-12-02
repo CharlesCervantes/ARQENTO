@@ -57,6 +57,8 @@ export function CierreSemanaAbierta({
         />
       </dl>
 
+      <ContratistasSemana contratistas={resumen.contratistasSemana} />
+
       {bloqueado && (
         <div className="mt-4 space-y-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
           {resumen.motivoBloqueo && (
@@ -97,6 +99,37 @@ export function CierreSemanaAbierta({
         />
       )}
     </Card>
+  );
+}
+
+// Contratistas que participan esta semana y cuánto recibirían por su avance
+// (diciembre 2026): lo aprobado, y aparte lo capturado por aprobar.
+export function ContratistasSemana({ contratistas }: { contratistas: ResumenCierreSemana["contratistasSemana"] }) {
+  if (contratistas.length === 0) return null;
+  const total = contratistas.reduce((t, c) => t + c.aprobado, 0);
+  const totalPorAprobar = contratistas.reduce((t, c) => t + c.porAprobar, 0);
+  return (
+    <div className="mt-5">
+      <p className="text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">Contratistas esta semana</p>
+      <ul className="mt-2 divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+        {contratistas.map((c) => (
+          <li key={c.beneficiarioProyectoId} className="flex items-center justify-between gap-4 px-3 py-2 text-sm">
+            <span className="font-medium text-[var(--foreground)]">{c.nombre}</span>
+            <span className="text-right tabular-nums">
+              <span className="font-semibold text-[var(--foreground)]">{formatMoney(c.aprobado)}</span>
+              {c.porAprobar > 0 && <span className="block text-[11px] text-amber-700">+ {formatMoney(c.porAprobar)} por aprobar</span>}
+            </span>
+          </li>
+        ))}
+        <li className="flex items-center justify-between gap-4 bg-black/[0.02] px-3 py-2 text-sm">
+          <span className="font-semibold text-[var(--foreground)]">Total de la semana</span>
+          <span className="text-right tabular-nums">
+            <span className="font-bold text-[var(--foreground)]">{formatMoney(total)}</span>
+            {totalPorAprobar > 0 && <span className="block text-[11px] text-amber-700">+ {formatMoney(totalPorAprobar)} por aprobar</span>}
+          </span>
+        </li>
+      </ul>
+    </div>
   );
 }
 

@@ -376,6 +376,11 @@ model Usuario {
   // `true` para que ningún usuario existente pierda acceso al migrar.
   vistaPrivadaActiva Boolean @default(true)
 
+  // Última vista elegida en Proyectos («tarjetas» | «lista»); null = la
+  // predeterminada. Se recuerda por usuario, en cualquier dispositivo
+  // (diciembre 2026).
+  vistaProyectos String?
+
   // true justo después de que Master (u otro flujo de alta) crea la cuenta
   // con una contraseña temporal generada por el sistema — mientras sea true,
   // el usuario solo puede acceder a /nueva-password (cambio obligatorio) o

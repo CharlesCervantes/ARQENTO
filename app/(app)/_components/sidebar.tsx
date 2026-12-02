@@ -37,7 +37,9 @@ type ModuloNav = {
 type GrupoProyecto = {
   label: string;
   hrefActivo: string;
-  hijos: { href: string; label: string; coincideSubrutas?: boolean; pendiente?: boolean }[];
+  // privado: pantallas privadas (Avance de obra Priv., Cliente Priv.), en
+  // naranja para distinguirlas (diciembre 2026).
+  hijos: { href: string; label: string; coincideSubrutas?: boolean; pendiente?: boolean; privado?: boolean }[];
 };
 
 type SidebarProps =
@@ -235,7 +237,10 @@ export function Sidebar(props: SidebarProps) {
                       <EnlaceProtegido
                         key={hijo.href}
                         href={hijo.href}
-                        className={cn(ESTILO_ITEM, activo ? ESTILO_ACTIVO : ESTILO_INACTIVO)}
+                        className={cn(
+                          ESTILO_ITEM,
+                          hijo.privado ? (activo ? ESTILO_ACTIVO_PRIVADO : ESTILO_INACTIVO_PRIVADO) : activo ? ESTILO_ACTIVO : ESTILO_INACTIVO
+                        )}
                       >
                         <span>{hijo.label}</span>
                         {hijo.pendiente && <PuntoPendiente />}
@@ -302,6 +307,8 @@ const ESTILO_ITEM =
   "flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]";
 const ESTILO_ACTIVO = "bg-[#1e2226] text-[#f3f4f5]";
 const ESTILO_INACTIVO = "text-[#4d5257] hover:bg-black/[0.04] hover:text-[var(--foreground)]";
+const ESTILO_ACTIVO_PRIVADO = "bg-orange-600 text-white";
+const ESTILO_INACTIVO_PRIVADO = "text-orange-700 hover:bg-orange-50 hover:text-orange-800";
 
 function IconoModulo({ clave }: { clave: string }) {
   const Icono = ICONO_MODULO[clave];

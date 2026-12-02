@@ -13,6 +13,7 @@ import {
   ProyectoNoEncontradoError,
 } from "@/lib/server/control-de-obra/proyectos";
 import { ValidacionError } from "@/lib/server/control-de-obra/proyectos";
+import { db } from "@/lib/server/db";
 
 // Sección «Administración interna» del formulario (JSON). Ausente = el
 // formulario no la mostró (sin permiso o tipo Oficina): no se toca nada.
@@ -22,6 +23,14 @@ function administracionInternaDesdeFormData(formData: FormData): string | undefi
 }
 
 export type FormState = { error?: string } | undefined;
+
+// Proyectos recuerda la última vista elegida (tarjetas/lista) por usuario
+// (diciembre 2026). Solo guarda una preferencia propia; no cambia nada más.
+export async function guardarVistaProyectosAction(vista: string): Promise<void> {
+  const usuario = await requireSession();
+  if (vista !== "tarjetas" && vista !== "lista") return;
+  await db.usuario.update({ where: { id: usuario.id }, data: { vistaProyectos: vista } });
+}
 
 function mensajeError(error: unknown): string {
   if (error instanceof z.ZodError) {

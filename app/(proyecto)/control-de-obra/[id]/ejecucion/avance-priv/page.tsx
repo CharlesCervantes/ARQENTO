@@ -13,7 +13,12 @@ import {
   puedeEliminarEstructuraContractual,
   puedeVerContratoGeneralPrivado,
   puedeResolverPropuestas,
+  puedeCerrarSemana,
+  puedeReabrirSemana,
+  puedeVerRecibosFinancieros,
 } from "@/lib/server/permisos";
+import { CierreSemanaAbierta } from "@/components/control-de-obra/cierre-semana-abierta";
+import { CierreSemanaCerrada } from "@/components/control-de-obra/cierre-semana-cerrada";
 import { NavegacionSemana } from "@/components/control-de-obra/navegacion-semana";
 import { FormAvanceSemanal, type ContratoEnAvance } from "@/components/control-de-obra/form-avance-semanal";
 import { FormNuevaPartida } from "@/components/control-de-obra/form-nueva-partida";
@@ -150,10 +155,33 @@ export default async function AvanceObraPrivPage({
       />
 
       {puedeAdministrar && (
-        <Card className="space-y-2 p-4">
-          <p className="text-xs text-amber-800">La partida que agregues aquí será solo privada.</p>
-          <FormNuevaPartida proyectoId={id} soloPrivado />
-        </Card>
+        <details>
+          <summary className="inline-flex w-fit cursor-pointer list-none items-center justify-center rounded-lg border border-amber-200 bg-[var(--surface)] px-4 py-2.5 text-sm font-medium text-[var(--foreground)] transition-colors duration-150 ease-out select-none hover:bg-amber-50 [&::-webkit-details-marker]:hidden">+ Agregar partida solo privada</summary>
+          <Card className="mt-3 space-y-2 p-4">
+            <p className="text-xs text-amber-800">La partida que agregues aquí será solo privada.</p>
+            <FormNuevaPartida proyectoId={id} soloPrivado />
+          </Card>
+        </details>
+      )}
+
+      {/* El mismo resumen de la semana que en Avance de obra (diciembre 2026). */}
+      {semanaCerrada ? (
+        <CierreSemanaCerrada
+          proyectoId={id}
+          semanaId={semana.id}
+          numeroSemana={semana.numero}
+          resumen={resumenCierre}
+          puedeReabrir={puedeReabrirSemana(usuario) && !resumenCierre.historicoImportado}
+          puedeVerRecibosFinancieros={puedeVerRecibosFinancieros(usuario)}
+        />
+      ) : (
+        <CierreSemanaAbierta
+          proyectoId={id}
+          semanaId={semana.id}
+          numeroSemana={semana.numero}
+          resumen={resumenCierre}
+          puedeCerrarSemana={puedeCerrarSemana(usuario)}
+        />
       )}
 
     </div>

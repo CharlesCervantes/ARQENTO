@@ -112,6 +112,7 @@ export default async function ReporteGeneralPage(
   const totalEntreSemana = todasLasObras.reduce((t, o) => t + o.totalEntreSemana, 0);
   const totalFinSemana = todasLasObras.reduce((t, o) => t + o.totalFinSemana, 0);
   const pendienteDePago = todasLasObras.reduce((t, o) => t + o.pendienteSemana, 0);
+  const pendienteAnteriores = todasLasObras.reduce((t, o) => t + o.pendienteAnteriores, 0);
 
   const totalProyectos = todasLasObras.reduce((t, o) => t + o.totalSemana, 0);
   const totalGastosEmpresa = resumenGastosEmpresa?.total ?? 0;
@@ -123,11 +124,13 @@ export default async function ReporteGeneralPage(
     return true;
   });
 
-  const conMovimientos = obrasFiltradas.filter((o) => o.totalSemana > 0);
+  // Una obra con pagos de semanas anteriores aún sin hacer cuenta como con
+  // movimiento: se ve en la semana actual.
+  const conMovimientos = obrasFiltradas.filter((o) => o.totalSemana > 0 || o.pendienteAnteriores > 0);
   // Los filtros de estatus solo tienen sentido sobre movimientos existentes.
   const sinMovimientos = estatusFiltro
     ? []
-    : obrasFiltradas.filter((o) => o.totalSemana === 0);
+    : obrasFiltradas.filter((o) => o.totalSemana === 0 && o.pendienteAnteriores === 0);
 
   const puedeLiquidar = puedeLiquidarPagos(usuario);
   const puedeVerRecibos = puedeVerRecibosFinancieros(usuario);
@@ -156,6 +159,7 @@ export default async function ReporteGeneralPage(
         totalEntreSemana={totalEntreSemana}
         totalFinSemana={totalFinSemana}
         pendienteDePago={pendienteDePago}
+        pendienteAnteriores={pendienteAnteriores}
       />
 
       <div className="space-y-3">

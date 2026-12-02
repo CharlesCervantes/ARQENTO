@@ -228,6 +228,18 @@ const ORIGEN_LABEL: Record<string, string> = {
   SALDO_TRASLADADO: "Saldo trasladado",
 };
 
+// Pago de una semana anterior que sigue sin hacerse (diciembre 2026): se ve
+// en la semana actual con su semana de origen; no suma en los totales de esta
+// semana.
+function EtiquetaSemanaAnterior({ deSemana }: { deSemana: string | null }) {
+  if (!deSemana) return null;
+  return (
+    <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-red-800 ring-1 ring-red-200">
+      de {deSemana}
+    </span>
+  );
+}
+
 function EtiquetaOrigen({ origen }: { origen: string | null }) {
   if (!origen || origen === "CORTE_CONTRATISTA") return null;
   return (
@@ -374,6 +386,11 @@ export function ObraCard({
             )}
           >
             {formatMoneyOrDash(obra.pendienteSemana)}
+            {obra.pendienteAnteriores > 0 && (
+              <span className="block text-[11px] font-medium text-red-700">
+                + {formatMoney(obra.pendienteAnteriores)} de semanas anteriores
+              </span>
+            )}
           </span>
           <span className="flex justify-end">
             <EstadoPagoBadge estatus={estadoProyecto} />
@@ -413,6 +430,7 @@ export function ObraCard({
                         <Tr key={fila.movimientoId ?? fila.id}>
                           <Td className="font-medium">
                             {fila.nombre}
+                            <EtiquetaSemanaAnterior deSemana={fila.deSemana} />
                             <EtiquetaOrigen origen={fila.origen} />
                           </Td>
                           <Td>
@@ -497,6 +515,7 @@ export function ObraCard({
                         <Tr key={fila.movimientoId ?? fila.id}>
                           <Td className="font-medium">
                             {fila.nombre}
+                            <EtiquetaSemanaAnterior deSemana={fila.deSemana} />
                             <EtiquetaOrigen origen={fila.origen} />
                           </Td>
                           <Td className="text-[var(--muted)]">
@@ -532,6 +551,7 @@ export function ObraCard({
                         <Tr key={fila.movimientoId ?? fila.id}>
                           <Td className="font-medium">
                             {fila.nombre}
+                            <EtiquetaSemanaAnterior deSemana={fila.deSemana} />
                             <EtiquetaOrigen origen={fila.origen} />
                           </Td>
                           <Td className="text-[var(--muted)]">

@@ -143,8 +143,10 @@ describe("Conceptos nuevos del Supervisor", () => {
     await editarConceptoEstructural(admin, c.id, { descripcion: "Resane con privado", unidad: "M2", cantidadContratada: 5, precioUnitarioContratista: 200 });
     const det = await obtenerConceptoDetalle(supervisor, c.id);
     const texto = JSON.stringify(det);
-    assert.ok(!texto.includes("999"), "ni el P.U. privado");
-    assert.ok(!/precioUnitarioContratistaPrivado":\s*\d/.test(texto));
+    // Se busca el campo, no el número: «999» puede salir por casualidad en
+    // una fecha (milisegundos).
+    assert.ok(!/"precioUnitarioContratistaPrivado":\s*"?\d/.test(texto), "ni el P.U. privado");
+    assert.ok(!/"porcentajeAdministracion":\s*"?12/.test(texto), "ni el %");
     assert.equal(det.bitacoraPrivado.length, 0);
     await assert.rejects(obtenerConceptoDetalle(supervisor, NORMAL), SinPermisoError);
   });

@@ -75,6 +75,10 @@ export type DetalleAdministracionInternaFila = {
 type CamposPago = {
   pago: DetallePagoFila;
   administracionInterna: DetalleAdministracionInternaFila | null;
+  // Pago de una semana anterior que sigue sin hacerse y se muestra en la
+  // semana actual (diciembre 2026): etiqueta de su semana, p. ej.
+  // "Semana 48 · 2026". null = movimiento de esta semana.
+  deSemana: string | null;
 };
 
 export type FilaContratista = CamposPago & {
@@ -154,12 +158,34 @@ export type ReporteObra = {
   // Suma de los movimientos en estatusPago PENDIENTE_PAGO (dinero que falta
   // por pagar esta semana; no incluye lo ya cubierto por fondo puente).
   pendienteSemana: number;
+  // Pagos de semanas anteriores aún sin hacer (pendiente o con puente) que se
+  // muestran en la semana actual; nunca entran en los totales de esta semana.
+  pendienteAnteriores: number;
 };
 
 export async function obtenerReporteSemana(
   empresaId: string,
-  semanaId: string
+  semanaId: string,
+  // Inyectable para pruebas. Solo la semana que contiene «hoy» recibe los
+  // pagos pendientes de semanas anteriores.
+  hoy: Date = new Date()
 ): Promise<ReporteObra[]> {
+  const semana = await db.semana.findFirst({ where: { id: semanaId, empresaId }, select: { fechaInicio: true } });
+  const esSemanaActual =
+    !!semana && hoy >= semana.fechaInicio && hoy < new Date(semana.fechaInicio.getTime() + 7 * 86_400_000);
+  // Pagos de semanas anteriores que siguen sin hacerse (diciembre 2026): se
+  // muestran en la semana actual con su semana de origen, sin moverlos. Al
+  // liquidarse dejan de aparecer. Pendientes de pago (rojo) y con puente
+  // (naranja); los sin validar no se arrastran.
+  const arrastrado = esSemanaActual
+    ? [
+        {
+          semana: { fechaInicio: { lt: semana!.fechaInicio } },
+          estatusAprobacion: "APROBADO" as const,
+          estatusPago: { in: ["PENDIENTE_PAGO" as const, "PAGADO_PUENTE" as const] },
+        },
+      ]
+    : [];
   const [proyectos, pagosHistoricos, contratosNuevaEstructura, pagadoReal] = await Promise.all([
     db.proyecto.findMany({
       where: { empresaId, estatus: { in: ["ACTIVO", "PAUSADO"] } },
@@ -168,16 +194,17 @@ export async function obtenerReporteSemana(
         beneficiarios: {
           // Una participación inactiva con movimientos esta semana también se
           // muestra: un pago real nunca debe quedar fuera de los totales.
-          where: { OR: [{ activo: true }, { movimientos: { some: { semanaId } } }] },
+          where: { OR: [{ activo: true }, { movimientos: { some: { semanaId } } }, ...arrastrado.map((a) => ({ movimientos: { some: a } }))] },
           orderBy: { beneficiario: { nombre: "asc" } },
           include: {
             beneficiario: { include: { proveedor: true } },
             movimientos: {
               // Un pago de administración interna cancelado (la persona salió
               // del reparto antes de pagarse) no se muestra; queda en bitácora.
-              where: { semanaId, NOT: { origen: "ADMINISTRACION_INTERNA", estatusAprobacion: "CANCELADO" } },
+              where: { OR: [{ semanaId }, ...arrastrado], NOT: { origen: "ADMINISTRACION_INTERNA", estatusAprobacion: "CANCELADO" } },
               orderBy: { createdAt: "asc" },
               include: {
+                semana: { select: { numero: true, anio: true } },
                 saldosTrasladados: { select: { semana: { select: { numero: true, anio: true } } }, orderBy: { createdAt: "asc" } },
                 pagoManualCoincidente: { select: { montoEntreSemana: true, montoFinSemana: true, estatusPago: true, fechaPago: true } },
                 movimientoOrigenSaldo: {
@@ -308,6 +335,7 @@ export async function obtenerReporteSemana(
           aCentavos(importeEnTotales({ importe: importeOriginal, montoPagado, estatusPago })) - aCentavos(montoEntreSemana)
         );
         const { pago, administracionInterna } = detallePago(movimiento, importeOriginal, montoPagado, reposicion);
+        const deSemana = movimiento && movimiento.semanaId !== semanaId ? etiquetaSemana(movimiento.semana) : null;
 
         if (bp.beneficiario.tipo === "CONTRATISTA") {
           // Fuente de verdad: si el contratista ya tiene ContratoContratista
@@ -357,6 +385,7 @@ export async function obtenerReporteSemana(
             reposicion,
             pago,
             administracionInterna,
+            deSemana,
           });
         } else if (bp.beneficiario.tipo === "PROVEEDOR") {
           proveedores.push({
@@ -373,6 +402,7 @@ export async function obtenerReporteSemana(
             reposicion,
             pago,
             administracionInterna,
+            deSemana,
           });
         } else {
           administracion.push({
@@ -390,23 +420,29 @@ export async function obtenerReporteSemana(
             reposicion,
             pago,
             administracionInterna,
+            deSemana,
           });
         }
       }
     }
 
+    // Totales de ESTA semana: los pagos arrastrados de semanas anteriores ya
+    // cuentan en su propia semana y aquí van aparte (pendienteAnteriores).
+    const propias = <T extends { deSemana: string | null }>(filas: T[]) => filas.filter((f) => f.deSemana === null);
+    const arrastradas = [...contratistas, ...proveedores, ...administracion].filter((f) => f.deSemana !== null);
     const totalEntreSemana =
-      sumaAprobadaPorGrupo(contratistas, "montoEntreSemana") +
-      sumaAprobadaPorGrupo(proveedores, "montoEntreSemana") +
-      sumaAprobadaPorGrupo(administracion, "montoEntreSemana");
+      sumaAprobadaPorGrupo(propias(contratistas), "montoEntreSemana") +
+      sumaAprobadaPorGrupo(propias(proveedores), "montoEntreSemana") +
+      sumaAprobadaPorGrupo(propias(administracion), "montoEntreSemana");
     const totalFinSemana =
-      sumaAprobadaPorGrupo(contratistas, "montoFinSemana") +
-      sumaAprobadaPorGrupo(proveedores, "montoFinSemana") +
-      sumaAprobadaPorGrupo(administracion, "montoFinSemana");
+      sumaAprobadaPorGrupo(propias(contratistas), "montoFinSemana") +
+      sumaAprobadaPorGrupo(propias(proveedores), "montoFinSemana") +
+      sumaAprobadaPorGrupo(propias(administracion), "montoFinSemana");
     const pendienteSemana =
-      sumaPendientePorGrupo(contratistas) +
-      sumaPendientePorGrupo(proveedores) +
-      sumaPendientePorGrupo(administracion);
+      sumaPendientePorGrupo(propias(contratistas)) +
+      sumaPendientePorGrupo(propias(proveedores)) +
+      sumaPendientePorGrupo(propias(administracion));
+    const pendienteAnteriores = arrastradas.reduce((t, f) => t + f.montoEntreSemana + f.montoFinSemana, 0);
 
     return {
       proyecto: {
@@ -422,6 +458,7 @@ export async function obtenerReporteSemana(
       totalFinSemana,
       totalSemana: totalEntreSemana + totalFinSemana,
       pendienteSemana,
+      pendienteAnteriores,
     };
   });
 }
@@ -447,7 +484,7 @@ function detallePago(
   importeOriginal: number,
   montoPagado: number | null,
   reposicion: ResumenReposicionFila | null
-): CamposPago {
+): Omit<CamposPago, "deSemana"> {
   if (!movimiento) {
     return {
       pago: { importeOriginal: 0, montoPagado: null, diferencia: null, saldoPendiente: 0, resultado: null, saldoTrasladado: null, trasladadoA: null, saldoDe: null },
