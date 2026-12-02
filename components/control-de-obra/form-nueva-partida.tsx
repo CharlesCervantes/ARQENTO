@@ -6,18 +6,17 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import { crearPartidaAction, type FormState } from "@/app/(proyecto)/control-de-obra/[id]/actions";
 import { ICONOS_PARTIDA, COLORES_PARTIDA } from "@/lib/control-de-obra/iconos-partida";
-import { PreguntaDestino } from "./pregunta-destino";
 
-// Con la Vista privada (`preguntarDestino`) pregunta si la partida es solo
-// para privado (diciembre 2026).
+// En Avance de obra Priv. (`soloPrivado`) toda partida nueva es solo privada,
+// sin preguntar (diciembre 2026).
 export function FormNuevaPartida({
   proyectoId,
   proponer = false,
-  preguntarDestino = false,
+  soloPrivado = false,
 }: {
   proyectoId: string;
   proponer?: boolean;
-  preguntarDestino?: boolean;
+  soloPrivado?: boolean;
 }) {
   const action = crearPartidaAction.bind(null, proyectoId);
   const [state, formAction, pending] = useActionState<FormState, FormData>(
@@ -26,14 +25,18 @@ export function FormNuevaPartida({
   );
   const [icono, setIcono] = useState<string | null>(null);
   const [color, setColor] = useState<string | null>(null);
-  const [destino, setDestino] = useState<"general" | "privado" | null>(null);
   const paleta = (color && COLORES_PARTIDA[color]) || COLORES_PARTIDA.gris;
 
   return (
     <form action={formAction} className="space-y-3">
       <input type="hidden" name="icono" value={icono ?? ""} />
       <input type="hidden" name="color" value={color ?? ""} />
-      {preguntarDestino && <PreguntaDestino que="partida" destino={destino} onCambiar={setDestino} />}
+      {soloPrivado && (
+        <>
+          <input type="hidden" name="preguntaDestino" value="1" />
+          <input type="hidden" name="destino" value="privado" />
+        </>
+      )}
 
       <div className="flex items-end gap-3">
         <div className="flex-1">

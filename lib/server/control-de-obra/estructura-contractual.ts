@@ -724,6 +724,33 @@ export async function editarConceptoPrivado(
   return concepto;
 }
 
+const PUPrivadoSchema = z.coerce.number().nonnegative("El P.U. no puede ser negativo.").nullable();
+
+// Avance de obra Priv. (diciembre 2026): un clic sobre el P.U. privado cambia
+// SOLO precioUnitarioContratistaPrivado — a diferencia de editarConceptoPrivado,
+// que escribe todos los campos privados que recibe. null = vuelve a heredar el
+// P.U. del contratista (Contrato General). Misma bitácora "ConceptoPrivado".
+export async function editarPUPrivado(usuario: UsuarioSesion, id: string, valorCrudo: unknown) {
+  if (!puedeVerContratoGeneralPrivado(usuario)) throw new SinPermisoError();
+  const empresaId = requerirAdmin(usuario);
+  const anterior = await db.concepto.findFirst({ where: { id, partida: { proyecto: { empresaId } } } });
+  if (!anterior) throw new RegistroNoEncontradoError("El concepto");
+  const valor = PUPrivadoSchema.parse(valorCrudo === "" || valorCrudo === undefined ? null : valorCrudo);
+  const data = { precioUnitarioContratistaPrivado: valor };
+  if (!huboCambios(anterior, data)) return anterior;
+  const concepto = await db.concepto.update({ where: { id }, data });
+  await registrarAuditoria({
+    empresaId,
+    usuarioId: usuario.id,
+    entidad: "ConceptoPrivado",
+    entidadId: concepto.id,
+    accion: "EDITAR",
+    valorAnterior: anterior,
+    valorNuevo: concepto,
+  });
+  return concepto;
+}
+
 const ESTATUS_CONCEPTO_VALIDOS: ConceptoEstatus[] = ["ACTIVO", "CANCELADO"];
 
 export async function cambiarEstatusConcepto(

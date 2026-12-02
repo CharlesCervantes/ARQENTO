@@ -28,6 +28,7 @@ import type { ConflictoAvance, obtenerAvanceSemanal } from "@/lib/server/control
 import type { PrivadoConceptoAvance } from "@/lib/server/control-de-obra/avance-privado";
 import { ModalEditarConcepto } from "./modal-editar-concepto";
 import { EtiquetaSoloPrivado } from "./etiqueta-solo-privado";
+import { CeldaPUPrivado } from "./celda-pu-privado";
 
 type Partidas = Awaited<ReturnType<typeof obtenerAvanceSemanal>>;
 type ConceptoConAvance = Partidas[number]["conceptos"][number];
@@ -37,12 +38,14 @@ function formatCantidad(valor: InstanceType<typeof Prisma.Decimal> | number): st
   return n.toLocaleString("es-MX", { maximumFractionDigits: 3 });
 }
 
-// Avance de obra como módulo único (diciembre 2026): además de capturar la
-// semana, aquí se edita el contrato. Todo lo de contrato llega armado desde
-// el servidor (page.tsx), que decide por rol y Vista privada qué se manda:
-// `privado` es null para quien no tiene permiso privado, nunca solo se oculta.
+// Avance de obra y Avance de obra Priv. (diciembre 2026): además de capturar
+// la semana, aquí se edita el contrato. Todo lo de contrato llega armado desde
+// el servidor (cada page.tsx), que decide por rol qué se manda: `privado` solo
+// existe en Avance de obra Priv. y para quien tiene permiso privado.
+// En Priv. el avance de los conceptos generales se ve heredado (se captura en
+// el normal); solo los conceptos solo privados se capturan y aprueban ahí.
 export type ContratoEnAvance = {
-  // P.U. privado por concepto (Vista privada) o null.
+  // P.U. privado por concepto (solo Avance de obra Priv.) o null.
   privado: Record<string, PrivadoConceptoAvance> | null;
   // Abrir el concepto para editarlo (Administrador/Director).
   puedeEditarConcepto: boolean;
@@ -403,8 +406,15 @@ function FilaConcepto({
 
   const precio = precioDeCaptura(concepto);
   const tienePrecio = precio !== null;
+  const modoPrivado = contrato.privado !== null;
   const privado = contrato.privado?.[concepto.id] ?? null;
   const [modal, setModal] = useState<"operativo" | "privado" | null>(null);
+  // En Avance de obra Priv. el avance de un concepto general se ve heredado:
+  // se captura y aprueba en el normal. Los solo privados sí se capturan aquí.
+  const filaSoloLectura = soloLectura || (modoPrivado && !concepto.soloPrivado);
+  // En Priv., el clic abre lo privado; lo estructural de un concepto general
+  // se edita en el normal, y el de uno solo privado con «Editar concepto».
+  const modalPrincipal = modoPrivado ? "privado" : "operativo";
 
   // Cantidad y Monto ahora viven en el padre (PartidaAvance) — cada input
   // maneja el otro explícitamente al cambiar, sin estado local propio que
@@ -447,23 +457,23 @@ function FilaConcepto({
         {contrato.puedeEditarConcepto ? (
           <button
             type="button"
-            onClick={() => setModal("operativo")}
-            title="Editar el concepto"
+            onClick={() => setModal(modalPrincipal)}
+            title={modoPrivado ? "Editar los datos privados del concepto" : "Editar el concepto"}
             className="text-left hover:text-[var(--brand)] hover:underline"
           >
-            {concepto.descripcion}
+            {privado?.descripcionPrivado ?? concepto.descripcion}
           </button>
         ) : (
-          concepto.descripcion
+          (privado?.descripcionPrivado ?? concepto.descripcion)
         )}
-        {concepto.soloPrivado && <EtiquetaSoloPrivado />}
-        {privado && contrato.puedeEditarConcepto && (
+        {modoPrivado && concepto.soloPrivado && <EtiquetaSoloPrivado />}
+        {modoPrivado && concepto.soloPrivado && contrato.puedeEditarConcepto && (
           <button
             type="button"
-            onClick={() => setModal("privado")}
-            className="mt-1 block text-[11px] font-medium text-amber-800 hover:underline"
+            onClick={() => setModal("operativo")}
+            className="mt-1 block text-[11px] font-medium text-[var(--brand)] hover:underline"
           >
-            Datos privados
+            Editar concepto (P.U. contratista, cantidad…)
           </button>
         )}
         {modificado && <input type="hidden" name={`version_${concepto.id}`} value={version} />}
@@ -488,24 +498,18 @@ function FilaConcepto({
           concepto.precioUnitarioContratistaContratado === null && <span className="block text-[11px]">Sin contratista</span>
         )}
       </Td>
-      {contrato.privado && (
+      {modoPrivado && (
         <Td className="bg-amber-50/40 text-right tabular-nums">
-          {privado ? (
-            <>
-              {formatMoney(privado.precioUnitario)}
-              {/* Sin acumulado privado aquí a propósito: el avance de Privado
-                  puede venir del estimado privado (no del físico), así que
-                  acumulado físico × P.U. Priv. daría una cifra falsa. El
-                  acumulado privado real está en Cliente Priv. */}
-              {privado.porcentajeAplicado !== null && privado.porcentajeAplicado !== 0 && (
-                <span className="block text-[11px] text-[var(--muted)]">
-                  + {privado.porcentajeAplicado.toLocaleString("es-MX", { maximumFractionDigits: 2 })} %
-                </span>
-              )}
-            </>
-          ) : (
-            "—"
-          )}
+          {/* Solo el P.U. privado: sin % ni acumulado. El % se aplica al
+              estimar (Cliente Priv.), no sube el P.U.; y el acumulado privado
+              puede venir del estimado privado, no del físico. */}
+          <CeldaPUPrivado
+            proyectoId={proyectoId}
+            conceptoId={concepto.id}
+            puPrivado={privado?.precioUnitarioPrivado ?? null}
+            puContratista={concepto.precioUnitarioContratista}
+            editable={contrato.puedeEditarConcepto}
+          />
         </Td>
       )}
       <Td className="text-right tabular-nums text-[var(--muted)]">
@@ -519,10 +523,10 @@ function FilaConcepto({
           step="0.001"
           value={valor}
           onChange={(e) => alCambiarCantidad(e.target.value)}
-          disabled={soloLectura}
+          disabled={filaSoloLectura}
           placeholder="0"
           className={cn(
-            soloLectura && "opacity-60",
+            filaSoloLectura && "opacity-60",
             "w-24 rounded-md border bg-[var(--surface)] px-2.5 py-1.5 text-right text-sm tabular-nums text-[var(--foreground)] transition-colors duration-150 ease-out focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/15",
             excede
               ? "border-red-300 focus:border-red-400"
@@ -560,10 +564,10 @@ function FilaConcepto({
               }}
               onBlur={() => setMontoEnfocado(false)}
               onChange={(e) => alCambiarMonto(e.target.value)}
-              disabled={soloLectura}
+              disabled={filaSoloLectura}
               placeholder="$0.00"
               className={cn(
-                soloLectura && "opacity-60",
+                filaSoloLectura && "opacity-60",
                 "w-28 rounded-md border bg-[var(--surface)] px-2.5 py-1.5 text-right text-sm tabular-nums text-[var(--foreground)] transition-colors duration-150 ease-out focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/15",
                 excede
                   ? "border-red-300 focus:border-red-400"
@@ -605,7 +609,7 @@ function FilaConcepto({
       <Td>
         <div className="space-y-1">
           <EstatusAprobacionAvanceBadge estatus={concepto.estatusAprobacion} />
-          {puedeAprobar && !soloLectura && concepto.estatusAprobacion === "PENDIENTE" && (
+          {puedeAprobar && !filaSoloLectura && concepto.estatusAprobacion === "PENDIENTE" && (
             <ControlesAprobacion
               proyectoId={proyectoId}
               conceptoId={concepto.id}
