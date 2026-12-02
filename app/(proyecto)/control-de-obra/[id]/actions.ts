@@ -20,11 +20,20 @@ import {
 import {
   aprobarPropuesta,
   proponerConcepto,
-  proponerPartida,
   rechazarPropuesta,
   retirarPropuesta,
 } from "@/lib/server/control-de-obra/propuestas-contrato";
 import { puedeProponerContrato } from "@/lib/server/permisos";
+import {
+  crearPartidaSupervisor,
+  crearConceptoSupervisor,
+  aprobarConceptoNuevo,
+  rechazarConceptoNuevo,
+  retirarConceptoNuevo,
+  aprobarPartidaNueva,
+  rechazarPartidaNueva,
+  retirarPartidaNueva,
+} from "@/lib/server/control-de-obra/conceptos-nuevos";
 import {
   guardarAvanceSemanal,
   ConflictoAvanceError,
@@ -136,7 +145,8 @@ export async function crearPartidaAction(
       icono: opcional(formData.get("icono")),
       color: opcional(formData.get("color")),
     };
-    if (puedeProponerContrato(usuario)) await proponerPartida(usuario, proyectoId, datos);
+    // El Supervisor agrega directo; queda por aprobar (diciembre 2026).
+    if (puedeProponerContrato(usuario)) await crearPartidaSupervisor(usuario, proyectoId, datos);
     else await crearPartida(usuario, proyectoId, datos, { soloPrivado: destinoSoloPrivado(formData) });
   } catch (error) {
     return { error: mensajeError(error) };
@@ -154,7 +164,8 @@ export async function crearConceptoAction(
   const usuario = await requireSession();
   try {
     const datos = datosConceptoDeFormulario(formData);
-    if (puedeProponerContrato(usuario)) await proponerConcepto(usuario, proyectoId, { partidaId }, datos);
+    // El Supervisor agrega directo; queda por aprobar (diciembre 2026).
+    if (puedeProponerContrato(usuario)) await crearConceptoSupervisor(usuario, partidaId, datos);
     else
       await crearConcepto(usuario, partidaId, datos, {
         soloPrivado: destinoSoloPrivado(formData),
@@ -165,6 +176,34 @@ export async function crearConceptoAction(
   }
   revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   return undefined;
+}
+
+// Partidas y conceptos nuevos del Supervisor (diciembre 2026): aprobar,
+// rechazar con motivo o retirar (quien lo agregó). El avance de un concepto
+// nuevo se aprueba con el concepto desde cambiarEstatusAprobacionAvanceAction.
+export async function resolverNuevoAction(
+  proyectoId: string,
+  tipo: "CONCEPTO" | "PARTIDA",
+  id: string,
+  decision: "APROBAR" | "RECHAZAR" | "RETIRAR",
+  motivo?: string
+): Promise<{ error?: string }> {
+  const usuario = await requireSession();
+  try {
+    if (tipo === "CONCEPTO") {
+      if (decision === "APROBAR") await aprobarConceptoNuevo(usuario, id);
+      else if (decision === "RECHAZAR") await rechazarConceptoNuevo(usuario, id, motivo);
+      else await retirarConceptoNuevo(usuario, id);
+    } else {
+      if (decision === "APROBAR") await aprobarPartidaNueva(usuario, id);
+      else if (decision === "RECHAZAR") await rechazarPartidaNueva(usuario, id, motivo);
+      else await retirarPartidaNueva(usuario, id);
+    }
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
+  return {};
 }
 
 // Con la Vista privada, el formulario pregunta «¿Para quién es?» (diciembre

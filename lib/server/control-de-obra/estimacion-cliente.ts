@@ -542,6 +542,8 @@ async function valorizarCapaEnVivo(
     // Un concepto solo privado nunca entra a Cliente General, aunque tenga
     // avance físico (diciembre 2026).
     if (params.capa === "OPERATIVO" && concepto.soloPrivado) continue;
+    // Lo que sigue por aprobar (Supervisor) no se estima en ninguna capa.
+    if (concepto.aprobacion !== "APROBADO") continue;
     const f: DetalleFisico = fisicoPorConcepto.get(conceptoId) ?? {
       conceptoId,
       partidaNombre: concepto.partida.nombre,

@@ -321,6 +321,10 @@ model Usuario {
   accesosObra             AccesoObra[]
   propuestasSolicitadas   PropuestaContrato[]    @relation("PropuestaSolicitada")
   propuestasResueltas     PropuestaContrato[]    @relation("PropuestaResuelta")
+  partidasCreadas         Partida[]              @relation("PartidaCreada")
+  partidasResueltas       Partida[]              @relation("PartidaResuelta")
+  conceptosCreados        Concepto[]             @relation("ConceptoCreado")
+  conceptosResueltos      Concepto[]             @relation("ConceptoResuelto")
 
   recibosGenerados       ReciboPago[] @relation("ReciboPagoGenerado")
   recibosEvidenciaSubida ReciboPago[] @relation("ReciboPagoEvidenciaSubida")
@@ -550,6 +554,18 @@ enum EsquemaContractual {
 enum TipoPropuestaContrato {
   PARTIDA
   CONCEPTO
+}
+
+// Partida o concepto que agrega el Supervisor desde Avance de obra (diciembre
+// 2026): existe de inmediato y se le puede capturar avance, pero queda
+// PENDIENTE hasta que Admin/Director lo aprueba (junto con su avance) o lo
+// rechaza. Mientras está pendiente no cuenta en el contrato, en contratistas
+// ni en estimaciones, y la semana no se puede cerrar. Lo que crea
+// Admin/Director nace APROBADO.
+enum EstatusAprobacionContrato {
+  APROBADO
+  PENDIENTE
+  RECHAZADO
 }
 
 enum EstatusPropuestaContrato {
@@ -1146,6 +1162,15 @@ model Partida {
   // Concepto.soloPrivado. Todo concepto que se crea en ella nace solo privado.
   soloPrivado Boolean @default(false)
 
+  // Aprobación de lo que agrega el Supervisor (ver EstatusAprobacionContrato).
+  aprobacion    EstatusAprobacionContrato @default(APROBADO)
+  creadoPor     Usuario?                  @relation("PartidaCreada", fields: [creadoPorId], references: [id])
+  creadoPorId   String?
+  resueltoPor   Usuario?                  @relation("PartidaResuelta", fields: [resueltoPorId], references: [id])
+  resueltoPorId String?
+  resueltoEn    DateTime?
+  motivoRechazo String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1208,6 +1233,15 @@ model Concepto {
   // Contratistas) solo lo ve quien tiene permiso privado. Ver
   // docs/negocio/02-control-de-obra.md, «Conceptos solo privados».
   soloPrivado Boolean @default(false)
+
+  // Aprobación de lo que agrega el Supervisor (ver EstatusAprobacionContrato).
+  aprobacion    EstatusAprobacionContrato @default(APROBADO)
+  creadoPor     Usuario?                  @relation("ConceptoCreado", fields: [creadoPorId], references: [id])
+  creadoPorId   String?
+  resueltoPor   Usuario?                  @relation("ConceptoResuelto", fields: [resueltoPorId], references: [id])
+  resueltoPorId String?
+  resueltoEn    DateTime?
+  motivoRechazo String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

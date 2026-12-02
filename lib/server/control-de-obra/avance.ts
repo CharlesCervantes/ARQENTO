@@ -3,7 +3,8 @@ import * as z from "zod";
 import { db } from "@/lib/server/db";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { registrarAuditoriaTx } from "@/lib/server/auditoria";
-import { puedeReportarAvance, puedeAdministrarProyectos, puedeAprobarExcedente, puedeVerContratoGeneralPrivado } from "@/lib/server/permisos";
+import { puedeReportarAvance, puedeAdministrarProyectos, puedeAprobarExcedente, puedeVerContratoGeneralPrivado, puedeResolverPropuestas } from "@/lib/server/permisos";
+import { aprobarConceptoPendienteTx } from "./conceptos-nuevos";
 import type { UsuarioSesion } from "@/lib/server/session";
 import type { EstatusAprobacionAvance } from "@/lib/generated/prisma/enums";
 import { SinPermisoError, ValidacionError, obtenerProyecto } from "./proyectos";
@@ -557,9 +558,17 @@ export async function cambiarEstatusAprobacionAvance(
 
   const avance = await db.avanceConcepto.findFirst({
     where: { conceptoId, semanaId, empresaId },
-    include: { concepto: { select: { partida: { select: { proyectoId: true } } } }, semana: { select: { id: true, fechaInicio: true } } },
+    include: { concepto: { select: { aprobacion: true, partida: { select: { proyectoId: true } } } }, semana: { select: { id: true, fechaInicio: true } } },
   });
   if (!avance) throw new RegistroNoEncontradoError("El avance de este concepto");
+  // Concepto nuevo del Supervisor (diciembre 2026): aprobar su avance aprueba
+  // también el concepto, en un solo paso, y solo lo hace Admin/Director. Para
+  // rechazarlo se rechaza el concepto (con motivo), no solo su avance.
+  const conceptoNuevo = avance.concepto.aprobacion === "PENDIENTE";
+  if (conceptoNuevo) {
+    if (!puedeResolverPropuestas(usuario)) throw new SinPermisoError();
+    if (nuevoEstatus === "RECHAZADO") throw new ValidacionError("Es un concepto nuevo: recházalo como concepto, con su motivo.");
+  }
 
   await verificarSemanaEditable(avance.concepto.partida.proyectoId, semanaId, [conceptoId]);
 
@@ -589,6 +598,8 @@ export async function cambiarEstatusAprobacionAvance(
         await ampliarContratadoTx(tx, { empresaId, usuarioId: usuario.id, proyectoId, conceptoId, semana: avance.semana, estaSemana, nuevoContratado });
       }
     }
+
+    if (conceptoNuevo) await aprobarConceptoPendienteTx(tx, usuario, empresaId, conceptoId);
 
     const actualizado = await tx.avanceConcepto.update({
       where: { id: avance.id },

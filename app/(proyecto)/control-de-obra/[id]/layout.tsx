@@ -13,6 +13,8 @@ import {
 } from "@/lib/server/control-de-obra/proyectos";
 import { hayAvancePendiente } from "@/lib/server/control-de-obra/avance";
 import { hayPropuestasPendientes } from "@/lib/server/control-de-obra/propuestas-contrato";
+import { contarContratoPorAprobar } from "@/lib/server/control-de-obra/conceptos-nuevos";
+import { db } from "@/lib/server/db";
 import { hayGastosPendientesRevision } from "@/lib/server/control-de-obra/gastos";
 import { DirtyAvanceProvider } from "@/components/control-de-obra/dirty-avance-context";
 import { AppShell } from "@/app/(app)/_components/app-shell";
@@ -47,7 +49,12 @@ export default async function ProyectoLayout({
   // criterio que en el sidebar global (solo quien puede aprobar).
   const puedeVerAlertas = puedeAdministrarProyectos(usuario);
   const [avancePendiente, gastosPendientes, propuestasPendientes] = puedeVerAlertas
-    ? await Promise.all([hayAvancePendiente(id), hayGastosPendientesRevision(id), hayPropuestasPendientes({ proyectoId: id })])
+    ? await Promise.all([
+        hayAvancePendiente(id),
+        hayGastosPendientesRevision(id),
+        // Propuestas del formato anterior o partidas/conceptos nuevos del Supervisor.
+        Promise.all([hayPropuestasPendientes({ proyectoId: id }), contarContratoPorAprobar(db, id)]).then(([a, b]) => a || b > 0),
+      ])
     : [false, false, false];
 
   // Contrato General y Contrato General Priv. ya no son pestañas: su

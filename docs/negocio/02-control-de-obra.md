@@ -16,8 +16,8 @@ pantallas. Sus rutas viejas (`/contrato/...`) redirigen a Avance de obra.
   - quien administra la obra (Administrador/Director) agrega y edita partidas
     y conceptos del contrato general: clic en el concepto para editarlo,
     «+ Agregar concepto» en cada partida y «+ Agregar partida» al final;
-  - el Supervisor sigue proponiendo y su propuesta queda por aprobar (hasta la
-    Entrega 3).
+  - el Supervisor también agrega partidas y conceptos (ver «Conceptos nuevos
+    del Supervisor»).
   - **Nunca muestra nada privado, ni con la Vista privada.**
 - **Arriba de las dos pantallas**, el mismo cuadro grande con las cifras de su
   capa: contrato sin administración, administración (% y monto), total,
@@ -50,6 +50,33 @@ pantallas. Sus rutas viejas (`/contrato/...`) redirigen a Avance de obra.
 - Todo lo privado se decide en el servidor: sin permiso privado no se consulta
   ni se manda. El resumen de cierre de semana tampoco muestra conceptos solo
   privados a quien no tiene ese permiso.
+
+### Conceptos nuevos del Supervisor (diciembre 2026)
+
+El Supervisor agrega partidas y conceptos desde Avance de obra con los mismos
+datos que tenía la propuesta (descripción, unidad, cantidad, P.U.). Existen de
+inmediato como **por aprobar** (`aprobacion = PENDIENTE`, con quién los
+agregó) y les puede capturar avance de la semana.
+
+- **Aprobar:** Administrador o Director, en un solo paso. Con avance, el
+  botón «Aprobar concepto y avance» aprueba los dos (con la misma regla de
+  excedente de siempre); sin avance, «Aprobar concepto». Antes pueden corregir
+  los datos con un clic en el concepto. Aprobar un concepto aprueba también su
+  partida si era nueva.
+- **Rechazar:** con motivo. El concepto queda cancelado y su avance rechazado;
+  la historia se conserva. Rechazar una partida nueva rechaza sus conceptos
+  pendientes (no si ya tiene alguno aprobado).
+- **Mientras está por aprobar:** no cuenta en el monto del contrato, no se
+  asigna a contratistas, no entra a Cliente General ni Cliente Priv. y la
+  semana no se puede cerrar. El aviso del menú de Avance de obra lo marca.
+- **El Supervisor** corrige o retira lo suyo solo mientras siga por aprobar.
+  Nunca agrega en una partida solo privada, y la bitácora que ve no trae
+  campos privados.
+- **Leyenda «Nuevo»:** Admin y Director la ven en los conceptos creados esa
+  semana (a la siguiente ya no sale). El botón «Nuevos esta semana (N)»
+  filtra lo nuevo y lo por aprobar, aunque no tenga avance.
+- Las propuestas del formato anterior que quedaban pendientes se siguen
+  resolviendo con sus botones de siempre; ya no se crean nuevas.
 
 ### Conceptos y partidas solo privados (diciembre 2026)
 
