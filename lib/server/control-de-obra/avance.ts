@@ -114,19 +114,22 @@ function numOrNull(valor: { toNumber(): number } | null): number | null {
   return valor === null ? null : valor.toNumber();
 }
 
+// `incluirSoloPrivado`: solo lo pide Avance de obra Priv. (diciembre 2026). El
+// Avance de obra normal nunca trae nada solo privado, ni al Administrador; y
+// aunque se pida, sin permiso privado no sale.
 export async function obtenerAvanceSemanal(
   usuario: UsuarioSesion,
   proyectoId: string,
-  semana: { id: string; fechaInicio: Date }
+  semana: { id: string; fechaInicio: Date },
+  { incluirSoloPrivado = false }: { incluirSoloPrivado?: boolean } = {}
 ) {
   await obtenerProyecto(usuario, proyectoId);
 
   // resolverContratistaPorConcepto no depende de conceptoIds (filtra por
   // proyectoId directamente) — va en la primera fase junto con partidas, no
   // en la segunda, donde tendría que esperar sin necesidad.
-  // Conceptos solo privados: solo para quien tiene permiso privado.
   const [partidas, resolucionContratista] = await Promise.all([
-    partidasConConceptosOperativo(proyectoId, { incluirSoloPrivado: puedeVerContratoGeneralPrivado(usuario) }),
+    partidasConConceptosOperativo(proyectoId, { incluirSoloPrivado: incluirSoloPrivado && puedeVerContratoGeneralPrivado(usuario) }),
     resolverContratistaPorConcepto(proyectoId),
   ]);
   const conceptoIds = partidas.flatMap((p) => p.conceptos.map((c) => c.id));

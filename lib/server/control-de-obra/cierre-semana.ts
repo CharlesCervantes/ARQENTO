@@ -3,7 +3,7 @@ import * as z from "zod";
 import { db } from "@/lib/server/db";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { registrarAuditoria, registrarAuditoriaTx as auditarTx } from "@/lib/server/auditoria";
-import { puedeCerrarSemana, puedeReabrirSemana } from "@/lib/server/permisos";
+import { puedeCerrarSemana, puedeReabrirSemana, puedeVerContratoGeneralPrivado } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
 import { SinPermisoError, ValidacionError, obtenerProyecto } from "./proyectos";
 import { RegistroNoEncontradoError } from "./estructura-contractual";
@@ -99,6 +99,7 @@ type LineaAvanceParaCierre = {
   contratoContratistaId: string | null;
   beneficiarioProyectoId: string | null;
   precioUnitarioContratista: number | null;
+  soloPrivado: boolean;
 };
 
 // Importe real de una línea de avance — el monto exacto capturado si existe,
@@ -130,6 +131,7 @@ async function obtenerLineasAvanceAprobado(
         select: {
           descripcion: true,
           unidad: true,
+          soloPrivado: true,
           // conceptoId es @unique en ContratoConcepto — a lo más una asignación.
           asignaciones: {
             select: {
@@ -158,6 +160,7 @@ async function obtenerLineasAvanceAprobado(
       contratoContratistaId: asignacion?.contratoContratista.id ?? null,
       beneficiarioProyectoId: asignacion?.contratoContratista.beneficiarioProyectoId ?? null,
       precioUnitarioContratista: asignacion ? Number(asignacion.precioUnitarioContratista) : null,
+      soloPrivado: a.concepto.soloPrivado,
     };
   });
 }
@@ -200,8 +203,14 @@ export async function obtenerResumenCierreSemana(
   semanaId: string
 ): Promise<ResumenCierreSemana> {
   await obtenerProyecto(usuario, proyectoId);
+  // Resumen que ve quien no tiene permiso privado (Supervisor incluido): sin
+  // conceptos solo privados — ni su descripción, ni en conteos o montos. El
+  // cierre real (cerrarSemana) sigue considerando todo.
+  const filtroConcepto = puedeVerContratoGeneralPrivado(usuario)
+    ? { partida: { proyectoId } }
+    : { partida: { proyectoId }, soloPrivado: false };
 
-  const [motivoBloqueo, cierre, conceptosConAvance, pendientes, lineas, cortes] = await Promise.all([
+  const [motivoBloqueo, cierre, conceptosConAvance, pendientes, lineasTodas, cortes] = await Promise.all([
     motivoBloqueoEstimaciones(db, proyectoId),
     db.cierreSemanaProyecto.findUnique({
       where: { proyectoId_semanaId: { proyectoId, semanaId } },
@@ -211,14 +220,14 @@ export async function obtenerResumenCierreSemana(
       },
     }),
     db.avanceConcepto.count({
-      where: { semanaId, cantidadEjecutada: { gt: 0 }, concepto: { partida: { proyectoId } } },
+      where: { semanaId, cantidadEjecutada: { gt: 0 }, concepto: filtroConcepto },
     }),
     db.avanceConcepto.count({
       where: {
         semanaId,
         estatusAprobacion: "PENDIENTE",
         cantidadEjecutada: { gt: 0 },
-        concepto: { partida: { proyectoId } },
+        concepto: filtroConcepto,
       },
     }),
     obtenerLineasAvanceAprobado(db, proyectoId, semanaId),
@@ -228,6 +237,7 @@ export async function obtenerResumenCierreSemana(
     }),
   ]);
 
+  const lineas = "soloPrivado" in filtroConcepto ? lineasTodas.filter((l) => !l.soloPrivado) : lineasTodas;
   const conceptosSinContratistaMap = new Map<string, string>();
   const beneficiariosInvolucrados = new Set<string>();
   let montoManoDeObraAprobado = 0;

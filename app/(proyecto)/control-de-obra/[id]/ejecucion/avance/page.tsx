@@ -14,19 +14,14 @@ import {
 import { obtenerResumenCierreSemana } from "@/lib/server/control-de-obra/cierre-semana";
 import { obtenerProyecto } from "@/lib/server/control-de-obra/proyectos";
 import { obtenerPropuestas } from "@/lib/server/control-de-obra/propuestas-contrato";
-import { obtenerCapaPrivadaAvance } from "@/lib/server/control-de-obra/avance-privado";
 import { calcularMontoContrato } from "@/lib/server/control-de-obra/financiero-cliente";
-import { obtenerEstimacionCliente } from "@/lib/server/control-de-obra/estimacion-cliente";
-import { obtenerEstimadosPrivadosSemana, listarConceptosParaEstimadoPrivado } from "@/lib/server/control-de-obra/estimado-privado";
 import {
   puedeAdministrarProyectos,
-  puedeCapturarEstimadoPrivado,
   puedeCerrarSemana,
   puedeEliminarEstructuraContractual,
   puedeProponerContrato,
   puedeReabrirSemana,
   puedeResolverPropuestas,
-  puedeVerContratoGeneralPrivado,
   puedeVerRecibosFinancieros,
 } from "@/lib/server/permisos";
 import { ResumenAvance } from "@/components/control-de-obra/resumen-avance";
@@ -38,7 +33,6 @@ import { FormNuevaPartida } from "@/components/control-de-obra/form-nueva-partid
 import { FormNuevoConcepto } from "@/components/control-de-obra/form-nuevo-concepto";
 import { BotonEliminarPartida } from "@/components/control-de-obra/boton-eliminar-partida";
 import { AccionesPropuesta, ConceptosPropuestos, EtiquetaPorAprobar } from "@/components/control-de-obra/propuestas-contrato";
-import { EstimadoPrivadoSemana } from "@/components/control-de-obra/estimado-privado-semana";
 import { Card } from "@/components/ui/card";
 import { AutoActualizarAvance } from "@/components/control-de-obra/auto-actualizar";
 import { formatMoney } from "@/lib/dinero";
@@ -49,10 +43,9 @@ const actualizacionAutomatica = () => process.env.AVANCE_ACTUALIZACION_AUTOMATIC
 
 const num = (v: { toNumber(): number } | null) => (v === null ? null : v.toNumber());
 
-// Avance de obra es el módulo único de la obra (diciembre 2026): captura de
-// la semana, contrato (partidas y conceptos) y, con la Vista privada, lo
-// privado. Todo lo privado se decide AQUÍ, en el servidor: sin permiso
-// privado no se consulta ni se manda (el Supervisor nunca lo recibe).
+// Avance de obra (diciembre 2026): captura de la semana y contrato general
+// (partidas y conceptos). NUNCA muestra nada privado, ni con la Vista privada:
+// eso vive en Avance de obra Priv. (ejecucion/avance-priv).
 export default async function AvanceObraPage({
   params,
   searchParams,
@@ -74,19 +67,17 @@ export default async function AvanceObraPage({
   const puedeEliminar = puedeEliminarEstructuraContractual(usuario);
   const puedeProponer = puedeProponerContrato(usuario);
   const puedeResolver = puedeResolverPropuestas(usuario);
-  const vistaPrivada = puedeVerContratoGeneralPrivado(usuario);
 
   // Semana compartida con toda la empresa (la misma entidad que Reporte
   // General) — no se crea un ciclo semanal independiente para este módulo.
   const semana = await obtenerOCrearSemana(usuario.empresa.id, parametroAFecha(fechaParam));
   const automatica = actualizacionAutomatica();
-  const [partidas, resumenCierre, version, proyecto, propuestas, capaPrivada] = await Promise.all([
+  const [partidas, resumenCierre, version, proyecto, propuestas] = await Promise.all([
     obtenerAvanceSemanal(usuario, id, semana),
     obtenerResumenCierreSemana(usuario, id, semana.id),
     automatica ? obtenerVersionAvanceSemana(usuario, id, semana.id) : Promise.resolve(null),
     obtenerProyecto(usuario, id),
     obtenerPropuestas(usuario, id),
-    vistaPrivada ? obtenerCapaPrivadaAvance(usuario, id) : Promise.resolve(null),
   ]);
   const semanaCerrada = resumenCierre.estatus === "CERRADA";
   const montoContratoGeneral = await calcularMontoContrato(
@@ -99,16 +90,6 @@ export default async function AvanceObraPage({
     },
     "operativo"
   );
-
-  // Estimado privado de la semana (antes en Cliente Priv.): misma regla que
-  // tenía allá — no en semanas históricas, y editable con la semana abierta
-  // o con la capa privada todavía en BORRADOR.
-  const capturaPrivada =
-    puedeCapturarEstimadoPrivado(usuario) && !resumenCierre.historicoImportado
-      ? await Promise.all([obtenerEstimadosPrivadosSemana(usuario, id, semana.id), listarConceptosParaEstimadoPrivado(usuario, id)])
-      : null;
-  const congeladoPrivado = capturaPrivada && semanaCerrada ? await obtenerEstimacionCliente(usuario, id, semana.id, "PRIVADO") : null;
-  const capturaPrivadaEditable = !!capturaPrivada && (semanaCerrada ? congeladoPrivado?.estimacion.estatus === "BORRADOR" : true);
 
   // Los indicadores de arriba siempre se calculan sobre TODOS los conceptos
   // del proyecto, sin importar si la tabla de abajo está filtrada — no
@@ -139,7 +120,6 @@ export default async function AvanceObraPage({
   );
 
   const puedeAgregar = puedeAdministrar || puedeProponer;
-  const preguntarDestino = puedeAdministrar && vistaPrivada;
   const extrasPorPartida: Record<string, ReactNode> = {};
   const insigniasPorPartida: Record<string, ReactNode> = {};
   for (const partida of partidasVisibles) {
@@ -158,8 +138,6 @@ export default async function AvanceObraPage({
                 proyectoId={id}
                 esquemaContractual={proyecto.esquemaContractual}
                 proponer={puedeProponer}
-                preguntarDestino={preguntarDestino}
-                partidaSoloPrivado={partida.soloPrivado}
               />
             </div>
           </details>
@@ -178,7 +156,7 @@ export default async function AvanceObraPage({
     );
   }
   const contrato: ContratoEnAvance = {
-    privado: capaPrivada?.porConcepto ?? null,
+    privado: null,
     puedeEditarConcepto: puedeAdministrar,
     puedeEliminar,
     extrasPorPartida,
@@ -214,12 +192,6 @@ export default async function AvanceObraPage({
           <p className="text-xs text-[var(--muted)]">Monto del contrato general</p>
           <p className="text-lg font-semibold tabular-nums text-[var(--foreground)]">{formatMoney(montoContratoGeneral)}</p>
         </div>
-        {capaPrivada && (
-          <div>
-            <p className="text-xs text-amber-800">Monto del contrato privado</p>
-            <p className="text-lg font-semibold tabular-nums text-[var(--foreground)]">{formatMoney(capaPrivada.montoContratoPrivado)}</p>
-          </div>
-        )}
         {semanaCerrada && puedeAgregar && (
           <p className="self-center text-xs text-[var(--muted)]">
             Semana cerrada: solo se ven las partidas con movimiento. Para agregar o editar el contrato completo, ve a la semana actual.
@@ -295,18 +267,8 @@ export default async function AvanceObraPage({
 
       {puedeAgregar && (
         <Card className="p-4">
-          <FormNuevaPartida proyectoId={id} proponer={puedeProponer} preguntarDestino={preguntarDestino} />
+          <FormNuevaPartida proyectoId={id} proponer={puedeProponer} />
         </Card>
-      )}
-
-      {capturaPrivada && (capturaPrivadaEditable || capturaPrivada[0].length > 0) && (
-        <EstimadoPrivadoSemana
-          proyectoId={id}
-          semanaId={semana.id}
-          conceptos={capturaPrivada[1]}
-          estimados={capturaPrivada[0]}
-          editable={capturaPrivadaEditable}
-        />
       )}
 
       {semanaCerrada ? (

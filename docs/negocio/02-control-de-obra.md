@@ -6,26 +6,33 @@ Todo proyecto requiere **dos versiones paralelas**, sincronizadas en tiempo real
 1. **Versión supervisor** — cantidades y avance, sin precios reales.
 2. **Versión privada** — precios reales, solo Charles y Sergio.
 
-### Avance de obra como módulo único (diciembre 2026)
+### Avance de obra y Avance de obra Priv. (diciembre 2026)
 
-Contrato General, Contrato General Priv. y Avance de obra se unieron en
-**Avance de obra**. Sus rutas viejas (`/contrato/...`) redirigen ahí.
+Contrato General y Contrato General Priv. se unieron al avance en dos
+pantallas. Sus rutas viejas (`/contrato/...`) redirigen a Avance de obra.
 
-- Ahí se captura el avance de la semana y, quien administra la obra
-  (Administrador/Director), agrega y edita partidas y conceptos: clic en el
-  concepto para editarlo, «+ Agregar concepto» dentro de cada partida y
-  «+ Agregar partida» al final. El Supervisor sigue proponiendo y su
-  propuesta queda por aprobar (hasta la Entrega 3).
-- Arriba se muestra el monto del contrato general y, con Vista privada, el
-  del privado.
-- **Con Vista privada:**
-  - columna **P.U. Priv.** (sin administración, con su % debajo);
-  - enlace «Datos privados» en cada concepto, para editar lo privado;
-  - conceptos y partidas solo privados con su etiqueta;
-  - la captura del **estimado privado de la semana**, que antes estaba en
-    Cliente Priv.
-- Todo lo privado se decide en el servidor: sin permiso privado no se
-  consulta ni se manda al navegador.
+- **Avance de obra:**
+  - se captura el avance de la semana;
+  - quien administra la obra (Administrador/Director) agrega y edita partidas
+    y conceptos del contrato general: clic en el concepto para editarlo,
+    «+ Agregar concepto» en cada partida y «+ Agregar partida» al final;
+  - el Supervisor sigue proponiendo y su propuesta queda por aprobar (hasta la
+    Entrega 3).
+  - **Nunca muestra nada privado, ni con la Vista privada.**
+- **Avance de obra Priv.** (solo con permiso privado):
+  - hereda partidas, conceptos y avance del normal;
+  - el avance de los conceptos generales se ve heredado: se captura y aprueba
+    en Avance de obra;
+  - lo que se agrega aquí es **solo privado**, sin preguntar;
+  - los conceptos solo privados se capturan y aprueban aquí;
+  - se captura el estimado privado de la semana (antes en Cliente Priv.).
+- **P.U. privado:** se edita con un clic. **Gris** = igual al del contratista
+  (heredado); **verde** = subido a mano; **rojo** = bajado a mano. Nunca sube
+  solo; el % de administración se aplica al estimar y no se muestra debajo del
+  P.U. Guardarlo igual al del contratista lo deja heredado; vacío también.
+- Todo lo privado se decide en el servidor: sin permiso privado no se consulta
+  ni se manda. El resumen de cierre de semana tampoco muestra conceptos solo
+  privados a quien no tiene ese permiso.
 
 ### Conceptos y partidas solo privados (diciembre 2026)
 
@@ -42,9 +49,7 @@ no debe aparecer en el general.
   (Administrador o Director con Vista privada). El Supervisor no lo ve, no
   puede capturarle avance, no puede proponer en una partida solo privada y no
   ve su asignación a contratista.
-- **Alta:** con la Vista privada, al agregar una partida o un concepto se
-  pregunta «¿Para quién es?» (contrato general / solo privado); la respuesta
-  es obligatoria. Todo concepto de una partida solo privada nace solo
+- **Alta:** se agregan en Avance de obra Priv., donde todo lo nuevo es solo
   privado.
 - Un concepto solo privado captura su **P.U. privado** y su **P.U. de
   contratista**, con lo que se le puede asignar contratista.

@@ -65,6 +65,9 @@ export default async function ProyectoLayout({
           label: "Avance de obra",
           pendiente: avancePendiente || propuestasPendientes,
         },
+        // Precios privados y conceptos solo privados (diciembre 2026). La
+        // página valida el permiso por su cuenta; esto solo decide el menú.
+        ...(puedeVerPrivado ? [{ href: `/control-de-obra/${id}/ejecucion/avance-priv`, label: "Avance de obra Priv." }] : []),
         { href: `/control-de-obra/${id}/ejecucion/contratistas`, label: "Contratistas" },
         {
           href: `/control-de-obra/${id}/ejecucion/gastos`,

@@ -15,7 +15,9 @@ import {
   crearContratoContratista,
   crearPartida,
   crearConcepto,
+  editarPUPrivado,
 } from "@/lib/server/control-de-obra/estructura-contractual";
+import { obtenerResumenCierreSemana } from "@/lib/server/control-de-obra/cierre-semana";
 import { proponerConcepto } from "@/lib/server/control-de-obra/propuestas-contrato";
 import { obtenerCapaPrivadaAvance } from "@/lib/server/control-de-obra/avance-privado";
 import { SinPermisoError } from "@/lib/server/control-de-obra/proyectos";
@@ -83,10 +85,16 @@ describe("Concepto solo privado", () => {
   });
 
   test("Avance y Contratistas: solo quien tiene permiso privado lo ve", async () => {
+    // Avance de obra (normal): nunca trae lo solo privado, ni al Administrador.
     const avance = async (u: typeof admin) => ids(await obtenerAvanceSemanal(u, PROYECTO, semana41));
     assert.deepEqual(await avance(supervisor), [NORMAL]);
     assert.deepEqual(await avance(adminSinVista), [NORMAL]);
-    assert.deepEqual(await avance(admin), [PRIVADO, NORMAL].sort());
+    assert.deepEqual(await avance(admin), [NORMAL]);
+    // Avance de obra Priv.: lo pide, y sin permiso privado no sale aunque lo pida.
+    const priv = async (u: typeof admin) => ids(await obtenerAvanceSemanal(u, PROYECTO, semana41, { incluirSoloPrivado: true }));
+    assert.deepEqual(await priv(supervisor), [NORMAL]);
+    assert.deepEqual(await priv(adminSinVista), [NORMAL]);
+    assert.deepEqual(await priv(admin), [PRIVADO, NORMAL].sort());
 
     const contratista = async (u: typeof admin) => ids((await obtenerContratistasProyecto(u, PROYECTO)).partidas);
     assert.deepEqual(await contratista(supervisor), [NORMAL]);
@@ -96,7 +104,7 @@ describe("Concepto solo privado", () => {
   test("Avance de obra trae el nombre del contratista asignado (null sin contratista)", async () => {
     const contrato = await crearContratoContratista(admin, PROYECTO, { nombreNuevoContratista: "Albañil ficticio", descripcion: "Prueba" });
     await asignarConcepto(admin, contrato.id, { conceptoId: NORMAL });
-    const conceptos = (await obtenerAvanceSemanal(admin, PROYECTO, semana41)).flatMap((p) => p.conceptos);
+    const conceptos = (await obtenerAvanceSemanal(admin, PROYECTO, semana41, { incluirSoloPrivado: true })).flatMap((p) => p.conceptos);
     assert.equal(conceptos.find((c) => c.id === NORMAL)!.nombreContratista, "Albañil ficticio");
     assert.equal(conceptos.find((c) => c.id === PRIVADO)!.nombreContratista, null);
     const delSupervisor = (await obtenerAvanceSemanal(supervisor, PROYECTO, semana41)).flatMap((p) => p.conceptos);
@@ -148,7 +156,8 @@ describe("Concepto solo privado", () => {
     assert.ok(!nombres((await obtenerContratistasProyecto(supervisor, PROYECTO)).partidas).includes("Mobiliario"));
     assert.ok(!nombres(await obtenerPartidasProyecto(admin, PROYECTO)).includes("Mobiliario"), "Contrato General tampoco");
     assert.ok(!nombres(await obtenerAvanceSemanal(adminSinVista, PROYECTO, semana41)).includes("Mobiliario"));
-    assert.ok(nombres(await obtenerAvanceSemanal(admin, PROYECTO, semana41)).includes("Mobiliario"));
+    assert.ok(!nombres(await obtenerAvanceSemanal(admin, PROYECTO, semana41)).includes("Mobiliario"), "Avance normal tampoco");
+    assert.ok(nombres(await obtenerAvanceSemanal(admin, PROYECTO, semana41, { incluirSoloPrivado: true })).includes("Mobiliario"));
 
     // El Supervisor no puede proponer en ella ni un Admin sin Vista privada crear ahí.
     await assert.rejects(proponerConcepto(supervisor, PROYECTO, { partidaId: partida.id }, { descripcion: "x", unidad: "PZA", cantidadContratada: 1 }), /partida/i);
@@ -177,9 +186,47 @@ describe("Concepto solo privado", () => {
     await assert.rejects(obtenerCapaPrivadaAvance(supervisor, PROYECTO), SinPermisoError);
     await assert.rejects(obtenerCapaPrivadaAvance(adminSinVista, PROYECTO), SinPermisoError);
     const capa = await obtenerCapaPrivadaAvance(admin, PROYECTO);
-    assert.equal(capa.porConcepto[NORMAL].precioUnitario, 120);
-    assert.equal(capa.porConcepto[PRIVADO].precioUnitario, 1000);
-    assert.equal(capa.porConcepto[NORMAL].porcentajeAplicado, 15);
+    // El P.U. privado tal cual se capturó: nunca calculado ni con el % encima.
+    assert.equal(capa.porConcepto[NORMAL].precioUnitarioPrivado, 120);
+    assert.equal(capa.porConcepto[PRIVADO].precioUnitarioPrivado, 1000);
     assert.equal(Math.round(capa.montoContratoPrivado), 2530);
+  });
+
+  test("clic en el P.U. privado: cambia solo ese P.U., con bitácora, y exige Vista privada", async () => {
+    await db.concepto.update({ where: { id: NORMAL }, data: { precioUnitarioContratistaPrivado: null, porcentajeAdministracion: 12, descripcionPrivado: "Texto privado" } });
+    await assert.rejects(editarPUPrivado(supervisor, NORMAL, 150), SinPermisoError);
+    await assert.rejects(editarPUPrivado(adminSinVista, NORMAL, 150), SinPermisoError);
+    await editarPUPrivado(admin, NORMAL, "150");
+    let c = await db.concepto.findUniqueOrThrow({ where: { id: NORMAL } });
+    assert.equal(Number(c.precioUnitarioContratistaPrivado), 150);
+    assert.equal(Number(c.porcentajeAdministracion), 12, "no toca el %");
+    assert.equal(c.descripcionPrivado, "Texto privado", "no toca otros datos privados");
+    assert.equal(Number(c.precioUnitarioContratista), 100, "no toca el P.U. del contratista");
+    assert.equal(await db.registroAuditoria.count({ where: { entidad: "ConceptoPrivado", entidadId: NORMAL } }), 1);
+    await editarPUPrivado(admin, NORMAL, "");
+    c = await db.concepto.findUniqueOrThrow({ where: { id: NORMAL } });
+    assert.equal(c.precioUnitarioContratistaPrivado, null, "vacío = vuelve a heredar el del contratista");
+    await assert.rejects(editarPUPrivado(admin, NORMAL, "-1"), /negativo/);
+  });
+
+  test("resumen de cierre: sin permiso privado no aparece nada solo privado", async () => {
+    await guardarAvanceSemanal(admin, PROYECTO, {
+      semanaId: SEMANA,
+      filas: [
+        { conceptoId: NORMAL, cantidadEjecutada: 2 },
+        { conceptoId: PRIVADO, cantidadEjecutada: 0.6 },
+      ],
+    });
+    await cambiarEstatusAprobacionAvance(admin, NORMAL, SEMANA, "APROBADO");
+    const delSupervisor = await obtenerResumenCierreSemana(supervisor, PROYECTO, SEMANA);
+    assert.equal(delSupervisor.conceptosConAvance, 1);
+    assert.equal(delSupervisor.pendientesPorAprobar, 0, "el avance pendiente del solo privado no se le cuenta");
+    assert.ok(!JSON.stringify(delSupervisor).includes("Mobiliario"));
+    await cambiarEstatusAprobacionAvance(admin, PRIVADO, SEMANA, "APROBADO");
+    const delSupervisor2 = await obtenerResumenCierreSemana(supervisor, PROYECTO, SEMANA);
+    assert.ok(!delSupervisor2.conceptosSinContratista.some((c) => c.id === PRIVADO));
+    const delAdmin = await obtenerResumenCierreSemana(admin, PROYECTO, SEMANA);
+    assert.equal(delAdmin.conceptosConAvance, 2);
+    assert.ok(delAdmin.conceptosSinContratista.some((c) => c.id === PRIVADO));
   });
 });

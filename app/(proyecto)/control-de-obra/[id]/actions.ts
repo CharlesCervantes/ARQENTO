@@ -11,6 +11,7 @@ import {
   quitarConceptoAsignado,
   editarConceptoEstructural,
   editarConceptoPrivado,
+  editarPUPrivado,
   obtenerConceptoDetalle,
   eliminarConcepto,
   eliminarPartida,
@@ -355,6 +356,23 @@ export async function editarConceptoPrivadoAction(
       porcentajeUtilidad: opcional(formData.get("porcentajeUtilidad")),
       porcentajeAdministracion: opcional(formData.get("porcentajeAdministracion")),
     });
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
+  return { guardado: true };
+}
+
+// Avance de obra Priv.: un clic sobre el P.U. privado cambia solo ese P.U.
+export async function editarPUPrivadoAction(
+  conceptoId: string,
+  proyectoId: string,
+  _state: EditarConceptoPrivadoFormState,
+  formData: FormData
+): Promise<EditarConceptoPrivadoFormState> {
+  const usuario = await requireSession();
+  try {
+    await editarPUPrivado(usuario, conceptoId, opcional(formData.get("precioUnitarioContratistaPrivado")));
   } catch (error) {
     return { error: mensajeError(error) };
   }
