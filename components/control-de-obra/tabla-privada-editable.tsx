@@ -29,7 +29,17 @@ export type ConceptoPrivado = {
   precioUnitarioHerramienta: number | null;
   porcentajeUtilidad: number | null;
   porcentajeAdministracion: number | null;
+  soloPrivado: boolean;
 };
+
+// Concepto que no existe en Contrato General ni en Cliente General.
+export function EtiquetaSoloPrivado() {
+  return (
+    <span className="ml-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 align-middle text-xs font-medium whitespace-nowrap text-amber-800">
+      Solo privado
+    </span>
+  );
+}
 
 export function TablaPrivadaEditable({
   proyectoId,
@@ -80,7 +90,10 @@ export function TablaPrivadaEditable({
                 title="Clic para editar el concepto"
                 className="cursor-pointer transition-colors duration-150 ease-out hover:bg-[var(--brand)]/[0.05]"
               >
-                <Td className="align-top font-medium whitespace-pre-line">{concepto.descripcion}</Td>
+                <Td className="align-top font-medium whitespace-pre-line">
+                  {concepto.descripcion}
+                  {concepto.soloPrivado && <EtiquetaSoloPrivado />}
+                </Td>
                 {mostrarIndirectosHerramienta && (
                   <Td className="text-right tabular-nums text-[var(--muted)]">
                     {formatMoney(importes.costoIndirectos)}

@@ -6,6 +6,25 @@ Todo proyecto requiere **dos versiones paralelas**, sincronizadas en tiempo real
 1. **Versión supervisor** — cantidades y avance, sin precios reales.
 2. **Versión privada** — precios reales, solo Charles y Sergio.
 
+### Conceptos solo privados (diciembre 2026)
+
+Un concepto puede existir **solo en la versión privada** (`Concepto.soloPrivado`).
+Caso que lo originó: el mobiliario de MEZQUITAL PA, aditiva que se cobra al
+cliente en Cliente Priv. y no debe aparecer en el general.
+
+- **Nunca** aparece en Contrato General ni en Cliente General, ni para el
+  Administrador, y no cuenta en el monto de contrato del general.
+- Sí aparece en Contrato General Priv. (con la etiqueta «Solo privado») y en
+  Cliente Priv., donde cuenta normalmente.
+- En Avance de obra y Contratistas solo lo ve quien tiene permiso privado
+  (Administrador o Director con Vista privada). El Supervisor no lo ve, no
+  puede capturarle avance y no ve su asignación a contratista.
+- **Pendiente:** asignarle contratista exige un P.U. de contratista, que hoy se
+  captura en Contrato General, donde este concepto no aparece. Falta definir
+  dónde se captura ese precio para los conceptos solo privados.
+- Todavía no se pueden marcar desde la pantalla; se cargan por script con
+  bitácora.
+
 ## Ciclo operativo semanal (lunes a sábado)
 
 Tareas asignadas por día a Charles y Andrés (ver calendario de actividades documentado

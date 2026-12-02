@@ -304,7 +304,8 @@ export async function calcularMontoContrato(
   capa: CapaValorizacion
 ): Promise<number> {
   const conceptos = await db.concepto.findMany({
-    where: { partida: { proyectoId }, estatus: "ACTIVO" },
+    // Los conceptos solo privados no forman parte del contrato del general.
+    where: { partida: { proyectoId }, estatus: "ACTIVO", ...(capa === "privado" ? {} : { soloPrivado: false }) },
     select: {
       cantidadContratada: true,
       cantidadContratadaPrivado: true,
