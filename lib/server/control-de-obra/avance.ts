@@ -203,10 +203,11 @@ export function filtrarPartidasConMovimiento<
 // Lectura — enriquecer Contratistas con avance acumulado a la fecha
 // ---------------------------------------------------------------------------
 
-// Avance de un concepto visto desde su contratista. `historicoSinAtribuir`
-// es lo ejecutado en semanas históricas importadas: NO cuenta como ejecutado
-// del contratista asignado (pudo hacerlo otro); se muestra aparte.
-export type AvanceContratista = AvanceCalculado & { historicoSinAtribuir: number };
+// Avance de un concepto visto desde su contratista. `historicoImportado` es
+// la parte del ejecutado que viene de semanas históricas importadas: desde
+// diciembre 2026 cuenta como ejecutada (y pagada fuera de ARQENTO) por el
+// contratista asignado; se indica aparte solo como referencia.
+export type AvanceContratista = AvanceCalculado & { historicoImportado: number };
 
 export async function obtenerAvanceAcumuladoPorConcepto(
   usuario: UsuarioSesion,
@@ -230,13 +231,13 @@ export async function obtenerAvanceAcumuladoPorConcepto(
   const resultado = new Map<string, AvanceContratista>();
   for (const concepto of conceptos) {
     const historico = historicoPorConcepto.get(concepto.id) ?? 0;
-    const acumulado = (acumuladoPorConcepto.get(concepto.id) ?? 0) - historico;
+    const acumulado = acumuladoPorConcepto.get(concepto.id) ?? 0;
     // Sin histórico importado: igual que siempre (total del concepto). Con
-    // histórico: el total es la cantidad asignada al contratista, que ya
-    // excluye lo ejecutado antes (ver asignarConcepto).
+    // histórico: el total es la cantidad asignada al contratista (completa
+    // desde diciembre 2026; las asignaciones anteriores se ajustaron).
     const asignada = concepto.asignaciones[0];
     const total = historico > 0 && asignada ? Number(asignada.cantidad) : Number(concepto.cantidadContratada);
-    resultado.set(concepto.id, { ...calcularAvance(total, acumulado), historicoSinAtribuir: historico });
+    resultado.set(concepto.id, { ...calcularAvance(total, acumulado), historicoImportado: historico });
   }
   return resultado;
 }

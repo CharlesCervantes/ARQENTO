@@ -1718,9 +1718,13 @@ Estado: **implementado** (noviembre 2026). Primera obra: MISSISSIPPI.
 
 - `CierreSemanaProyecto.historicoImportado` marca una semana cuyo avance aprobado se migró desde Excel y cuya estimación se emitió fuera de ARQENTO. Solo la escribe el importador.
 - Una semana así **no se reabre**, **no se materializa** su estimación y aprobar un gasto en ella no crea estimación. Así no se generan otra vez cortes, estimación ni folios por todo el histórico.
-- El avance histórico **no se atribuye a ningún contratista**. Al asignar un concepto, la cantidad asignada es la contratada menos lo ejecutado en semanas históricas importadas. Si ya se ejecutó todo, no se puede asignar.
-- En Contratistas, "Ejecutado" cuenta solo lo registrado en ARQENTO. El histórico se muestra aparte como "histórico sin atribuir".
-- La asignación del histórico a contratistas queda fuera de alcance. Sergio y Charles asignan manualmente el trabajo pendiente.
+- **Asignación con cantidad completa (decisión del 1-dic-2026, sustituye la regla de noviembre).** Al asignar un concepto, el contrato del contratista lleva la **cantidad contratada completa**, aunque el concepto ya esté ejecutado en parte o al 100 % en el histórico. Así se arman los contratos completos de las obras migradas.
+- **El histórico cuenta como del contratista asignado**, ejecutado, estimado y **ya pagado fuera de ARQENTO**:
+  - En Contratistas, "Ejecutado" incluye el histórico, con la nota "incluye X histórico importado".
+  - "Estimado acumulado" suma el histórico (cantidad histórica, a lo más la asignada, × P.U. de la asignación). Lo hace antes del primer corte, así que también entra en "estimado anterior" del detalle del corte y del recibo. El saldo contractual no lo vuelve a cobrar.
+  - "Pagado acumulado" sigue contando solo dinero de movimientos registrados en ARQENTO. El histórico no genera cortes, movimientos ni recibos.
+  - En Reporte General, "Acumulado aprobado" incluye el histórico, con el mismo saldo que Contratistas.
+- **Asignaciones anteriores.** Las asignaciones creadas con la regla anterior (contratada menos histórico) se suben a la cantidad contratada con `scripts/mantenimiento/completar-asignaciones-historico.ts`. El script tiene vista previa, es idempotente y deja cada cambio en la bitácora. En producción había 9, en MEZQUITAL PA, MISSISSIPPI (Corte) y VILLAS LA HERRADURA.
 - Una obra sin semanas históricas importadas se comporta exactamente igual que antes.
 
 ### Procedimiento: ajustar solo el P.U. de una asignación (antes del primer cierre)
@@ -1793,7 +1797,7 @@ El Supervisor propone partidas y conceptos en Contrato General de sus obras; que
 
 ### Avance que excede lo contratado (noviembre 2026)
 
-Sustituye el bloqueo de 49.8. Se puede guardar; se ve en rojo y queda pendiente. Solo Administrador o Director lo aprueba, confirmando la nueva cantidad. Al aprobar, lo contratado sube hasta lo ejecutado: Contrato General, la cantidad propia de Privado si su estimado también la rebasa (sin cantidad propia sigue a General) y la cantidad del contrato del contratista (sin histórico importado). Los P.U., estimaciones emitidas y cortes no cambian; contratos, saldos y avances se recalculan solos. Rechazar no cambia el contrato. Solo aumenta: si después se corrige a la baja, lo contratado se ajusta a mano en Contrato General. Todo queda en bitácora.
+Sustituye el bloqueo de 49.8. Se puede guardar; se ve en rojo y queda pendiente. Solo Administrador o Director lo aprueba, confirmando la nueva cantidad. Al aprobar, lo contratado sube hasta lo ejecutado: Contrato General, la cantidad propia de Privado si su estimado también la rebasa (sin cantidad propia sigue a General) y la cantidad del contrato del contratista (completa, también en obras migradas; ver 49.10). Los P.U., estimaciones emitidas y cortes no cambian; contratos, saldos y avances se recalculan solos. Rechazar no cambia el contrato. Solo aumenta: si después se corrige a la baja, lo contratado se ajusta a mano en Contrato General. Todo queda en bitácora.
 
 ### Aumentar cantidad en Contrato General (noviembre 2026)
 

@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { registrarAuditoriaTx } from "@/lib/server/auditoria";
-import { sumaEjecutadaPorConcepto, sumaHistoricaImportadaPorConcepto } from "./avance-calculo";
+import { sumaEjecutadaPorConcepto } from "./avance-calculo";
 import { ajustesEstimadoCapa } from "./estimado-capa";
 
 // Excedente aprobado (noviembre 2026): al aprobar un avance cuyo acumulado
@@ -43,11 +43,11 @@ export async function ampliarContratadoTx(
     }
   }
 
-  // El histórico importado no es del contratista: no entra a su contrato.
+  // El contrato del contratista lleva la cantidad completa, también en obras
+  // migradas: el histórico importado cuenta como suyo (diciembre 2026).
   const asignacion = concepto.asignaciones[0];
   if (asignacion) {
-    const historico = (await sumaHistoricaImportadaPorConcepto(p.proyectoId, [conceptoId], tx)).get(conceptoId) ?? 0;
-    const cantidad = d(new Prisma.Decimal(p.nuevoContratado).minus(historico));
+    const cantidad = d(new Prisma.Decimal(p.nuevoContratado));
     if (cantidad.gt(asignacion.cantidad)) {
       await tx.contratoConcepto.update({ where: { id: asignacion.id }, data: { cantidad } });
       await auditar("ContratoConcepto", asignacion.id, { cantidad: Number(asignacion.cantidad) }, { cantidad: cantidad.toNumber() });

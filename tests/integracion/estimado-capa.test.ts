@@ -58,7 +58,7 @@ describe("Cantidad estimada por capa", () => {
   test("semana nueva tras el histórico: anterior por capa con importes del Excel; físico y asignación sin cambios", async () => {
     await operarS42(PROYECTO, C, 20);
     const asignacion = await db.contratoConcepto.findFirstOrThrow({ where: { conceptoId: C } });
-    assert.equal(Number(asignacion.cantidad), 90, "asignable = 100 − 10 físico histórico");
+    assert.equal(Number(asignacion.cantidad), 100, "asignable = cantidad completa; el físico histórico cuenta como del contratista (dic-2026)");
 
     const vivo = await obtenerEstimacionSemanalEnVivo(admin, PROYECTO, await semana42());
     const [g, p] = [vivo.capas.OPERATIVO[0], vivo.capas.PRIVADO[0]];
