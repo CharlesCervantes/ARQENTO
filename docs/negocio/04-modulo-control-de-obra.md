@@ -1136,6 +1136,18 @@ No es obligatorio copiar pixel por pixel el diseño actual.
 
 Sí es obligatorio conservar toda la información funcional necesaria.
 
+### Estimación semanal (Cliente y Cliente Priv.) — diciembre 2026
+
+- Conceptos y Gastos de obra / Materiales con las mismas columnas: Unidad,
+  Cantidad, P.U., Importe, Adm. (con su %) y Total. En Precio Alzado la
+  columna se rotula Util.
+- El % va en el encabezado; si una semana tuviera conceptos con % distintos
+  (override por concepto), se muestra en cada renglón.
+- La Adm. de gastos se reparte por línea en proporción a su importe; la suma
+  de la columna es exactamente la administración emitida.
+- Resumen: solo «Estimación con administración» y «Gastos con
+  administración»; IVA únicamente si la estimación lo lleva; después el Total.
+
 ---
 
 # 40. PDF normal vs. PDF privado

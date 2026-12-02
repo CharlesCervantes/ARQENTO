@@ -1,6 +1,12 @@
 import { Document, Page, View, Text, Image, StyleSheet } from "@react-pdf/renderer";
 import type { DatosDocumentoEstimacion } from "@/lib/server/control-de-obra/documentos-estimacion";
-import { desgloseRenglonPrivado, resumenPdfPrivado } from "@/lib/control-de-obra/presentacion-estimacion-privada";
+import {
+  desgloseGastos,
+  desgloseRenglonPrivado,
+  resumenPdfEstimacion,
+  sufijoTasa,
+  tasaComun,
+} from "@/lib/control-de-obra/presentacion-estimacion-privada";
 import { aplanarGastosCobrables } from "@/lib/control-de-obra/lineas-gasto-estimacion";
 
 // Documento @react-pdf/renderer del historial documental — se renderiza en
@@ -284,12 +290,14 @@ function TablaExternas({ filas }: { filas: DatosDocumentoEstimacion["externas"] 
 
 function PaginaEstimacionSemanal({ datos }: { datos: DatosDocumentoEstimacion }) {
   const { estimacionSemanal: es } = datos;
-  const esPrivado = datos.capa === "privado";
-  // Solo Cliente Priv. con cargo: P.U. e Importe van en base y el cargo de
-  // cada renglón se muestra aparte (Importe + Adm. = Total).
+  // Cliente y Cliente Priv. (diciembre 2026): conceptos y gastos con
+  // Importe (base) + Adm. (con su %) = Total; el resumen solo trae
+  // «Estimación con administración» y «Gastos con administración».
   const abreviatura = es.esquemaContractual === "ADMINISTRACION" ? "Adm." : "Util.";
-  const incluyeCargo = esPrivado && es.administracionTrabajos !== 0;
-  const colDescripcion = incluyeCargo ? styles.colDescripcionAngosta : styles.colDescripcion;
+  const tasaConceptos = tasaComun(es.filas.map((f) => f.porcentajeAplicado));
+  const lineasGasto = aplanarGastosCobrables(es.gastos);
+  const gastosDesglose = desgloseGastos(lineasGasto.map((l) => l.importe), es.administracionGastos);
+  const colDescripcion = styles.colDescripcionAngosta;
   return (
     <Page size="LETTER" style={styles.page}>
       <View style={styles.encabezado}>
@@ -314,20 +322,23 @@ function PaginaEstimacionSemanal({ datos }: { datos: DatosDocumentoEstimacion })
           <Text style={styles.colCantidad}>Cantidad</Text>
           <Text style={styles.colPU}>P.U.</Text>
           <Text style={styles.colImporte}>Importe</Text>
-          {incluyeCargo && <Text style={styles.colImporte}>{abreviatura}</Text>}
-          {incluyeCargo && <Text style={styles.colImporte}>Total</Text>}
+          <Text style={styles.colImporte}>{abreviatura}{sufijoTasa(tasaConceptos)}</Text>
+          <Text style={styles.colImporte}>Total</Text>
         </View>
         {es.filas.map((f, i) => {
-          const d = incluyeCargo ? desgloseRenglonPrivado(f) : null;
+          const d = desgloseRenglonPrivado(f);
           return (
             <View style={styles.tablaFila} key={i}>
               <Text style={colDescripcion}>{f.descripcionConcepto}</Text>
               <Text style={styles.colUnidad}>{f.unidad}</Text>
               <Text style={styles.colCantidad}>{formatCantidad(f.cantidadEstaSemana)}</Text>
               <Text style={styles.colPU}>{formatMoney(f.precioUnitario)}</Text>
-              <Text style={styles.colImporte}>{formatMoney(d ? d.importe : f.importeEstaSemana)}</Text>
-              {d && <Text style={styles.colImporte}>{formatMoney(d.cargo)}</Text>}
-              {d && <Text style={styles.colImporte}>{formatMoney(d.total)}</Text>}
+              <Text style={styles.colImporte}>{formatMoney(d.importe)}</Text>
+              <Text style={styles.colImporte}>
+                {tasaConceptos === null && f.porcentajeAplicado !== null ? `${f.porcentajeAplicado}% · ` : ""}
+                {formatMoney(d.cargo)}
+              </Text>
+              <Text style={styles.colImporte}>{formatMoney(d.total)}</Text>
             </View>
           );
         })}
@@ -337,25 +348,29 @@ function PaginaEstimacionSemanal({ datos }: { datos: DatosDocumentoEstimacion })
         <View style={styles.seccion}>
           <Text style={styles.seccionTitulo}>Gastos de obra / Materiales</Text>
           <View style={styles.tablaEncabezado}>
-            <Text style={styles.colDescripcion}>Descripción</Text>
+            <Text style={colDescripcion}>Descripción</Text>
             <Text style={styles.colUnidad}>Unidad</Text>
             <Text style={styles.colCantidad}>Cantidad</Text>
             <Text style={styles.colPU}>P.U.</Text>
             <Text style={styles.colImporte}>Importe</Text>
+            <Text style={styles.colImporte}>{abreviatura}{sufijoTasa(es.porcentajeAdministracionGastos)}</Text>
+            <Text style={styles.colImporte}>Total</Text>
           </View>
-          {aplanarGastosCobrables(es.gastos).map((l, i) => (
+          {lineasGasto.map((l, i) => (
             <View style={styles.tablaFila} key={i}>
-              <Text style={styles.colDescripcion}>{l.descripcion}</Text>
+              <Text style={colDescripcion}>{l.descripcion}</Text>
               <Text style={styles.colUnidad}>{l.unidad}</Text>
               <Text style={styles.colCantidad}>{formatCantidad(l.cantidad)}</Text>
               <Text style={styles.colPU}>{formatMoney(l.precioUnitario)}</Text>
-              <Text style={styles.colImporte}>{formatMoney(l.importe)}</Text>
+              <Text style={styles.colImporte}>{formatMoney(gastosDesglose[i].importe)}</Text>
+              <Text style={styles.colImporte}>{formatMoney(gastosDesglose[i].cargo)}</Text>
+              <Text style={styles.colImporte}>{formatMoney(gastosDesglose[i].total)}</Text>
             </View>
           ))}
         </View>
       )}
 
-      {esPrivado ? <ResumenPrivado es={es} /> : <ResumenGeneral es={es} />}
+      <ResumenEstimacion es={es} />
 
       <View style={styles.filaTotal}>
         <Text style={styles.totalEtiqueta}>Total de la estimación</Text>
@@ -365,47 +380,16 @@ function PaginaEstimacionSemanal({ datos }: { datos: DatosDocumentoEstimacion })
   );
 }
 
-function ResumenPrivado({ es }: { es: DatosDocumentoEstimacion["estimacionSemanal"] }) {
+function ResumenEstimacion({ es }: { es: DatosDocumentoEstimacion["estimacionSemanal"] }) {
   return (
     <View style={styles.seccion} wrap={false}>
-      {resumenPdfPrivado(es).map((l) => (
+      {resumenPdfEstimacion(es).map((l) => (
         <View style={styles.filaDatos} key={l.etiqueta}>
           <Text style={styles.etiquetaResumen}>{l.etiqueta}</Text>
           <Text style={styles.valorDato}>{formatMoney(l.monto)}</Text>
         </View>
       ))}
     </View>
-  );
-}
-
-function ResumenGeneral({ es }: { es: DatosDocumentoEstimacion["estimacionSemanal"] }) {
-  return (
-      <View style={styles.seccion}>
-        <View style={styles.filaDatos}>
-          <Text style={styles.etiquetaDato}>Subtotal trabajos</Text>
-          <Text style={styles.valorDato}>{formatMoney(es.subtotalTrabajos)}</Text>
-        </View>
-        <View style={styles.filaDatos}>
-          <Text style={styles.etiquetaDato}>Gastos cobrables</Text>
-          <Text style={styles.valorDato}>{formatMoney(es.gastosCobrables)}</Text>
-        </View>
-        <View style={styles.filaDatos}>
-          <Text style={styles.etiquetaDato}>Subtotal</Text>
-          <Text style={styles.valorDato}>{formatMoney(es.subtotalTrabajos + es.gastosCobrables)}</Text>
-        </View>
-        <View style={styles.filaDatos}>
-          <Text style={styles.etiquetaDato}>Administración</Text>
-          <Text style={styles.valorDato}>{formatMoney(es.administracion)}</Text>
-        </View>
-        {es.aplicaIVA && (
-          <View style={styles.filaDatos}>
-            <Text style={styles.etiquetaDato}>
-              IVA{es.porcentajeIVA !== null ? ` (${es.porcentajeIVA}%)` : ""}
-            </Text>
-            <Text style={styles.valorDato}>{formatMoney(es.montoIVA)}</Text>
-          </View>
-        )}
-      </View>
   );
 }
 

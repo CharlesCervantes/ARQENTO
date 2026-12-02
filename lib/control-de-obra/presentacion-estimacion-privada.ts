@@ -82,12 +82,36 @@ export function desgloseRenglonPrivado(f: { importeEstaSemana: number; importeEs
   return { importe, cargo: centavos(total - importe), total };
 }
 
+// Columnas Importe / Adm. / Total de las líneas de Gastos de obra /
+// Materiales del PDF (diciembre 2026). La administración de gastos ya está
+// emitida como un solo monto: se reparte en proporción al importe de cada
+// línea y el último renglón absorbe los centavos, para que la suma de la
+// columna Adm. sea exactamente la administración emitida.
+export function desgloseGastos(importes: number[], administracionGastos: number) {
+  const subtotal = importes.reduce((t, i) => t + i, 0);
+  let restante = centavos(administracionGastos);
+  return importes.map((i, n) => {
+    const importe = centavos(i);
+    const cargo = n === importes.length - 1 ? restante : subtotal === 0 ? 0 : centavos((administracionGastos * i) / subtotal);
+    restante = centavos(restante - cargo);
+    return { importe, cargo, total: centavos(importe + cargo) };
+  });
+}
+
+// Tasa común de una lista de porcentajes, o null si no hay una sola (en ese
+// caso el PDF muestra el % en cada renglón en vez del encabezado).
+export function tasaComun(porcentajes: (number | null)[]): number | null {
+  if (new Set(porcentajes).size !== 1) return null;
+  return porcentajes[0];
+}
+
 export type LineaResumen = { etiqueta: string; monto: number };
 
-// Renglones del resumen del PDF privado. "Trabajos con administración" ya
-// incluye su cargo, para conciliar con la columna de trabajos. El subtotal
-// antes de IVA sale del total emitido, que nunca se recalcula.
-export function resumenPdfPrivado(e: {
+// Renglones del resumen del PDF (Cliente y Cliente Priv., diciembre 2026):
+// solo «Estimación con administración» (trabajos + su cargo) y «Gastos con
+// administración» (gastos + su cargo); el IVA solo si la estimación lo lleva.
+// Cada renglón concilia con la columna Total de su tabla.
+export function resumenPdfEstimacion(e: {
   esquemaContractual: EsquemaContractual | null;
   subtotalTrabajos: number;
   administracionTrabajos: number;
@@ -99,23 +123,11 @@ export function resumenPdfPrivado(e: {
   montoIVA: number;
   total: number;
 }): LineaResumen[] {
-  const cargo = etiquetaCargo(e.esquemaContractual);
+  const cargo = etiquetaCargo(e.esquemaContractual).toLowerCase();
   const lineas: LineaResumen[] = [
-    {
-      etiqueta: e.administracionTrabajos !== 0 ? `Trabajos con ${cargo.toLowerCase()}` : "Trabajos",
-      monto: centavos(e.subtotalTrabajos + e.administracionTrabajos),
-    },
-    { etiqueta: "Gastos cobrables", monto: e.gastosCobrables },
+    { etiqueta: `Estimación con ${cargo}`, monto: centavos(e.subtotalTrabajos + e.administracionTrabajos) },
+    { etiqueta: `Gastos con ${cargo}`, monto: centavos(e.gastosCobrables + e.administracionGastos) },
   ];
-  if (e.administracionGastos !== 0) {
-    lineas.push({
-      etiqueta: `${cargo} sobre gastos${sufijoTasa(e.porcentajeAdministracionGastos)}`,
-      monto: e.administracionGastos,
-    });
-  }
-  if (e.aplicaIVA) {
-    lineas.push({ etiqueta: "Subtotal antes de IVA", monto: centavos(e.total - e.montoIVA) });
-    lineas.push({ etiqueta: `IVA${sufijoTasa(e.porcentajeIVA)}`, monto: e.montoIVA });
-  }
+  if (e.aplicaIVA) lineas.push({ etiqueta: `IVA${sufijoTasa(e.porcentajeIVA)}`, monto: e.montoIVA });
   return lineas;
 }

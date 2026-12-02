@@ -49,6 +49,8 @@ export type FilaEstimacionDocumento = {
   // cantidad, o el importe fijado de la capa). El PDF de Cliente Priv. lo
   // muestra aparte del cargo: Importe + Adm. = Total (importeEstaSemana).
   importeEstaSemanaBase: number;
+  // % de administración/utilidad congelado del renglón (encabezado Adm. del PDF).
+  porcentajeAplicado: number | null;
   importeAcumulado: number;
   cantidadPorEjercer: number;
   importePorEjercer: number;
@@ -99,6 +101,7 @@ function aFilaDocumento(f: FilaEstimacionCapa): FilaEstimacionDocumento {
     cantidadAcumulada: f.cantidadAcumulada,
     importeEstaSemana: f.importeEstaSemana,
     importeEstaSemanaBase: f.importeEstaSemanaBase,
+    porcentajeAplicado: f.porcentajeAplicado,
     importeAcumulado: f.importeAcumulado,
     cantidadPorEjercer: f.cantidadPorEjercer,
     importePorEjercer: f.importePorEjercer,
