@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { requireSession } from "@/lib/server/auth/dal";
 import {
   obtenerOCrearSemana,
@@ -49,8 +50,9 @@ export default async function AvanceObraPage({
 }: PageProps<"/control-de-obra/[id]/ejecucion/avance">) {
   const usuario = await requireSession();
   const { id } = await params;
-  const { fecha } = await searchParams;
+  const { fecha, nuevos } = await searchParams;
   const fechaParam = typeof fecha === "string" ? fecha : undefined;
+  const soloNuevos = nuevos === "1";
 
   if (!usuario.empresa) {
     return (
@@ -83,7 +85,23 @@ export default async function AvanceObraPage({
   // semana (AvanceConcepto real de esa semana vía `estaSemana`, nunca el
   // acumulado) — una partida sin ningún concepto con movimiento tampoco se
   // muestra. Al reabrir, semanaCerrada pasa a false y reaparece todo solo.
-  const partidasVisibles = semanaCerrada ? filtrarPartidasConMovimiento(partidas) : partidas;
+  const partidasSemana = semanaCerrada ? filtrarPartidasConMovimiento(partidas) : partidas;
+
+  // Conceptos creados esta semana (etiqueta «Nuevo» para Admin/Director; a la
+  // semana siguiente ya no sale) y filtro «Nuevos esta semana»: los nuevos y
+  // lo que sigue por aprobar, aunque no tengan avance (diciembre 2026).
+  const finSemana = new Date(semana.fechaInicio.getTime() + 7 * 86_400_000);
+  const nuevosEstaSemana = partidas
+    .flatMap((p) => p.conceptos)
+    .filter((c) => c.createdAt >= semana.fechaInicio && c.createdAt < finSemana)
+    .map((c) => c.id);
+  const esNuevo = (c: (typeof partidas)[number]["conceptos"][number]) => c.aprobacion === "PENDIENTE" || nuevosEstaSemana.includes(c.id);
+  const totalNuevos = partidas.flatMap((p) => p.conceptos).filter(esNuevo).length + partidas.filter((p) => p.aprobacion === "PENDIENTE").length;
+  const partidasVisibles = soloNuevos
+    ? partidas
+        .map((p) => ({ ...p, conceptos: p.conceptos.filter(esNuevo) }))
+        .filter((p) => p.conceptos.length > 0 || p.aprobacion === "PENDIENTE")
+    : partidasSemana;
 
   // Propuestas del Supervisor (siguen igual hasta la Entrega 3).
   const pendientesPropuesta = propuestas.filter((p) => p.estatus === "PENDIENTE");
@@ -135,6 +153,9 @@ export default async function AvanceObraPage({
   const contrato: ContratoEnAvance = {
     privado: null,
     privadoEditable: false,
+    usuarioId: usuario.id,
+    puedeResolverNuevos: puedeResolver,
+    nuevosEstaSemana,
     puedeEditarConcepto: puedeAdministrar,
     puedeEliminar,
     extrasPorPartida,
@@ -168,12 +189,26 @@ export default async function AvanceObraPage({
         </p>
       )}
 
-      <NavegacionSemana
-        proyectoId={id}
-        etiquetaSemana={`Semana ${semana.numero}`}
-        fechaAnteriorParametro={fechaAParametro(fechaAnterior)}
-        fechaSiguienteParametro={fechaAParametro(fechaSiguiente)}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <NavegacionSemana
+          proyectoId={id}
+          etiquetaSemana={`Semana ${semana.numero}`}
+          fechaAnteriorParametro={fechaAParametro(fechaAnterior)}
+          fechaSiguienteParametro={fechaAParametro(fechaSiguiente)}
+        />
+        {(totalNuevos > 0 || soloNuevos) && (
+          <Link
+            href={`/control-de-obra/${id}/ejecucion/avance?${new URLSearchParams({ ...(fechaParam ? { fecha: fechaParam } : {}), ...(soloNuevos ? {} : { nuevos: "1" }) }).toString()}`}
+            className={
+              soloNuevos
+                ? "rounded-full bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white"
+                : "rounded-full bg-sky-100 px-3 py-1.5 text-xs font-semibold text-sky-800 ring-1 ring-sky-300 hover:bg-sky-200"
+            }
+          >
+            {soloNuevos ? "✕ Ver todo" : `Nuevos esta semana (${totalNuevos})`}
+          </Link>
+        )}
+      </div>
 
       <FormAvanceSemanal
         key={semana.id}

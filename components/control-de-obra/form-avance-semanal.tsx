@@ -30,6 +30,7 @@ import type { PrivadoConceptoAvance } from "@/lib/server/control-de-obra/avance-
 import { ModalEditarConcepto } from "./modal-editar-concepto";
 import { EtiquetaSoloPrivado } from "./etiqueta-solo-privado";
 import { CeldaPUPrivado } from "./celda-pu-privado";
+import { AccionesNuevo, EtiquetaNuevo, EtiquetaPorAprobar } from "./acciones-nuevo";
 import { ImportePrivadoSemana } from "./importe-privado-semana";
 
 type Partidas = Awaited<ReturnType<typeof obtenerAvanceSemanal>>;
@@ -71,6 +72,12 @@ export type ContratoEnAvance = {
   // propuestas) y en el encabezado (por aprobar, eliminar).
   extrasPorPartida: Record<string, ReactNode>;
   insigniasPorPartida: Record<string, ReactNode>;
+  // Partidas y conceptos nuevos del Supervisor (diciembre 2026).
+  usuarioId: string;
+  // Admin/Director: aprueba o rechaza lo nuevo y ve la etiqueta «Nuevo».
+  puedeResolverNuevos: boolean;
+  // Conceptos creados esta semana (etiqueta «Nuevo» para Admin/Director).
+  nuevosEstaSemana: string[];
 };
 
 const SIN_CONTRATO: ContratoEnAvance = {
@@ -80,6 +87,9 @@ const SIN_CONTRATO: ContratoEnAvance = {
   puedeEliminar: false,
   extrasPorPartida: {},
   insigniasPorPartida: {},
+  usuarioId: "",
+  puedeResolverNuevos: false,
+  nuevosEstaSemana: [],
 };
 
 export function FormAvanceSemanal({
@@ -291,6 +301,18 @@ function PartidaAvance({
               {partida.nombre}
             </span>
             {partida.soloPrivado && <EtiquetaSoloPrivado />}
+            {partida.aprobacion === "PENDIENTE" && (
+              <>
+                <EtiquetaPorAprobar quien={partida.creadoPor?.nombre ?? null} />
+                <AccionesNuevo
+                  proyectoId={proyectoId}
+                  tipo="PARTIDA"
+                  id={partida.id}
+                  puedeResolver={contrato.puedeResolverNuevos}
+                  esCreador={partida.creadoPorId === contrato.usuarioId}
+                />
+              </>
+            )}
             {contrato.insigniasPorPartida[partida.id]}
           </span>
           <span className="flex items-center gap-3 text-xs text-[var(--muted)]">
@@ -468,6 +490,10 @@ function FilaConcepto({
   // privada (si la semana lo admite); los solo privados, su avance físico.
   const filaSoloLectura = soloLectura || (filaPrivada && !contrato.privadoEditable);
   const conMovimiento = Number(valor || 0) > 0;
+  // Concepto nuevo del Supervisor: él corrige el suyo mientras siga pendiente.
+  const porAprobar = concepto.aprobacion === "PENDIENTE";
+  const esCreador = porAprobar && concepto.creadoPorId === contrato.usuarioId;
+  const puedeEditar = contrato.puedeEditarConcepto || (esCreador && !modoPrivado);
   // En Priv., el clic abre lo privado; lo estructural de un concepto general
   // se edita en el normal, y el de uno solo privado con «Editar concepto».
   const modalPrincipal = modoPrivado ? "privado" : "operativo";
@@ -510,7 +536,7 @@ function FilaConcepto({
     <Fragment>
     <Tr className={cn(conMovimiento && "bg-emerald-50/70")}>
       <Td className="align-top font-medium whitespace-pre-line">
-        {contrato.puedeEditarConcepto ? (
+        {puedeEditar ? (
           <button
             type="button"
             onClick={() => setModal(modalPrincipal)}
@@ -523,6 +549,21 @@ function FilaConcepto({
           (privado?.descripcionPrivado ?? concepto.descripcion)
         )}
         {modoPrivado && concepto.soloPrivado && <EtiquetaSoloPrivado />}
+        {porAprobar ? (
+          <>
+            <EtiquetaPorAprobar quien={concepto.creadoPor?.nombre ?? null} />
+            <AccionesNuevo
+              proyectoId={proyectoId}
+              tipo="CONCEPTO"
+              id={concepto.id}
+              puedeResolver={contrato.puedeResolverNuevos}
+              esCreador={esCreador}
+              conAvancePendiente={concepto.estatusAprobacion === "PENDIENTE" && concepto.estaSemana > 0}
+            />
+          </>
+        ) : (
+          contrato.puedeResolverNuevos && contrato.nuevosEstaSemana.includes(concepto.id) && <EtiquetaNuevo />
+        )}
         {modoPrivado && concepto.soloPrivado && contrato.puedeEditarConcepto && (
           <button
             type="button"
@@ -538,7 +579,7 @@ function FilaConcepto({
             proyectoId={proyectoId}
             conceptoId={concepto.id}
             modo={modal}
-            puedeEliminar={modal === "operativo" && contrato.puedeEliminar}
+            puedeEliminar={modal === "operativo" && contrato.puedeEliminar && contrato.puedeEditarConcepto}
             onClose={() => setModal(null)}
           />
         )}
@@ -695,6 +736,7 @@ function FilaConcepto({
                   ? null
                   : { actual: concepto.cantidadTotal, nuevo: concepto.contratadoSiSeAprueba, unidad: concepto.unidad, precio }
               }
+              conceptoNuevo={porAprobar}
             />
           )}
         </div>
@@ -740,11 +782,15 @@ function ControlesAprobacion({
   conceptoId,
   semanaId,
   excedente,
+  conceptoNuevo = false,
 }: {
   proyectoId: string;
   conceptoId: string;
   semanaId: string;
   excedente: { actual: number; nuevo: number; unidad: string; precio: number | null } | null;
+  // Concepto nuevo del Supervisor: se aprueba junto con su avance, y se
+  // rechaza como concepto (con motivo), no solo su avance.
+  conceptoNuevo?: boolean;
 }) {
   const [enviando, setEnviando] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
@@ -804,16 +850,18 @@ function ControlesAprobacion({
         onClick={() => (excedente ? setConfirmando(true) : cambiarEstatus("APROBADO"))}
         className="text-[11px] font-medium text-emerald-700 transition-colors duration-150 ease-out hover:underline disabled:opacity-50"
       >
-        Aprobar
+        {conceptoNuevo ? "Aprobar concepto y avance" : "Aprobar"}
       </button>
-      <button
-        type="button"
-        disabled={enviando}
-        onClick={() => cambiarEstatus("RECHAZADO")}
-        className="text-[11px] font-medium text-red-700 transition-colors duration-150 ease-out hover:underline disabled:opacity-50"
-      >
-        Rechazar
-      </button>
+      {!conceptoNuevo && (
+        <button
+          type="button"
+          disabled={enviando}
+          onClick={() => cambiarEstatus("RECHAZADO")}
+          className="text-[11px] font-medium text-red-700 transition-colors duration-150 ease-out hover:underline disabled:opacity-50"
+        >
+          Rechazar
+        </button>
+      )}
       {error && <p className="w-full min-w-[150px] text-[11px] text-red-700">{error}</p>}
     </div>
   );

@@ -9,6 +9,7 @@ import {
   puedeGestionarContratistas,
   puedeEliminarEstructuraContractual,
   puedeVerContratoGeneralPrivado,
+  puedeProponerContrato,
 } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
 import type { ConceptoEstatus, EsquemaContractual } from "@/lib/generated/prisma/enums";
@@ -29,6 +30,37 @@ function requerirAdmin(usuario: UsuarioSesion) {
   if (!puedeAdministrarProyectos(usuario)) throw new SinPermisoError();
   if (!usuario.empresa) throw new SinPermisoError();
   return usuario.empresa.id;
+}
+
+// Editar un concepto: Admin/Director cualquiera; el Supervisor solo uno suyo
+// que siga por aprobar, en una obra suya (diciembre 2026).
+async function requerirEditorConcepto(usuario: UsuarioSesion, conceptoId: string): Promise<string> {
+  if (puedeAdministrarProyectos(usuario)) return requerirAdmin(usuario);
+  if (!puedeProponerContrato(usuario) || !usuario.empresa) throw new SinPermisoError();
+  const propio = await db.concepto.findFirst({
+    where: {
+      id: conceptoId,
+      aprobacion: "PENDIENTE",
+      creadoPorId: usuario.id,
+      partida: { proyecto: { AND: [{ empresaId: usuario.empresa.id }, filtroObrasVisibles(usuario)] } },
+    },
+    select: { id: true },
+  });
+  if (!propio) throw new SinPermisoError();
+  return usuario.empresa.id;
+}
+
+// Campos privados que nunca deben salir en una bitácora a quien no tiene
+// permiso privado (los registros guardan la fila completa).
+const CAMPOS_PRIVADOS_CONCEPTO = [
+  "descripcionPrivado", "unidadPrivado", "cantidadContratadaPrivado", "precioUnitarioContratistaPrivado",
+  "precioUnitarioIndirectos", "precioUnitarioHerramienta", "porcentajeUtilidad", "porcentajeAdministracion", "soloPrivado",
+];
+function sinCamposPrivados(valor: unknown): unknown {
+  if (!valor || typeof valor !== "object" || Array.isArray(valor)) return valor;
+  const copia: Record<string, unknown> = { ...(valor as Record<string, unknown>) };
+  for (const k of CAMPOS_PRIVADOS_CONCEPTO) delete copia[k];
+  return copia;
 }
 
 // Compara un valor "anterior" (viene de una fila de Prisma — puede ser un
@@ -138,12 +170,20 @@ export function partidasConConceptosOperativo(
       soloPrivado: true,
       icono: true,
       color: true,
+      // Aprobación de lo que agrega el Supervisor (diciembre 2026).
+      aprobacion: true,
+      creadoPorId: true,
+      creadoPor: { select: { nombre: true } },
       conceptos: {
         where: { estatus: "ACTIVO", ...(incluirSoloPrivado ? {} : { soloPrivado: false }) },
         orderBy: [{ orden: "asc" }, { createdAt: "asc" }],
         select: {
           id: true,
           soloPrivado: true,
+          aprobacion: true,
+          creadoPorId: true,
+          creadoPor: { select: { nombre: true } },
+          createdAt: true,
           descripcion: true,
           unidad: true,
           cantidadContratada: true,
@@ -178,10 +218,14 @@ export async function obtenerContratistasProyecto(
   // El selector y las tablas incluyen conceptos solo privados únicamente
   // para quien tiene permiso privado (para poder asignarles contratista).
   const incluirSoloPrivado = puedeVerContratoGeneralPrivado(usuario);
-  const [partidas, contratos] = await Promise.all([
+  const [todas, contratos] = await Promise.all([
     partidasConConceptosOperativo(proyectoId, { incluirSoloPrivado }),
     contratosConConceptos(proyectoId, { incluirSoloPrivado }),
   ]);
+  // Lo que sigue por aprobar (Supervisor) no se asigna a contratistas.
+  const partidas = todas
+    .filter((p) => p.aprobacion === "APROBADO")
+    .map((p) => ({ ...p, conceptos: p.conceptos.filter((c) => c.aprobacion === "APROBADO") }));
 
   return { partidas, contratos };
 }
@@ -512,7 +556,7 @@ export async function editarConceptoEstructural(
   id: string,
   datosCrudos: unknown
 ) {
-  const empresaId = requerirAdmin(usuario);
+  const empresaId = await requerirEditorConcepto(usuario, id);
   const anterior = await db.concepto.findFirst({
     where: { id, partida: { proyecto: { empresaId } } },
   });
@@ -578,7 +622,7 @@ export async function editarConceptoEstructural(
 // que ese payload nunca llegue al cliente en la pantalla pública (decisión
 // de sesión, agosto 2026 — Vista Privada).
 export async function obtenerConceptoDetalle(usuario: UsuarioSesion, conceptoId: string) {
-  const empresaId = requerirAdmin(usuario);
+  const empresaId = await requerirEditorConcepto(usuario, conceptoId);
   const concepto = await db.concepto.findFirst({
     where: { id: conceptoId, partida: { proyecto: { empresaId } } },
     include: { partida: { include: { proyecto: { select: { esquemaContractual: true } } } } },
@@ -620,7 +664,9 @@ export async function obtenerConceptoDetalle(usuario: UsuarioSesion, conceptoId:
           porcentajeUtilidad: null,
           porcentajeAdministracion: null,
         },
-    bitacoraOperativo,
+    bitacoraOperativo: conAccesoPrivado
+      ? bitacoraOperativo
+      : bitacoraOperativo.map((b) => ({ ...b, valorAnterior: sinCamposPrivados(b.valorAnterior), valorNuevo: sinCamposPrivados(b.valorNuevo) }) as typeof b),
     bitacoraPrivado: conAccesoPrivado ? bitacoraPrivadaCompleta : [],
   };
 }
@@ -1148,6 +1194,8 @@ export async function asignarConcepto(
     where: {
       id: datos.conceptoId,
       estatus: "ACTIVO",
+      // Lo que sigue por aprobar no se asigna.
+      aprobacion: "APROBADO",
       partida: { proyectoId: contrato.beneficiarioProyecto.proyectoId },
       // Sin permiso privado, un concepto solo privado no existe para el usuario.
       ...(puedeVerContratoGeneralPrivado(usuario) ? {} : { soloPrivado: false }),

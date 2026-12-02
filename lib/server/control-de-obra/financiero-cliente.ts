@@ -313,8 +313,9 @@ export async function calcularDesgloseContrato(
   capa: CapaValorizacion
 ): Promise<DesgloseContrato> {
   const conceptos = await db.concepto.findMany({
-    // Los conceptos solo privados no forman parte del contrato del general.
-    where: { partida: { proyectoId }, estatus: "ACTIVO", ...(capa === "privado" ? {} : { soloPrivado: false }) },
+    // Los conceptos solo privados no forman parte del contrato del general, y
+    // lo que sigue por aprobar (Supervisor) no forma parte de ninguno.
+    where: { partida: { proyectoId }, estatus: "ACTIVO", aprobacion: "APROBADO", ...(capa === "privado" ? {} : { soloPrivado: false }) },
     select: {
       cantidadContratada: true,
       cantidadContratadaPrivado: true,

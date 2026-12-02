@@ -234,7 +234,7 @@ export async function guardarCantidadesPrivadasSemana(
     const ids = filas.map((f) => f.conceptoId);
     const [conceptos, fisicosSemana, anteriores, ajustes, existentes] = await Promise.all([
       tx.concepto.findMany({
-        where: { id: { in: ids }, estatus: "ACTIVO", partida: { proyectoId, proyecto: { empresaId } } },
+        where: { id: { in: ids }, estatus: "ACTIVO", aprobacion: "APROBADO", partida: { proyectoId, proyecto: { empresaId } } },
         select: { id: true, cantidadContratada: true, cantidadContratadaPrivado: true },
       }),
       tx.avanceConcepto.findMany({ where: { semanaId, conceptoId: { in: ids } }, select: { conceptoId: true, cantidadEjecutada: true } }),

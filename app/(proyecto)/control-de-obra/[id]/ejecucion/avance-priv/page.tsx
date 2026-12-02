@@ -12,6 +12,7 @@ import {
   puedeCapturarEstimadoPrivado,
   puedeEliminarEstructuraContractual,
   puedeVerContratoGeneralPrivado,
+  puedeResolverPropuestas,
 } from "@/lib/server/permisos";
 import { NavegacionSemana } from "@/components/control-de-obra/navegacion-semana";
 import { FormAvanceSemanal, type ContratoEnAvance } from "@/components/control-de-obra/form-avance-semanal";
@@ -94,6 +95,9 @@ export default async function AvanceObraPrivPage({
   const contrato: ContratoEnAvance = {
     privado: capaPrivada.porConcepto,
     privadoEditable,
+    usuarioId: usuario.id,
+    puedeResolverNuevos: puedeResolverPropuestas(usuario),
+    nuevosEstaSemana: [],
     puedeEditarConcepto: puedeAdministrar,
     puedeEliminar,
     extrasPorPartida,

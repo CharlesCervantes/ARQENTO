@@ -1,0 +1,169 @@
+// Partidas y conceptos nuevos del Supervisor (diciembre 2026), contra
+// PostgreSQL REAL de pruebas: existen de inmediato y se les captura avance,
+// pero quedan por aprobar; Admin/Director aprueba concepto y avance en un
+// paso o rechaza con motivo; mientras tanto no cuentan en contrato,
+// contratistas ni estimaciones y la semana no cierra. Cifras ficticias.
+import { cerrarSesionSimulada } from "./apoyo/sesion-simulada"; // primero: registra next/headers simulado
+import { after, beforeEach, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "@/lib/server/db";
+import {
+  crearConceptoSupervisor,
+  crearPartidaSupervisor,
+  aprobarConceptoNuevo,
+  rechazarConceptoNuevo,
+  retirarConceptoNuevo,
+  rechazarPartidaNueva,
+} from "@/lib/server/control-de-obra/conceptos-nuevos";
+import {
+  obtenerContratistasProyecto,
+  crearContratoContratista,
+  asignarConcepto,
+  editarConceptoEstructural,
+  obtenerConceptoDetalle,
+} from "@/lib/server/control-de-obra/estructura-contractual";
+import { obtenerAvanceSemanal, guardarAvanceSemanal, cambiarEstatusAprobacionAvance } from "@/lib/server/control-de-obra/avance";
+import { obtenerEstimacionSemanalEnVivo } from "@/lib/server/control-de-obra/estimacion-cliente";
+import { calcularDesgloseContrato } from "@/lib/server/control-de-obra/financiero-cliente";
+import { cerrarSemana } from "@/lib/server/control-de-obra/cierre-semana";
+import { SinPermisoError } from "@/lib/server/control-de-obra/proyectos";
+import { usuarioDePrueba } from "../helpers/usuarios";
+import { EMPRESA, PROYECTO, SEMANA, admin, baseLimpiaConDatos, supervisor } from "./apoyo/base";
+
+const NORMAL = "concepto-aprobado";
+const OTRO_SUPERVISOR = "usuario-supervisor-dos";
+const supervisor2 = { ...usuarioDePrueba({ rol: "SUPERVISOR", empresaId: EMPRESA }), id: OTRO_SUPERVISOR };
+const semana41 = { id: SEMANA, fechaInicio: new Date(Date.UTC(2026, 9, 5)) };
+const porcentajes = { utilidad: null, administracion: 15, administracionPrivado: 15 };
+let partidaId = "";
+
+after(() => db.$disconnect());
+
+beforeEach(async () => {
+  cerrarSesionSimulada();
+  await baseLimpiaConDatos();
+  await db.empresa.update({ where: { id: EMPRESA }, data: { privadoHabilitado: true } });
+  await db.proyecto.update({
+    where: { id: PROYECTO },
+    data: { esquemaContractual: "ADMINISTRACION", porcentajeAdministracionDefault: 15, porcentajeAdministracionPrivadoDefault: 15 },
+  });
+  await db.usuario.create({ data: { id: OTRO_SUPERVISOR, nombre: "Supervisor Dos", email: "sup2@prueba.invalid", passwordHash: "sin-acceso", rol: "SUPERVISOR", empresaId: EMPRESA } });
+  await db.accesoObra.create({ data: { usuarioId: OTRO_SUPERVISOR, proyectoId: PROYECTO } });
+  const partida = await db.partida.create({ data: { proyectoId: PROYECTO, nombre: "ALBAÑILERÍA" } });
+  partidaId = partida.id;
+  await db.concepto.create({ data: { id: NORMAL, partidaId, descripcion: "Muro de block", unidad: "M2", cantidadContratada: 10, precioUnitarioContratista: 100 } });
+});
+
+const nuevo = (descripcion = "Resane extra") =>
+  crearConceptoSupervisor(supervisor, partidaId, { descripcion, unidad: "M2", cantidadContratada: 5, precioUnitarioContratista: 200 });
+const conceptosDe = async (u: typeof admin) => (await obtenerAvanceSemanal(u, PROYECTO, semana41)).flatMap((p) => p.conceptos);
+
+describe("Conceptos nuevos del Supervisor", () => {
+  test("existe de inmediato, por aprobar, y no cuenta en contrato ni contratistas", async () => {
+    const c = await nuevo();
+    assert.equal(c.aprobacion, "PENDIENTE");
+    assert.equal(c.creadoPorId, supervisor.id);
+    const enAvance = (await conceptosDe(supervisor)).find((x) => x.id === c.id)!;
+    assert.equal(enAvance.aprobacion, "PENDIENTE");
+    assert.equal(enAvance.creadoPor?.nombre, "Supervisor Prueba");
+
+    const desglose = await calcularDesgloseContrato(PROYECTO, "ADMINISTRACION", porcentajes, "operativo");
+    assert.equal(Math.round(desglose.total), 1150, "solo el muro aprobado (10 × 100 + 15 %)");
+    const selector = (await obtenerContratistasProyecto(admin, PROYECTO)).partidas.flatMap((p) => p.conceptos).map((x) => x.id);
+    assert.ok(!selector.includes(c.id));
+    const contrato = await crearContratoContratista(admin, PROYECTO, { nombreNuevoContratista: "Yesero ficticio", descripcion: "Prueba" });
+    await assert.rejects(asignarConcepto(admin, contrato.id, { conceptoId: c.id }), /concepto/i);
+  });
+
+  test("con avance: no se estima ni cierra la semana hasta aprobar; aprobar el avance aprueba el concepto", async () => {
+    const c = await nuevo();
+    await guardarAvanceSemanal(supervisor, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: c.id, cantidadEjecutada: 2 }] });
+    const vivo = await obtenerEstimacionSemanalEnVivo(admin, PROYECTO, semana41);
+    assert.ok(!vivo.capas.OPERATIVO.some((f) => f.conceptoId === c.id));
+    await assert.rejects(cerrarSemana(admin, PROYECTO, SEMANA), /por aprobar/);
+
+    // El Supervisor no aprueba; tampoco se rechaza solo el avance.
+    await assert.rejects(cambiarEstatusAprobacionAvance(supervisor, c.id, SEMANA, "APROBADO"), SinPermisoError);
+    await assert.rejects(cambiarEstatusAprobacionAvance(admin, c.id, SEMANA, "RECHAZADO"), /recházalo como concepto/);
+    // Con avance pendiente, «Aprobar concepto» manda a aprobarlo desde el avance.
+    await assert.rejects(aprobarConceptoNuevo(admin, c.id), /desde su avance/);
+
+    await cambiarEstatusAprobacionAvance(admin, c.id, SEMANA, "APROBADO");
+    const aprobado = await db.concepto.findUniqueOrThrow({ where: { id: c.id } });
+    assert.equal(aprobado.aprobacion, "APROBADO");
+    assert.equal(aprobado.resueltoPorId, admin.id);
+    const desglose = await calcularDesgloseContrato(PROYECTO, "ADMINISTRACION", porcentajes, "operativo");
+    assert.equal(Math.round(desglose.total), 1150 + 1150, "ahora cuenta: 5 × 200 + 15 %");
+    const vivo2 = await obtenerEstimacionSemanalEnVivo(admin, PROYECTO, semana41);
+    assert.equal(vivo2.capas.OPERATIVO.find((f) => f.conceptoId === c.id)!.cantidadEstaSemana, 2);
+  });
+
+  test("rechazar con motivo: concepto cancelado y su avance rechazado, con historia", async () => {
+    const c = await nuevo();
+    await guardarAvanceSemanal(supervisor, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: c.id, cantidadEjecutada: 1 }] });
+    await assert.rejects(rechazarConceptoNuevo(supervisor, c.id, "No va"), SinPermisoError);
+    await assert.rejects(rechazarConceptoNuevo(admin, c.id, ""), /motivo/);
+    await rechazarConceptoNuevo(admin, c.id, "Ya está incluido en el muro");
+    const r = await db.concepto.findUniqueOrThrow({ where: { id: c.id } });
+    assert.equal(r.aprobacion, "RECHAZADO");
+    assert.equal(r.estatus, "CANCELADO");
+    assert.equal(r.motivoRechazo, "Ya está incluido en el muro");
+    assert.equal((await db.avanceConcepto.findFirstOrThrow({ where: { conceptoId: c.id } })).estatusAprobacion, "RECHAZADO");
+    assert.ok(!(await conceptosDe(supervisor)).some((x) => x.id === c.id));
+    assert.ok(await db.registroAuditoria.findFirst({ where: { entidad: "Concepto", entidadId: c.id, accion: "RECHAZAR" } }));
+  });
+
+  test("sin avance: «Aprobar concepto»; el Supervisor corrige o retira solo lo suyo y solo mientras está pendiente", async () => {
+    const c = await nuevo();
+    // Corrige lo suyo.
+    await editarConceptoEstructural(supervisor, c.id, { descripcion: "Resane corregido", unidad: "M2", cantidadContratada: 6, precioUnitarioContratista: 200 });
+    assert.equal((await db.concepto.findUniqueOrThrow({ where: { id: c.id } })).descripcion, "Resane corregido");
+    // No toca lo de otros ni lo aprobado.
+    await assert.rejects(editarConceptoEstructural(supervisor2, c.id, { descripcion: "x", unidad: "M2", cantidadContratada: 1 }), SinPermisoError);
+    await assert.rejects(editarConceptoEstructural(supervisor, NORMAL, { descripcion: "x", unidad: "M2", cantidadContratada: 1 }), SinPermisoError);
+    await assert.rejects(retirarConceptoNuevo(supervisor2, c.id), SinPermisoError);
+
+    // Sin avance también impide cerrar la semana.
+    await assert.rejects(cerrarSemana(admin, PROYECTO, SEMANA), /por aprobar en esta obra/);
+    await aprobarConceptoNuevo(admin, c.id);
+    assert.equal((await db.concepto.findUniqueOrThrow({ where: { id: c.id } })).aprobacion, "APROBADO");
+    await assert.rejects(editarConceptoEstructural(supervisor, c.id, { descripcion: "y", unidad: "M2", cantidadContratada: 1 }), SinPermisoError);
+    await assert.rejects(retirarConceptoNuevo(supervisor, c.id), /ya no está por aprobar/);
+
+    const otro = await nuevo("Otro resane");
+    await retirarConceptoNuevo(supervisor, otro.id);
+    const retirado = await db.concepto.findUniqueOrThrow({ where: { id: otro.id } });
+    assert.equal(retirado.estatus, "CANCELADO");
+    assert.equal(retirado.motivoRechazo, "Retirado por quien lo agregó");
+  });
+
+  test("la bitácora que ve el Supervisor no trae campos privados", async () => {
+    const c = await nuevo();
+    await db.concepto.update({ where: { id: c.id }, data: { precioUnitarioContratistaPrivado: 999, porcentajeAdministracion: 12 } });
+    await editarConceptoEstructural(admin, c.id, { descripcion: "Resane con privado", unidad: "M2", cantidadContratada: 5, precioUnitarioContratista: 200 });
+    const det = await obtenerConceptoDetalle(supervisor, c.id);
+    const texto = JSON.stringify(det);
+    assert.ok(!texto.includes("999"), "ni el P.U. privado");
+    assert.ok(!/precioUnitarioContratistaPrivado":\s*\d/.test(texto));
+    assert.equal(det.bitacoraPrivado.length, 0);
+    await assert.rejects(obtenerConceptoDetalle(supervisor, NORMAL), SinPermisoError);
+  });
+
+  test("partida nueva: aprobar un concepto suyo la aprueba; rechazarla rechaza lo pendiente; nunca en una solo privada", async () => {
+    const partida = await crearPartidaSupervisor(supervisor, PROYECTO, { nombre: "HERRERÍA NUEVA" });
+    assert.equal(partida.aprobacion, "PENDIENTE");
+    const c = await crearConceptoSupervisor(supervisor, partida.id, { descripcion: "Barandal", unidad: "ML", cantidadContratada: 3, precioUnitarioContratista: 500 });
+    await aprobarConceptoNuevo(admin, c.id);
+    assert.equal((await db.partida.findUniqueOrThrow({ where: { id: partida.id } })).aprobacion, "APROBADO");
+
+    const p2 = await crearPartidaSupervisor(supervisor, PROYECTO, { nombre: "JARDINERÍA" });
+    const c2 = await crearConceptoSupervisor(supervisor, p2.id, { descripcion: "Pasto", unidad: "M2", cantidadContratada: 20, precioUnitarioContratista: 80 });
+    await rechazarPartidaNueva(admin, p2.id, "Fuera del alcance");
+    assert.equal((await db.partida.findUniqueOrThrow({ where: { id: p2.id } })).estatus, "CANCELADA");
+    assert.equal((await db.concepto.findUniqueOrThrow({ where: { id: c2.id } })).aprobacion, "RECHAZADO");
+
+    const privada = await db.partida.create({ data: { proyectoId: PROYECTO, nombre: "MOBILIARIO", soloPrivado: true } });
+    await assert.rejects(crearConceptoSupervisor(supervisor, privada.id, { descripcion: "x", unidad: "PZA", cantidadContratada: 1 }), /partida/i);
+    await assert.rejects(crearConceptoSupervisor(admin, partidaId, { descripcion: "x", unidad: "PZA", cantidadContratada: 1 }), SinPermisoError);
+  });
+});

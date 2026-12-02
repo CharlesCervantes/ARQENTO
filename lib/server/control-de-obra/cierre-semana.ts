@@ -8,6 +8,7 @@ import type { UsuarioSesion } from "@/lib/server/session";
 import { SinPermisoError, ValidacionError, obtenerProyecto } from "./proyectos";
 import { RegistroNoEncontradoError } from "./estructura-contractual";
 import { asegurarFisicoYCapas } from "./estimacion-cliente";
+import { contarContratoPorAprobar } from "./conceptos-nuevos";
 import { exigirEstimacionesPermitidas, motivoBloqueoEstimaciones } from "./bloqueo-estimaciones";
 
 type Cliente = Prisma.TransactionClient;
@@ -599,6 +600,13 @@ export async function cerrarSemana(
           const plural = pendientes === 1 ? "" : "s";
           throw new ValidacionError(
             `Hay ${pendientes} avance${plural} pendiente${plural} por aprobar esta semana. Apruébalo${plural} o recházalo${plural} antes de cerrar.`
+          );
+        }
+        // Partidas o conceptos nuevos del Supervisor sin resolver (diciembre 2026).
+        const porAprobar = await contarContratoPorAprobar(tx, proyectoId);
+        if (porAprobar > 0) {
+          throw new ValidacionError(
+            `Hay ${porAprobar} partida(s) o concepto(s) nuevo(s) por aprobar en esta obra. Apruébalos o recházalos antes de cerrar.`
           );
         }
 
