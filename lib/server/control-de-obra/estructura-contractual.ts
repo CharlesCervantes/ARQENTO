@@ -124,7 +124,8 @@ export function partidasConConceptosOperativo(
     // reutilizan esta consulta) — eliminar una Partida/Concepto debe verse
     // como eliminado aquí, aunque la fila se conserve en la base cuando tiene
     // historial (Eliminar Partidas/Conceptos, septiembre 2026).
-    where: { proyectoId, estatus: "ACTIVA" },
+    // Las partidas solo privadas siguen la misma regla que sus conceptos.
+    where: { proyectoId, estatus: "ACTIVA", ...(incluirSoloPrivado ? {} : { soloPrivado: false }) },
     // `orden` casi siempre es 0 (nada en la UI lo captura hoy) — sin un
     // desempate estable, Postgres puede devolver los empates en distinto
     // orden entre una consulta y otra (más notorio justo después de un
@@ -134,6 +135,7 @@ export function partidasConConceptosOperativo(
       id: true,
       nombre: true,
       orden: true,
+      soloPrivado: true,
       icono: true,
       color: true,
       conceptos: {
@@ -331,18 +333,23 @@ export const DatosPartidaSchema = z.object({
   color: z.enum(CLAVES_COLORES_PARTIDA as [string, ...string[]]).optional().nullable(),
 });
 
+// Una partida solo privada exige permiso privado (diciembre 2026). La marca
+// va aparte de DatosPartidaSchema a propósito: ese esquema también lo usa la
+// propuesta del Supervisor, que nunca puede marcar nada como privado.
 export async function crearPartida(
   usuario: UsuarioSesion,
   proyectoId: string,
-  datosCrudos: unknown
+  datosCrudos: unknown,
+  { soloPrivado = false }: { soloPrivado?: boolean } = {}
 ) {
   const empresaId = requerirAdmin(usuario);
+  if (soloPrivado && !puedeVerContratoGeneralPrivado(usuario)) throw new SinPermisoError();
   await obtenerProyecto(usuario, proyectoId);
   const datos = DatosPartidaSchema.parse(datosCrudos);
   // ADITIVAS siempre al final (lib/control-de-obra/partida-aditivas.ts).
   const orden = ordenDePartida(datos.nombre, datos.orden);
 
-  const partida = await db.partida.create({ data: { ...datos, orden, proyectoId } });
+  const partida = await db.partida.create({ data: { ...datos, orden, proyectoId, soloPrivado } });
 
   await registrarAuditoria({
     empresaId,
@@ -435,23 +442,49 @@ export function normalizarCostosParaCreacion<T extends { precioUnitarioMateriale
   return datos;
 }
 
+const PrivadoNuevoConceptoSchema = z.object({
+  soloPrivado: z.boolean().default(false),
+  precioUnitarioContratistaPrivado: z.coerce.number().nonnegative().optional().nullable(),
+});
+
+// Concepto solo privado (diciembre 2026): exige permiso privado, y en una
+// partida solo privada todo concepto nace solo privado. Su P.U. de contratista
+// (precioUnitarioContratista) se captura igual que cualquier concepto, para
+// poder asignarle contratista; nunca lo ve quien no tiene permiso privado.
 export async function crearConcepto(
   usuario: UsuarioSesion,
   partidaId: string,
-  datosCrudos: unknown
+  datosCrudos: unknown,
+  privadoCrudo: unknown = {}
 ) {
   const empresaId = requerirAdmin(usuario);
+  const conPrivado = puedeVerContratoGeneralPrivado(usuario);
   const partida = await db.partida.findFirst({
-    where: { id: partidaId, proyecto: { empresaId } },
+    // Sin permiso privado, una partida solo privada no existe para el usuario.
+    where: { id: partidaId, proyecto: { empresaId }, ...(conPrivado ? {} : { soloPrivado: false }) },
     include: { proyecto: { select: { esquemaContractual: true } } },
   });
   if (!partida) throw new RegistroNoEncontradoError("La partida");
+
+  const privado = PrivadoNuevoConceptoSchema.parse(privadoCrudo);
+  const soloPrivado = privado.soloPrivado || partida.soloPrivado;
+  if ((soloPrivado || privado.precioUnitarioContratistaPrivado != null) && !conPrivado) throw new SinPermisoError();
+  if (soloPrivado && privado.precioUnitarioContratistaPrivado == null) {
+    throw new ValidacionError("Un concepto solo privado necesita su P.U. privado.");
+  }
 
   const datos = normalizarCostosParaCreacion(
     DatosConceptoSchema.parse(datosCrudos),
     partida.proyecto.esquemaContractual
   );
-  const concepto = await db.concepto.create({ data: { ...datos, partidaId } });
+  const concepto = await db.concepto.create({
+    data: {
+      ...datos,
+      partidaId,
+      soloPrivado,
+      precioUnitarioContratistaPrivado: privado.precioUnitarioContratistaPrivado ?? null,
+    },
+  });
 
   await registrarAuditoria({
     empresaId,

@@ -48,7 +48,8 @@ export async function proponerConcepto(
   let partidaId: string | null = null;
   let padreId: string | null = null;
   if ("partidaId" in destino) {
-    const partida = await db.partida.findFirst({ where: { id: destino.partidaId, proyectoId, estatus: "ACTIVA" }, select: { id: true } });
+    // El Supervisor nunca ve ni propone en una partida solo privada.
+    const partida = await db.partida.findFirst({ where: { id: destino.partidaId, proyectoId, estatus: "ACTIVA", soloPrivado: false }, select: { id: true } });
     if (!partida) throw new RegistroNoEncontradoError("La partida");
     partidaId = partida.id;
   } else {

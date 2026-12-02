@@ -6,24 +6,48 @@ Todo proyecto requiere **dos versiones paralelas**, sincronizadas en tiempo real
 1. **Versión supervisor** — cantidades y avance, sin precios reales.
 2. **Versión privada** — precios reales, solo Charles y Sergio.
 
-### Conceptos solo privados (diciembre 2026)
+### Avance de obra como módulo único (diciembre 2026)
 
-Un concepto puede existir **solo en la versión privada** (`Concepto.soloPrivado`).
-Caso que lo originó: el mobiliario de MEZQUITAL PA, aditiva que se cobra al
-cliente en Cliente Priv. y no debe aparecer en el general.
+Contrato General, Contrato General Priv. y Avance de obra se unieron en
+**Avance de obra**. Sus rutas viejas (`/contrato/...`) redirigen ahí.
+
+- Ahí se captura el avance de la semana y, quien administra la obra
+  (Administrador/Director), agrega y edita partidas y conceptos: clic en el
+  concepto para editarlo, «+ Agregar concepto» dentro de cada partida y
+  «+ Agregar partida» al final. El Supervisor sigue proponiendo y su
+  propuesta queda por aprobar (hasta la Entrega 3).
+- Arriba se muestra el monto del contrato general y, con Vista privada, el
+  del privado.
+- **Con Vista privada:**
+  - columna **P.U. Priv.** (sin administración, con su % debajo);
+  - enlace «Datos privados» en cada concepto, para editar lo privado;
+  - conceptos y partidas solo privados con su etiqueta;
+  - la captura del **estimado privado de la semana**, que antes estaba en
+    Cliente Priv.
+- Todo lo privado se decide en el servidor: sin permiso privado no se
+  consulta ni se manda al navegador.
+
+### Conceptos y partidas solo privados (diciembre 2026)
+
+Un concepto (`Concepto.soloPrivado`) o una partida (`Partida.soloPrivado`)
+puede existir **solo en la versión privada**. Caso que lo originó: el
+mobiliario de MEZQUITAL PA, aditiva que se cobra al cliente en Cliente Priv. y
+no debe aparecer en el general.
 
 - **Nunca** aparece en Contrato General ni en Cliente General, ni para el
   Administrador, y no cuenta en el monto de contrato del general.
-- Sí aparece en Contrato General Priv. (con la etiqueta «Solo privado») y en
-  Cliente Priv., donde cuenta normalmente.
+- Sí aparece con la Vista privada (etiqueta «Solo privado») y en Cliente
+  Priv., donde cuenta normalmente.
 - En Avance de obra y Contratistas solo lo ve quien tiene permiso privado
   (Administrador o Director con Vista privada). El Supervisor no lo ve, no
-  puede capturarle avance y no ve su asignación a contratista.
-- **Pendiente:** asignarle contratista exige un P.U. de contratista, que hoy se
-  captura en Contrato General, donde este concepto no aparece. Falta definir
-  dónde se captura ese precio para los conceptos solo privados.
-- Todavía no se pueden marcar desde la pantalla; se cargan por script con
-  bitácora.
+  puede capturarle avance, no puede proponer en una partida solo privada y no
+  ve su asignación a contratista.
+- **Alta:** con la Vista privada, al agregar una partida o un concepto se
+  pregunta «¿Para quién es?» (contrato general / solo privado); la respuesta
+  es obligatoria. Todo concepto de una partida solo privada nace solo
+  privado.
+- Un concepto solo privado captura su **P.U. privado** y su **P.U. de
+  contratista**, con lo que se le puede asignar contratista.
 
 ## Ciclo operativo semanal (lunes a sábado)
 

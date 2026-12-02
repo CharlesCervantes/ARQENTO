@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useActionState, useEffect, useState } from "react";
+import { Fragment, useActionState, useEffect, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { Table, Thead, Tr, Th, Td } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,9 @@ import {
   type AvanceFormState,
 } from "@/app/(proyecto)/control-de-obra/[id]/actions";
 import type { ConflictoAvance, obtenerAvanceSemanal } from "@/lib/server/control-de-obra/avance";
+import type { PrivadoConceptoAvance } from "@/lib/server/control-de-obra/avance-privado";
+import { ModalEditarConcepto } from "./modal-editar-concepto";
+import { EtiquetaSoloPrivado } from "./etiqueta-solo-privado";
 
 type Partidas = Awaited<ReturnType<typeof obtenerAvanceSemanal>>;
 type ConceptoConAvance = Partidas[number]["conceptos"][number];
@@ -34,6 +37,30 @@ function formatCantidad(valor: InstanceType<typeof Prisma.Decimal> | number): st
   return n.toLocaleString("es-MX", { maximumFractionDigits: 3 });
 }
 
+// Avance de obra como módulo único (diciembre 2026): además de capturar la
+// semana, aquí se edita el contrato. Todo lo de contrato llega armado desde
+// el servidor (page.tsx), que decide por rol y Vista privada qué se manda:
+// `privado` es null para quien no tiene permiso privado, nunca solo se oculta.
+export type ContratoEnAvance = {
+  // P.U. privado por concepto (Vista privada) o null.
+  privado: Record<string, PrivadoConceptoAvance> | null;
+  // Abrir el concepto para editarlo (Administrador/Director).
+  puedeEditarConcepto: boolean;
+  puedeEliminar: boolean;
+  // Acciones por partida armadas en el servidor: dentro (agregar concepto,
+  // propuestas) y en el encabezado (por aprobar, eliminar).
+  extrasPorPartida: Record<string, ReactNode>;
+  insigniasPorPartida: Record<string, ReactNode>;
+};
+
+const SIN_CONTRATO: ContratoEnAvance = {
+  privado: null,
+  puedeEditarConcepto: false,
+  puedeEliminar: false,
+  extrasPorPartida: {},
+  insigniasPorPartida: {},
+};
+
 export function FormAvanceSemanal({
   proyectoId,
   semanaId,
@@ -41,6 +68,7 @@ export function FormAvanceSemanal({
   puedeAprobar,
   soloLectura = false,
   mensajeVacio,
+  contrato = SIN_CONTRATO,
 }: {
   proyectoId: string;
   semanaId: string;
@@ -48,13 +76,13 @@ export function FormAvanceSemanal({
   puedeAprobar: boolean;
   soloLectura?: boolean;
   mensajeVacio?: string;
+  contrato?: ContratoEnAvance;
 }) {
   return (
     <div className="space-y-3">
       {partidas.length === 0 && (
         <Card className="p-6 text-sm text-[var(--muted)]">
-          {mensajeVacio ??
-            "Todavía no hay partidas en este proyecto. Créalas primero en Partidas de obra."}
+          {mensajeVacio ?? "Todavía no hay partidas en este proyecto."}
         </Card>
       )}
 
@@ -67,6 +95,7 @@ export function FormAvanceSemanal({
           puedeAprobar={puedeAprobar}
           soloLectura={soloLectura}
           indiceEntrada={i}
+          contrato={contrato}
         />
       ))}
     </div>
@@ -80,6 +109,7 @@ function PartidaAvance({
   puedeAprobar,
   soloLectura,
   indiceEntrada,
+  contrato,
 }: {
   proyectoId: string;
   semanaId: string;
@@ -87,6 +117,7 @@ function PartidaAvance({
   puedeAprobar: boolean;
   soloLectura: boolean;
   indiceEntrada: number;
+  contrato: ContratoEnAvance;
 }) {
   const action = guardarAvanceAction.bind(null, proyectoId, semanaId);
   const [state, formAction, pending] = useActionState<AvanceFormState, FormData>(
@@ -226,6 +257,8 @@ function PartidaAvance({
             <span className="text-sm font-semibold text-[var(--foreground)]">
               {partida.nombre}
             </span>
+            {partida.soloPrivado && <EtiquetaSoloPrivado />}
+            {contrato.insigniasPorPartida[partida.id]}
           </span>
           <span className="text-xs text-[var(--muted)]">
             {partida.conceptos.length} concepto
@@ -239,7 +272,7 @@ function PartidaAvance({
           </span>
         </summary>
 
-        <div className="border-t border-[var(--border)] px-5 py-4">
+        <div className="space-y-5 border-t border-[var(--border)] px-5 py-4">
           {partida.conceptos.length === 0 ? (
             <p className="py-2 text-sm text-[var(--muted)]">
               Esta partida todavía no tiene conceptos.
@@ -255,6 +288,9 @@ function PartidaAvance({
                     <Th rowSpan={2} className="text-right align-bottom">
                       P.U. Contratista
                     </Th>
+                    {contrato.privado && (
+                      <Th rowSpan={2} className="text-right align-bottom bg-amber-50/60">P.U. Priv.</Th>
+                    )}
                     <Th rowSpan={2} className="text-right align-bottom">Anterior</Th>
                     <Th colSpan={2} className="text-center bg-[var(--brand)]/[0.04]">
                       Esta semana
@@ -286,6 +322,7 @@ function PartidaAvance({
                       onCambiarMonto={(v) => actualizarMonto(concepto.id, v)}
                       puedeAprobar={puedeAprobar}
                       soloLectura={soloLectura}
+                      contrato={contrato}
                     />
                   ))}
                 </tbody>
@@ -314,6 +351,7 @@ function PartidaAvance({
               )}
             </form>
           )}
+          {contrato.extrasPorPartida[partida.id]}
         </div>
       </details>
     </Card>
@@ -334,10 +372,12 @@ function FilaConcepto({
   onCambiarMonto,
   puedeAprobar,
   soloLectura,
+  contrato,
 }: {
   proyectoId: string;
   semanaId: string;
   concepto: ConceptoConAvance;
+  contrato: ContratoEnAvance;
   valor: string;
   valorMonto: string;
   // Solo un concepto modificado lleva nombre en el formulario (se envía), con
@@ -363,6 +403,8 @@ function FilaConcepto({
 
   const precio = precioDeCaptura(concepto);
   const tienePrecio = precio !== null;
+  const privado = contrato.privado?.[concepto.id] ?? null;
+  const [modal, setModal] = useState<"operativo" | "privado" | null>(null);
 
   // Cantidad y Monto ahora viven en el padre (PartidaAvance) — cada input
   // maneja el otro explícitamente al cambiar, sin estado local propio que
@@ -402,8 +444,38 @@ function FilaConcepto({
     <Fragment>
     <Tr>
       <Td className="align-top font-medium whitespace-pre-line">
-        {concepto.descripcion}
+        {contrato.puedeEditarConcepto ? (
+          <button
+            type="button"
+            onClick={() => setModal("operativo")}
+            title="Editar el concepto"
+            className="text-left hover:text-[var(--brand)] hover:underline"
+          >
+            {concepto.descripcion}
+          </button>
+        ) : (
+          concepto.descripcion
+        )}
+        {concepto.soloPrivado && <EtiquetaSoloPrivado />}
+        {privado && contrato.puedeEditarConcepto && (
+          <button
+            type="button"
+            onClick={() => setModal("privado")}
+            className="mt-1 block text-[11px] font-medium text-amber-800 hover:underline"
+          >
+            Datos privados
+          </button>
+        )}
         {modificado && <input type="hidden" name={`version_${concepto.id}`} value={version} />}
+        {modal && (
+          <ModalEditarConcepto
+            proyectoId={proyectoId}
+            conceptoId={concepto.id}
+            modo={modal}
+            puedeEliminar={modal === "operativo" && contrato.puedeEliminar}
+            onClose={() => setModal(null)}
+          />
+        )}
       </Td>
       <Td className="text-[var(--muted)]">{concepto.unidad}</Td>
       <Td className="text-right tabular-nums">{formatCantidad(concepto.cantidadTotal)}</Td>
@@ -416,6 +488,26 @@ function FilaConcepto({
           concepto.precioUnitarioContratistaContratado === null && <span className="block text-[11px]">Sin contratista</span>
         )}
       </Td>
+      {contrato.privado && (
+        <Td className="bg-amber-50/40 text-right tabular-nums">
+          {privado ? (
+            <>
+              {formatMoney(privado.precioUnitario)}
+              {/* Sin acumulado privado aquí a propósito: el avance de Privado
+                  puede venir del estimado privado (no del físico), así que
+                  acumulado físico × P.U. Priv. daría una cifra falsa. El
+                  acumulado privado real está en Cliente Priv. */}
+              {privado.porcentajeAplicado !== null && privado.porcentajeAplicado !== 0 && (
+                <span className="block text-[11px] text-[var(--muted)]">
+                  + {privado.porcentajeAplicado.toLocaleString("es-MX", { maximumFractionDigits: 2 })} %
+                </span>
+              )}
+            </>
+          ) : (
+            "—"
+          )}
+        </Td>
+      )}
       <Td className="text-right tabular-nums text-[var(--muted)]">
         {formatCantidad(concepto.anterior)}
       </Td>
@@ -530,7 +622,7 @@ function FilaConcepto({
     </Tr>
     {conflicto && (
       <Tr>
-        <Td colSpan={11} className="bg-amber-50 py-2.5">
+        <Td colSpan={contrato.privado ? 12 : 11} className="bg-amber-50 py-2.5">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-amber-900">
             <span>
               <span className="font-medium">{conflicto.guardadoPor ?? "Otra persona"}</span> guardó{" "}
