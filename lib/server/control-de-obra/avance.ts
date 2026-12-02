@@ -3,7 +3,7 @@ import * as z from "zod";
 import { db } from "@/lib/server/db";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { registrarAuditoriaTx } from "@/lib/server/auditoria";
-import { puedeReportarAvance, puedeAdministrarProyectos, puedeAprobarExcedente } from "@/lib/server/permisos";
+import { puedeReportarAvance, puedeAdministrarProyectos, puedeAprobarExcedente, puedeVerContratoGeneralPrivado } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
 import type { EstatusAprobacionAvance } from "@/lib/generated/prisma/enums";
 import { SinPermisoError, ValidacionError, obtenerProyecto } from "./proyectos";
@@ -121,8 +121,9 @@ export async function obtenerAvanceSemanal(
   // resolverContratistaPorConcepto no depende de conceptoIds (filtra por
   // proyectoId directamente) — va en la primera fase junto con partidas, no
   // en la segunda, donde tendría que esperar sin necesidad.
+  // Conceptos solo privados: solo para quien tiene permiso privado.
   const [partidas, resolucionContratista] = await Promise.all([
-    partidasConConceptosOperativo(proyectoId),
+    partidasConConceptosOperativo(proyectoId, { incluirSoloPrivado: puedeVerContratoGeneralPrivado(usuario) }),
     resolverContratistaPorConcepto(proyectoId),
   ]);
   const conceptoIds = partidas.flatMap((p) => p.conceptos.map((c) => c.id));
@@ -311,8 +312,13 @@ export async function guardarAvanceSemanal(
 
   // Solo conceptos que en verdad pertenecen a este proyecto (protege contra
   // enviar ids de otro proyecto/empresa).
+  // Un concepto solo privado no existe para quien no tiene permiso privado.
   const conceptos = await db.concepto.findMany({
-    where: { id: { in: datos.filas.map((f) => f.conceptoId) }, partida: { proyectoId } },
+    where: {
+      id: { in: datos.filas.map((f) => f.conceptoId) },
+      partida: { proyectoId },
+      ...(puedeVerContratoGeneralPrivado(usuario) ? {} : { soloPrivado: false }),
+    },
     select: { id: true, descripcion: true },
   });
   const conceptoPorId = new Map(conceptos.map((c) => [c.id, c]));

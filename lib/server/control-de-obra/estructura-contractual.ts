@@ -70,11 +70,10 @@ export async function obtenerEstructuraContractual(
   // operativa de Contrato General (partidasConConceptosOperativo), nunca la
   // fila completa (GET /api/control-de-obra/proyectos/[id]/estructura,
   // noviembre 2026).
+  const privado = puedeVerContratoGeneralPrivado(usuario);
   const [partidas, contratos] = await Promise.all([
-    puedeVerContratoGeneralPrivado(usuario)
-      ? partidasConConceptos(proyectoId)
-      : partidasConConceptosOperativo(proyectoId),
-    contratosConConceptos(proyectoId),
+    privado ? partidasConConceptos(proyectoId) : partidasConConceptosOperativo(proyectoId),
+    contratosConConceptos(proyectoId, { incluirSoloPrivado: privado }),
   ]);
 
   return { partidas, contratos };
@@ -90,6 +89,8 @@ export async function obtenerPartidasProyecto(
   proyectoId: string
 ) {
   await obtenerProyecto(usuario, proyectoId);
+  // Contrato General nunca muestra conceptos solo privados, ni a quien tiene
+  // permiso privado: esos viven solo en Contrato General Priv.
   return partidasConConceptosOperativo(proyectoId);
 }
 
@@ -110,7 +111,13 @@ export async function obtenerPartidasProyectoPrivado(
 // Avance de obra es una pantalla operativa (visible a Supervisor incluido),
 // nunca debe traer columnas privadas de Concepto (auditoría de rendimiento,
 // agosto 2026: antes reusaba partidasConConceptos, que trae todo).
-export function partidasConConceptosOperativo(proyectoId: string) {
+// Los conceptos solo privados quedan fuera salvo que el caller lo pida
+// (Avance y Contratistas, para quien tiene permiso privado). Contrato General
+// y la estructura sin permiso privado nunca los piden.
+export function partidasConConceptosOperativo(
+  proyectoId: string,
+  { incluirSoloPrivado = false }: { incluirSoloPrivado?: boolean } = {}
+) {
   return db.partida.findMany({
     // CANCELADA/CANCELADO nunca aparece en pantallas activas (Contrato
     // General, Avance, selector "asignar concepto" en Contratistas, todos
@@ -130,10 +137,11 @@ export function partidasConConceptosOperativo(proyectoId: string) {
       icono: true,
       color: true,
       conceptos: {
-        where: { estatus: "ACTIVO" },
+        where: { estatus: "ACTIVO", ...(incluirSoloPrivado ? {} : { soloPrivado: false }) },
         orderBy: [{ orden: "asc" }, { createdAt: "asc" }],
         select: {
           id: true,
+          soloPrivado: true,
           descripcion: true,
           unidad: true,
           cantidadContratada: true,
@@ -165,9 +173,12 @@ export async function obtenerContratistasProyecto(
   // concepto existente" (nombre/unidad/id) — nunca precio ni nada privado
   // (auditoría de rendimiento, agosto 2026: antes reusaba partidasConConceptos,
   // que trae toda la capa privada de Concepto).
+  // El selector y las tablas incluyen conceptos solo privados únicamente
+  // para quien tiene permiso privado (para poder asignarles contratista).
+  const incluirSoloPrivado = puedeVerContratoGeneralPrivado(usuario);
   const [partidas, contratos] = await Promise.all([
-    partidasConConceptosOperativo(proyectoId),
-    contratosConConceptos(proyectoId),
+    partidasConConceptosOperativo(proyectoId, { incluirSoloPrivado }),
+    contratosConConceptos(proyectoId, { incluirSoloPrivado }),
   ]);
 
   return { partidas, contratos };
@@ -192,7 +203,7 @@ export function partidasConConceptos(proyectoId: string) {
 // select explícito en vez de include profundo: Contratistas (única pantalla
 // que consume esto) solo pinta estos campos — traer el resto (timestamps,
 // notas, sueldo, etc.) es peso de red que nadie usa.
-function contratosConConceptos(proyectoId: string) {
+function contratosConConceptos(proyectoId: string, { incluirSoloPrivado }: { incluirSoloPrivado: boolean }) {
   return db.contratoContratista.findMany({
     where: { beneficiarioProyecto: { proyectoId } },
     orderBy: { createdAt: "asc" },
@@ -210,7 +221,7 @@ function contratosConConceptos(proyectoId: string) {
         // sí debe dejar de contar en "Contrato vigente" del contratista y de
         // mostrarse en su tabla — mismo criterio que Contrato General, que ya
         // lo excluye.
-        where: { concepto: { estatus: "ACTIVO" } },
+        where: { concepto: { estatus: "ACTIVO", ...(incluirSoloPrivado ? {} : { soloPrivado: false }) } },
         select: {
           id: true,
           conceptoId: true,
@@ -1070,6 +1081,8 @@ export async function asignarConcepto(
       id: datos.conceptoId,
       estatus: "ACTIVO",
       partida: { proyectoId: contrato.beneficiarioProyecto.proyectoId },
+      // Sin permiso privado, un concepto solo privado no existe para el usuario.
+      ...(puedeVerContratoGeneralPrivado(usuario) ? {} : { soloPrivado: false }),
     },
     include: { partida: { select: { nombre: true } } },
   });
@@ -1083,7 +1096,9 @@ export async function asignarConcepto(
 
   if (concepto.precioUnitarioContratista === null) {
     throw new ValidacionError(
-      `"${concepto.descripcion}" todavía no tiene P.U. de contratista definido en Contrato General.`
+      concepto.soloPrivado
+        ? `"${concepto.descripcion}" es solo privado y todavía no tiene P.U. de contratista definido.`
+        : `"${concepto.descripcion}" todavía no tiene P.U. de contratista definido en Contrato General.`
     );
   }
 

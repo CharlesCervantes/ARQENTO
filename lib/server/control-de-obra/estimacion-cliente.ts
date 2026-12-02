@@ -539,6 +539,9 @@ async function valorizarCapaEnVivo(
   for (const conceptoId of conceptoIds) {
     const concepto = conceptoPorId.get(conceptoId);
     if (!concepto) continue; // concepto eliminado después de congelar el físico — defensivo, no debería pasar
+    // Un concepto solo privado nunca entra a Cliente General, aunque tenga
+    // avance físico (diciembre 2026).
+    if (params.capa === "OPERATIVO" && concepto.soloPrivado) continue;
     const f: DetalleFisico = fisicoPorConcepto.get(conceptoId) ?? {
       conceptoId,
       partidaNombre: concepto.partida.nombre,

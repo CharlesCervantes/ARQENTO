@@ -76,6 +76,7 @@ export function ContratoGeneralPrivadoView({
             descripcionPrivado: concepto.descripcionPrivado,
             unidadPrivado: concepto.unidadPrivado,
             cantidadContratadaPrivado: cantidadPrivada,
+            soloPrivado: concepto.soloPrivado,
             ...costos,
           },
           importes: calcularImportesConcepto(

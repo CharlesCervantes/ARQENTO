@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/dinero";
 import { cn } from "@/lib/cn";
 import { ModalEditarConcepto } from "./modal-editar-concepto";
+import { EtiquetaSoloPrivado } from "./tabla-privada-editable";
 import {
   editarConceptoPrivadoAction,
   type EditarConceptoPrivadoFormState,
@@ -24,6 +25,7 @@ export type ConceptoAdministracion = {
   precioUnitarioContratista: number | null;
   precioUnitarioContratistaPrivado: number | null;
   porcentajeAdministracion: number | null;
+  soloPrivado: boolean;
 };
 
 export type ImporteFilaAdministracion = {
@@ -84,7 +86,10 @@ export function TablaAdministracionEditable({
                 title="Clic para editar el concepto"
                 className="cursor-pointer transition-colors duration-150 ease-out hover:bg-[var(--brand)]/[0.05]"
               >
-                <Td className="align-top font-medium whitespace-pre-line">{concepto.descripcion}</Td>
+                <Td className="align-top font-medium whitespace-pre-line">
+                  {concepto.descripcion}
+                  {concepto.soloPrivado && <EtiquetaSoloPrivado />}
+                </Td>
                 <Td className="text-[var(--muted)]">{concepto.unidad}</Td>
                 <Td className="text-right tabular-nums">
                   {concepto.cantidad.toLocaleString("es-MX", { maximumFractionDigits: 3 })}

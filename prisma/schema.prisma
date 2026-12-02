@@ -1198,6 +1198,13 @@ model Concepto {
   porcentajeUtilidad       Decimal? @db.Decimal(5, 2)
   porcentajeAdministracion Decimal? @db.Decimal(5, 2)
 
+  // Concepto solo privado (diciembre 2026): existe solo en Contrato General
+  // Priv. y Cliente Priv. Nunca aparece en Contrato General ni en Cliente
+  // General (ni en su monto de contrato), y en pantallas operativas (Avance,
+  // Contratistas) solo lo ve quien tiene permiso privado. Ver
+  // docs/negocio/02-control-de-obra.md, «Conceptos solo privados».
+  soloPrivado Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
