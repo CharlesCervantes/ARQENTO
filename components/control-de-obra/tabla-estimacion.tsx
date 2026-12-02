@@ -2,6 +2,9 @@ import { Card } from "@/components/ui/card";
 import { Table, Thead, Tr, Th, Td } from "@/components/ui/table";
 import { BarraAvance } from "@/components/control-de-obra/barra-avance";
 import { formatMoney, formatMoneyOrDash } from "@/lib/dinero";
+import { IconoPartida } from "@/components/control-de-obra/icono-partida";
+import { TablaGastosEstimacion, type FilaGastoTabla } from "@/components/control-de-obra/tabla-gastos-estimacion";
+import { esPartidaAditivas } from "@/lib/control-de-obra/partida-aditivas";
 
 // Fila normalizada, ya elegida a la capa correspondiente (operativo o
 // privado) por quien llama — este componente no sabe ni le importa de qué
@@ -34,27 +37,56 @@ function formatCantidad(n: number): string {
 // columnas, cada una con su propia jerarquía tipográfica interna en vez de
 // subcolumnas separadas (agosto 2026). Cliente Priv. oculta Anterior (el
 // Acumulado ya lo incluye) y declara con `nota` la base de sus importes.
+// Diciembre 2026 (Cliente y Cliente Priv.): todas las partidas y los gastos
+// empiezan cerrados; cada partida lleva su icono y color; y el orden es
+// siempre partidas → Gastos de obra / Materiales → ADITIVAS (al final).
 export function TablaEstimacion({
   partidas,
   ocultarAnterior = false,
   nota,
+  gastos = [],
+  iconos = {},
 }: {
   partidas: { partidaNombre: string; conceptos: FilaTablaEstimacion[] }[];
   ocultarAnterior?: boolean;
   nota?: string;
+  // Gastos cobrables de la semana: van después de las partidas y antes de ADITIVAS.
+  gastos?: FilaGastoTabla[];
+  // Icono y color de cada partida, por nombre.
+  iconos?: Record<string, { icono: string | null; color: string | null }>;
 }) {
-  if (partidas.length === 0) {
+  if (partidas.length === 0 && gastos.length === 0) {
     return (
       <Card className="p-6 text-sm text-[var(--muted)]">
         Ningún concepto tuvo avance registrado en esta semana.
       </Card>
     );
   }
+  const normales = partidas.filter((p) => !esPartidaAditivas(p.partidaNombre));
+  const aditivas = partidas.filter((p) => esPartidaAditivas(p.partidaNombre));
+  const pintar = (lista: typeof partidas) => lista.map((partida) => (
+    <PartidaEstimacion key={partida.partidaNombre} partida={partida} ocultarAnterior={ocultarAnterior} icono={iconos[partida.partidaNombre] ?? null} />
+  ));
 
   return (
     <div className="space-y-3">
       {nota && <p className="text-xs text-[var(--muted)]">{nota}</p>}
-      {partidas.map((partida) => {
+      {pintar(normales)}
+      <TablaGastosEstimacion gastos={gastos} />
+      {pintar(aditivas)}
+    </div>
+  );
+}
+
+function PartidaEstimacion({
+  partida,
+  ocultarAnterior,
+  icono,
+}: {
+  partida: { partidaNombre: string; conceptos: FilaTablaEstimacion[] };
+  ocultarAnterior: boolean;
+  icono: { icono: string | null; color: string | null } | null;
+}) {
         const subtotalContratado = partida.conceptos.reduce((t, c) => t + c.importeContratado, 0);
         const subtotalEstaSemana = partida.conceptos.reduce((t, c) => t + c.importeEstaSemana, 0);
         const subtotalAcumulado = partida.conceptos.reduce((t, c) => t + c.importeAcumulado, 0);
@@ -62,21 +94,25 @@ export function TablaEstimacion({
 
         return (
           <Card key={partida.partidaNombre} className="enter overflow-hidden">
-            <details open>
-              <summary className="group flex cursor-pointer list-none items-center justify-between px-5 py-4 select-none [&::-webkit-details-marker]:hidden">
-                <span className="text-sm font-semibold text-[var(--foreground)]">
-                  {partida.partidaNombre}
+            <details>
+              <summary className="group flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 select-none [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-3">
+                  {/* Sin icono capturado (p. ej. ADITIVAS): uno genérico en gris. */}
+                  <IconoPartida icono={icono?.icono ?? "obra"} color={icono?.color ?? "gris"} />
+                  <span className="text-sm font-semibold text-[var(--foreground)]">
+                    {partida.partidaNombre}
+                  </span>
                 </span>
-                <span className="flex items-center gap-4 text-xs text-[var(--muted)]">
+                <span className="flex items-center gap-6 text-sm text-[var(--muted)]">
                   <span>
                     Esta semana{" "}
-                    <span className="tabular-nums text-[var(--foreground)]">
+                    <span className="text-base font-semibold tabular-nums text-[var(--foreground)]">
                       {formatMoney(subtotalEstaSemana)}
                     </span>
                   </span>
                   <span>
                     Acumulado{" "}
-                    <span className="tabular-nums text-[var(--foreground)]">
+                    <span className="text-base font-semibold tabular-nums text-[var(--foreground)]">
                       {formatMoney(subtotalAcumulado)}
                     </span>
                   </span>
@@ -169,7 +205,4 @@ export function TablaEstimacion({
             </details>
           </Card>
         );
-      })}
-    </div>
-  );
 }

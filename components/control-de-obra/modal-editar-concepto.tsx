@@ -21,6 +21,9 @@ import {
 
 const ETIQUETA_ACCION: Record<string, string> = {
   CREAR: "Creó el concepto",
+  // Concepto que nació de una propuesta del Supervisor (diciembre 2026).
+  PROPONER: "Propuso el concepto",
+  APROBAR_PROPUESTA: "Aprobó la propuesta y se creó el concepto",
   EDITAR: "Editó el concepto",
   CAMBIAR_ESTATUS: "Cambió el estatus",
   CONFIRMAR: "Aprobó",

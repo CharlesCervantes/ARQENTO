@@ -21,7 +21,7 @@ import {
 import { obtenerControlContractual } from "@/lib/server/control-de-obra/financiero-cliente";
 import { NavegacionSemana } from "@/components/control-de-obra/navegacion-semana";
 import { TablaEstimacion, type FilaTablaEstimacion } from "@/components/control-de-obra/tabla-estimacion";
-import { TablaGastosEstimacion } from "@/components/control-de-obra/tabla-gastos-estimacion";
+import { iconosDePartidas } from "@/lib/server/control-de-obra/estructura-contractual";
 import { ResumenEstimacionPrivada } from "@/components/control-de-obra/resumen-estimacion";
 import { ConfigurarIvaEstimacion } from "@/components/control-de-obra/configurar-iva-estimacion";
 import { EmitirEstimacion } from "@/components/control-de-obra/emitir-estimacion";
@@ -184,15 +184,17 @@ export default async function ClientePrivadoEstimacionPage({
         )
       ) : (
         <>
+          {/* Partidas → Gastos de obra / Materiales → ADITIVAS, todo cerrado. */}
           <TablaEstimacion
             partidas={partidas}
             ocultarAnterior
             nota={`Importes sin ${etiquetaCargo(esquemaContractual).toLowerCase()} y sin IVA.`}
+            gastos={congelado ? congelado.gastos : preliminar.gastos}
+            iconos={await iconosDePartidas(usuario, id)}
           />
 
           {congelado ? (
             <>
-              <TablaGastosEstimacion gastos={congelado.gastos} />
               <ResumenEstimacionPrivada
                 esquemaContractual={esquemaContractual}
                 subtotalTrabajos={congelado.estimacion.subtotal}
@@ -231,7 +233,6 @@ export default async function ClientePrivadoEstimacionPage({
             </>
           ) : (
             <>
-              <TablaGastosEstimacion gastos={preliminar.gastos} />
               <ResumenEstimacionPrivada
                 esquemaContractual={esquemaContractual}
                 subtotalTrabajos={preliminar.totales.subtotal}
