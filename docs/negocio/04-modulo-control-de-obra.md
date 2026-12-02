@@ -1727,6 +1727,15 @@ Estado: **implementado** (noviembre 2026). Primera obra: MISSISSIPPI.
 - **Asignaciones anteriores.** Las asignaciones creadas con la regla anterior (contratada menos histórico) se suben a la cantidad contratada con `scripts/mantenimiento/completar-asignaciones-historico.ts`. El script tiene vista previa, es idempotente y deja cada cambio en la bitácora. En producción había 9, en MEZQUITAL PA, MISSISSIPPI (Corte) y VILLAS LA HERRADURA.
 - Una obra sin semanas históricas importadas se comporta exactamente igual que antes.
 
+### Partida de materiales y gastos: no se asigna a contratistas (1-dic-2026)
+
+Los conceptos de la partida «OTROS // MATERIALES» son materiales y gastos de la obra, no trabajo de un contratista:
+- No aparecen en el selector «Asignar concepto» de Contratistas.
+- El servidor rechaza asignarlos.
+- Aplica en todas las obras, migradas o no.
+
+La partida no tiene otra marca, así que se reconoce por el nombre, sin importar mayúsculas, acentos ni signos. Entra si todas sus palabras son de este grupo y al menos una es «material» o «materiales»: otros, material(es), y, gasto(s). Entran «OTROS // MATERIALES», «Materiales» y «Material y gastos». No entra «ELECTRICIDAD MANO DE OBRA Y MATERIAL», que sí es de un contratista.
+
 ### Procedimiento: ajustar solo el P.U. de una asignación (antes del primer cierre)
 
 La interfaz todavía no permite editar una asignación. Mientras tanto, el ajuste se hace con `scripts/mantenimiento/ajustar-pu-asignacion.ts`. El script cambia **únicamente** `ContratoConcepto.precioUnitarioContratista` de esa asignación.

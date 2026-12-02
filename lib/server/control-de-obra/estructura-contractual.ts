@@ -15,6 +15,7 @@ import type { ConceptoEstatus, EsquemaContractual } from "@/lib/generated/prisma
 import { SinPermisoError, ValidacionError, obtenerProyecto } from "./proyectos";
 import { CLAVES_ICONOS_PARTIDA, CLAVES_COLORES_PARTIDA } from "@/lib/control-de-obra/iconos-partida";
 import { ordenDePartida } from "@/lib/control-de-obra/partida-aditivas";
+import { esPartidaMateriales } from "@/lib/control-de-obra/partida-materiales";
 import { filtroObrasVisibles } from "./obras-visibles";
 
 export class RegistroNoEncontradoError extends Error {
@@ -1070,8 +1071,15 @@ export async function asignarConcepto(
       estatus: "ACTIVO",
       partida: { proyectoId: contrato.beneficiarioProyecto.proyectoId },
     },
+    include: { partida: { select: { nombre: true } } },
   });
   if (!concepto) throw new RegistroNoEncontradoError("El concepto");
+
+  if (esPartidaMateriales(concepto.partida.nombre)) {
+    throw new ValidacionError(
+      `"${concepto.descripcion}" es de la partida ${concepto.partida.nombre} (materiales y gastos); no se asigna a contratistas.`
+    );
+  }
 
   if (concepto.precioUnitarioContratista === null) {
     throw new ValidacionError(
