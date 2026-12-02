@@ -15,6 +15,7 @@ import {
   Settings,
   ShoppingCart,
   Store,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { EstatusProyectoBadge } from "@/components/control-de-obra/estatus-proyecto-badge";
@@ -81,6 +82,7 @@ const ICONO_MODULO: Record<string, LucideIcon> = {
   contabilidad: Calculator,
   compras: ShoppingCart,
   comercializacion: Store,
+  personal_obra: Users,
 };
 
 function iniciales(nombre: string): string {
