@@ -8,6 +8,7 @@ import { BarraAvance } from "./barra-avance";
 import { ResumenFinancieroIndicadores } from "./expediente-financiero-contratista";
 import { ContratistaTabs } from "./contratista-tabs";
 import { formatMoney } from "@/lib/dinero";
+import { esPartidaMateriales } from "@/lib/control-de-obra/partida-materiales";
 import type {
   obtenerContratistasProyecto,
   listarContratistasDisponibles,
@@ -91,8 +92,10 @@ export function ContratistasView({
   // aquí, solo se relacionan con un contratista. Cantidad y P.U. se heredan
   // del Contrato General al asignar, ya no se vuelven a pedir aquí. Agrupados
   // por partida (optgroup) para que quede claro que lo seleccionable es el
-  // concepto, no la partida.
+  // concepto, no la partida. La partida de materiales y gastos («OTROS //
+  // MATERIALES») nunca se ofrece: no es trabajo de contratistas.
   const conceptosPorPartida = partidas
+    .filter((partida) => !esPartidaMateriales(partida.nombre))
     .map((partida) => ({
       partidaNombre: partida.nombre,
       conceptos: partida.conceptos
