@@ -7,7 +7,6 @@ import { obtenerResumenCierreSemana } from "@/lib/server/control-de-obra/cierre-
 import { obtenerProyecto } from "@/lib/server/control-de-obra/proyectos";
 import { obtenerCapaPrivadaAvance } from "@/lib/server/control-de-obra/avance-privado";
 import { obtenerEstimacionCliente } from "@/lib/server/control-de-obra/estimacion-cliente";
-import { obtenerEstimadosPrivadosSemana, listarConceptosParaEstimadoPrivado } from "@/lib/server/control-de-obra/estimado-privado";
 import {
   puedeAdministrarProyectos,
   puedeCapturarEstimadoPrivado,
@@ -19,18 +18,20 @@ import { FormAvanceSemanal, type ContratoEnAvance } from "@/components/control-d
 import { FormNuevaPartida } from "@/components/control-de-obra/form-nueva-partida";
 import { FormNuevoConcepto } from "@/components/control-de-obra/form-nuevo-concepto";
 import { BotonEliminarPartida } from "@/components/control-de-obra/boton-eliminar-partida";
-import { EstimadoPrivadoSemana } from "@/components/control-de-obra/estimado-privado-semana";
+import { CuadroResumenContrato } from "@/components/control-de-obra/resumen-contrato-avance";
+import { obtenerResumenContratoAvance } from "@/lib/server/control-de-obra/resumen-contrato-avance";
 import { Card } from "@/components/ui/card";
-import { formatMoney } from "@/lib/dinero";
 
 // Avance de obra Priv. (diciembre 2026): hereda partidas, conceptos y avance
 // de Avance de obra y agrega lo privado:
 // - P.U. privado editable con un clic (gris = igual al del contratista,
 //   verde = subido a mano, rojo = bajado a mano; nunca sube solo);
 // - conceptos y partidas solo privados (lo que se agrega aquí es solo privado);
-// - el estimado privado de la semana.
-// El avance de los conceptos generales se ve heredado: se captura y aprueba en
-// Avance de obra. Los solo privados sí se capturan aquí.
+// - cantidades privadas de la semana: heredan el avance físico y se ajustan
+//   aquí (gris = igual, verde = mayor, rojo = menor; naranja si pasa lo
+//   contratado privado, que se amplía solo al guardar). Solo cambian lo que se
+//   estima en Cliente Priv.; nunca el avance físico ni a los contratistas.
+// Los conceptos solo privados capturan aquí su avance físico (con aprobación).
 // El permiso se valida aquí, en el servidor, antes de leer cualquier dato.
 export default async function AvanceObraPrivPage({
   params,
@@ -51,23 +52,22 @@ export default async function AvanceObraPrivPage({
   const puedeEliminar = puedeEliminarEstructuraContractual(usuario);
 
   const semana = await obtenerOCrearSemana(usuario.empresa.id, parametroAFecha(fechaParam));
-  const [partidas, resumenCierre, proyecto, capaPrivada] = await Promise.all([
+  const [partidas, resumenCierre, proyecto, capaPrivada, resumenContrato] = await Promise.all([
     obtenerAvanceSemanal(usuario, id, semana, { incluirSoloPrivado: true }),
     obtenerResumenCierreSemana(usuario, id, semana.id),
     obtenerProyecto(usuario, id),
-    obtenerCapaPrivadaAvance(usuario, id),
+    obtenerCapaPrivadaAvance(usuario, id, semana),
+    obtenerResumenContratoAvance(usuario, id, "privado"),
   ]);
   const semanaCerrada = resumenCierre.estatus === "CERRADA";
   const partidasVisibles = semanaCerrada ? filtrarPartidasConMovimiento(partidas) : partidas;
 
-  // Estimado privado de la semana: no en semanas históricas, y editable con la
-  // semana abierta o con la capa privada todavía en BORRADOR.
-  const capturaPrivada =
-    puedeCapturarEstimadoPrivado(usuario) && !resumenCierre.historicoImportado
-      ? await Promise.all([obtenerEstimadosPrivadosSemana(usuario, id, semana.id), listarConceptosParaEstimadoPrivado(usuario, id)])
-      : null;
-  const congeladoPrivado = capturaPrivada && semanaCerrada ? await obtenerEstimacionCliente(usuario, id, semana.id, "PRIVADO") : null;
-  const capturaPrivadaEditable = !!capturaPrivada && (semanaCerrada ? congeladoPrivado?.estimacion.estatus === "BORRADOR" : true);
+  // Cantidades privadas de la semana: no en semanas históricas, y editables con
+  // la semana abierta o con la capa privada todavía en BORRADOR (misma regla
+  // que el estimado privado de siempre; el servidor la vuelve a validar).
+  const puedeCapturar = puedeCapturarEstimadoPrivado(usuario) && !resumenCierre.historicoImportado;
+  const congeladoPrivado = puedeCapturar && semanaCerrada ? await obtenerEstimacionCliente(usuario, id, semana.id, "PRIVADO") : null;
+  const privadoEditable = puedeCapturar && (semanaCerrada ? congeladoPrivado?.estimacion.estatus === "BORRADOR" : true);
 
   const extrasPorPartida: Record<string, ReactNode> = {};
   const insigniasPorPartida: Record<string, ReactNode> = {};
@@ -93,6 +93,7 @@ export default async function AvanceObraPrivPage({
   }
   const contrato: ContratoEnAvance = {
     privado: capaPrivada.porConcepto,
+    privadoEditable,
     puedeEditarConcepto: puedeAdministrar,
     puedeEliminar,
     extrasPorPartida,
@@ -114,19 +115,16 @@ export default async function AvanceObraPrivPage({
         </p>
       </div>
 
-      <Card className="flex flex-wrap items-center gap-x-10 gap-y-3 p-5">
-        <div>
-          <p className="text-xs text-amber-800">Monto del contrato privado</p>
-          <p className="text-lg font-semibold tabular-nums text-[var(--foreground)]">{formatMoney(capaPrivada.montoContratoPrivado)}</p>
-        </div>
-        <p className="max-w-xl text-xs text-[var(--muted)]">
-          El avance de los conceptos generales se captura y aprueba en{" "}
-          <Link href={hrefNormal} className="font-medium text-[var(--brand)] hover:underline">
-            Avance de obra
-          </Link>
-          ; aquí se ve heredado. El P.U. privado en gris es igual al del contratista; en verde, subido a mano; en rojo, bajado a mano.
-        </p>
-      </Card>
+      {/* Mismo cuadro que en Avance de obra, con las cifras privadas. */}
+      <CuadroResumenContrato resumen={resumenContrato} />
+      <p className="text-xs text-[var(--muted)]">
+        Las cantidades y P.U. heredan los de{" "}
+        <Link href={hrefNormal} className="font-medium text-[var(--brand)] hover:underline">
+          Avance de obra
+        </Link>
+        . Gris = igual al general; verde = mayor; rojo = menor; naranja = pasa lo contratado privado (se amplía al guardar). Solo cambian lo que se estima al cliente en Cliente Priv.
+        {!privadoEditable && " Esta semana ya no admite cambios de cantidades privadas."}
+      </p>
 
       <NavegacionSemana
         proyectoId={id}
@@ -154,15 +152,6 @@ export default async function AvanceObraPrivPage({
         </Card>
       )}
 
-      {capturaPrivada && (capturaPrivadaEditable || capturaPrivada[0].length > 0) && (
-        <EstimadoPrivadoSemana
-          proyectoId={id}
-          semanaId={semana.id}
-          conceptos={capturaPrivada[1]}
-          estimados={capturaPrivada[0]}
-          editable={capturaPrivadaEditable}
-        />
-      )}
     </div>
   );
 }

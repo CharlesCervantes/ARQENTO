@@ -18,6 +18,8 @@ import {
   editarPUPrivado,
 } from "@/lib/server/control-de-obra/estructura-contractual";
 import { obtenerResumenCierreSemana } from "@/lib/server/control-de-obra/cierre-semana";
+import { obtenerResumenContratoAvance } from "@/lib/server/control-de-obra/resumen-contrato-avance";
+import { guardarCantidadesPrivadasSemana } from "@/lib/server/control-de-obra/estimado-privado";
 import { proponerConcepto } from "@/lib/server/control-de-obra/propuestas-contrato";
 import { obtenerCapaPrivadaAvance } from "@/lib/server/control-de-obra/avance-privado";
 import { SinPermisoError } from "@/lib/server/control-de-obra/proyectos";
@@ -183,13 +185,13 @@ describe("Concepto solo privado", () => {
   });
 
   test("la capa privada de Avance solo sale con Vista privada", async () => {
-    await assert.rejects(obtenerCapaPrivadaAvance(supervisor, PROYECTO), SinPermisoError);
-    await assert.rejects(obtenerCapaPrivadaAvance(adminSinVista, PROYECTO), SinPermisoError);
-    const capa = await obtenerCapaPrivadaAvance(admin, PROYECTO);
+    await assert.rejects(obtenerCapaPrivadaAvance(supervisor, PROYECTO, semana41), SinPermisoError);
+    await assert.rejects(obtenerCapaPrivadaAvance(adminSinVista, PROYECTO, semana41), SinPermisoError);
+    const capa = await obtenerCapaPrivadaAvance(admin, PROYECTO, semana41);
     // El P.U. privado tal cual se capturó: nunca calculado ni con el % encima.
     assert.equal(capa.porConcepto[NORMAL].precioUnitarioPrivado, 120);
     assert.equal(capa.porConcepto[PRIVADO].precioUnitarioPrivado, 1000);
-    assert.equal(Math.round(capa.montoContratoPrivado), 2530);
+    assert.equal(capa.porConcepto[NORMAL].cantidadSemana, null, "sin ajuste: hereda el físico");
   });
 
   test("clic en el P.U. privado: cambia solo ese P.U., con bitácora, y exige Vista privada", async () => {
@@ -228,5 +230,49 @@ describe("Concepto solo privado", () => {
     const delAdmin = await obtenerResumenCierreSemana(admin, PROYECTO, SEMANA);
     assert.equal(delAdmin.conceptosConAvance, 2);
     assert.ok(delAdmin.conceptosSinContratista.some((c) => c.id === PRIVADO));
+  });
+
+  test("cuadro del contrato: general para todos (Supervisor incluido), privado solo con Vista privada", async () => {
+    const general = await obtenerResumenContratoAvance(supervisor, PROYECTO, "operativo");
+    // General: muro 10 × 100 = 1,000 + 15 % = 150 → 1,150 (el solo privado no cuenta).
+    assert.equal(Math.round(general.subtotal), 1000);
+    assert.equal(Math.round(general.cargo), 150);
+    assert.equal(Math.round(general.total), 1150);
+    assert.equal(general.porcentajeCargo, 15);
+    await assert.rejects(obtenerResumenContratoAvance(supervisor, PROYECTO, "privado"), SinPermisoError);
+    await assert.rejects(obtenerResumenContratoAvance(adminSinVista, PROYECTO, "privado"), SinPermisoError);
+    const privado = await obtenerResumenContratoAvance(admin, PROYECTO, "privado");
+    // Privado: muro 10 × 120 + mobiliario 1 × 1,000 = 2,200 + 15 % = 330 → 2,530.
+    assert.equal(Math.round(privado.subtotal), 2200);
+    assert.equal(Math.round(privado.cargo), 330);
+    assert.equal(Math.round(privado.total), 2530);
+  });
+
+  test("cantidades privadas de la semana: heredan, se ajustan, vuelven a heredar y amplían lo contratado privado", async () => {
+    await guardarAvanceSemanal(admin, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: NORMAL, cantidadEjecutada: 2 }] });
+    await cambiarEstatusAprobacionAvance(admin, NORMAL, SEMANA, "APROBADO");
+    await assert.rejects(guardarCantidadesPrivadasSemana(supervisor, PROYECTO, SEMANA, [{ conceptoId: NORMAL, cantidad: 3 }]), SinPermisoError);
+
+    // Ajuste: 3 en Privado; el físico sigue en 2 y Cliente General también.
+    await guardarCantidadesPrivadasSemana(admin, PROYECTO, SEMANA, [{ conceptoId: NORMAL, cantidad: 3 }]);
+    assert.equal((await obtenerCapaPrivadaAvance(admin, PROYECTO, semana41)).porConcepto[NORMAL].cantidadSemana, 3);
+    assert.equal(Number((await db.avanceConcepto.findFirstOrThrow({ where: { conceptoId: NORMAL, semanaId: SEMANA } })).cantidadEjecutada), 2);
+    const vivo = await obtenerEstimacionSemanalEnVivo(admin, PROYECTO, semana41);
+    assert.equal(vivo.capas.PRIVADO.find((f) => f.conceptoId === NORMAL)!.cantidadEstaSemana, 3);
+    assert.equal(vivo.capas.OPERATIVO.find((f) => f.conceptoId === NORMAL)!.cantidadEstaSemana, 2);
+
+    // Igual al general: se borra el ajuste y vuelve a heredar.
+    await guardarCantidadesPrivadasSemana(admin, PROYECTO, SEMANA, [{ conceptoId: NORMAL, cantidad: 2 }]);
+    assert.equal((await obtenerCapaPrivadaAvance(admin, PROYECTO, semana41)).porConcepto[NORMAL].cantidadSemana, null);
+    assert.equal(await db.estimadoCapaConcepto.count({ where: { conceptoId: NORMAL, capa: "PRIVADO" } }), 0);
+
+    // Pasar lo contratado (10): se guarda y el contratado privado se amplía a 12; el general no cambia.
+    const r = await guardarCantidadesPrivadasSemana(admin, PROYECTO, SEMANA, [{ conceptoId: NORMAL, cantidad: 12 }]);
+    assert.deepEqual(r.ampliados, [{ conceptoId: NORMAL, de: 10, a: 12 }]);
+    const c = await db.concepto.findUniqueOrThrow({ where: { id: NORMAL } });
+    assert.equal(Number(c.cantidadContratadaPrivado), 12);
+    assert.equal(Number(c.cantidadContratada), 10, "el contrato general no cambia");
+    assert.ok(await db.registroAuditoria.findFirst({ where: { entidad: "ConceptoPrivado", entidadId: NORMAL } }));
+    assert.equal(await db.contratoConcepto.count(), 0, "ni contratistas");
   });
 });

@@ -19,13 +19,30 @@ pantallas. Sus rutas viejas (`/contrato/...`) redirigen a Avance de obra.
   - el Supervisor sigue proponiendo y su propuesta queda por aprobar (hasta la
     Entrega 3).
   - **Nunca muestra nada privado, ni con la Vista privada.**
+- **Arriba de las dos pantallas**, el mismo cuadro grande con las cifras de su
+  capa: contrato sin administración, administración (% y monto), total,
+  estimado acumulado, por ejercer y % de avance. El Supervisor ve el del
+  contrato general; el privado solo con permiso privado.
+- **Partidas:** siempre empiezan cerradas. Las que tienen movimiento en la
+  semana llevan la etiqueta «● N con movimiento», y dentro, los conceptos con
+  movimiento se resaltan en verde clarito.
 - **Avance de obra Priv.** (solo con permiso privado):
-  - hereda partidas, conceptos y avance del normal;
-  - el avance de los conceptos generales se ve heredado: se captura y aprueba
-    en Avance de obra;
+  - hereda partidas, conceptos, cantidades y avance del normal;
+  - la **cantidad de la semana** de un concepto general es la cantidad
+    privada: hereda la física (gris) y se puede ajustar (verde si es mayor,
+    rojo si es menor). Guardarla igual a la física vuelve a heredar. Solo
+    cambia lo que se estima al cliente en Cliente Priv., nunca el avance
+    físico, los contratistas ni sus pagos;
+  - si el acumulado privado pasa el **total contratado privado**, se marca en
+    naranja y al guardar ese total se amplía solo (como aprobar un excedente
+    en el general; en Privado no hay aprobación). Queda en la bitácora;
+  - «Importe fijo…» en el renglón permite cobrar un monto exacto esa semana,
+    con motivo;
+  - solo se cambia mientras la semana lo admite (no histórica y sin la
+    estimación privada emitida);
   - lo que se agrega aquí es **solo privado**, sin preguntar;
-  - los conceptos solo privados se capturan y aprueban aquí;
-  - se captura el estimado privado de la semana (antes en Cliente Priv.).
+  - los conceptos solo privados capturan aquí su avance físico, con
+    aprobación.
 - **P.U. privado:** se edita con un clic. **Gris** = igual al del contratista
   (heredado); **verde** = subido a mano; **rojo** = bajado a mano. Nunca sube
   solo; el % de administración se aplica al estimar y no se muestra debajo del

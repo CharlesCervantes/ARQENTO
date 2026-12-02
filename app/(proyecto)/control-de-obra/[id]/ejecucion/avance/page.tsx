@@ -14,7 +14,7 @@ import {
 import { obtenerResumenCierreSemana } from "@/lib/server/control-de-obra/cierre-semana";
 import { obtenerProyecto } from "@/lib/server/control-de-obra/proyectos";
 import { obtenerPropuestas } from "@/lib/server/control-de-obra/propuestas-contrato";
-import { calcularMontoContrato } from "@/lib/server/control-de-obra/financiero-cliente";
+import { obtenerResumenContratoAvance } from "@/lib/server/control-de-obra/resumen-contrato-avance";
 import {
   puedeAdministrarProyectos,
   puedeCerrarSemana,
@@ -24,7 +24,7 @@ import {
   puedeResolverPropuestas,
   puedeVerRecibosFinancieros,
 } from "@/lib/server/permisos";
-import { ResumenAvance } from "@/components/control-de-obra/resumen-avance";
+import { CuadroResumenContrato } from "@/components/control-de-obra/resumen-contrato-avance";
 import { NavegacionSemana } from "@/components/control-de-obra/navegacion-semana";
 import { FormAvanceSemanal, type ContratoEnAvance } from "@/components/control-de-obra/form-avance-semanal";
 import { CierreSemanaAbierta } from "@/components/control-de-obra/cierre-semana-abierta";
@@ -35,13 +35,10 @@ import { BotonEliminarPartida } from "@/components/control-de-obra/boton-elimina
 import { AccionesPropuesta, ConceptosPropuestos, EtiquetaPorAprobar } from "@/components/control-de-obra/propuestas-contrato";
 import { Card } from "@/components/ui/card";
 import { AutoActualizarAvance } from "@/components/control-de-obra/auto-actualizar";
-import { formatMoney } from "@/lib/dinero";
 
 // Interruptor del piloto de actualización automática (diciembre 2026):
 // AVANCE_ACTUALIZACION_AUTOMATICA=off la apaga sin cambiar código.
 const actualizacionAutomatica = () => process.env.AVANCE_ACTUALIZACION_AUTOMATICA !== "off";
-
-const num = (v: { toNumber(): number } | null) => (v === null ? null : v.toNumber());
 
 // Avance de obra (diciembre 2026): captura de la semana y contrato general
 // (partidas y conceptos). NUNCA muestra nada privado, ni con la Vista privada:
@@ -72,35 +69,15 @@ export default async function AvanceObraPage({
   // General) — no se crea un ciclo semanal independiente para este módulo.
   const semana = await obtenerOCrearSemana(usuario.empresa.id, parametroAFecha(fechaParam));
   const automatica = actualizacionAutomatica();
-  const [partidas, resumenCierre, version, proyecto, propuestas] = await Promise.all([
+  const [partidas, resumenCierre, version, proyecto, propuestas, resumenContrato] = await Promise.all([
     obtenerAvanceSemanal(usuario, id, semana),
     obtenerResumenCierreSemana(usuario, id, semana.id),
     automatica ? obtenerVersionAvanceSemana(usuario, id, semana.id) : Promise.resolve(null),
     obtenerProyecto(usuario, id),
     obtenerPropuestas(usuario, id),
+    obtenerResumenContratoAvance(usuario, id, "operativo"),
   ]);
   const semanaCerrada = resumenCierre.estatus === "CERRADA";
-  const montoContratoGeneral = await calcularMontoContrato(
-    id,
-    proyecto.esquemaContractual,
-    {
-      utilidad: num(proyecto.porcentajeUtilidadDefault),
-      administracion: num(proyecto.porcentajeAdministracionDefault),
-      administracionPrivado: num(proyecto.porcentajeAdministracionPrivadoDefault),
-    },
-    "operativo"
-  );
-
-  // Los indicadores de arriba siempre se calculan sobre TODOS los conceptos
-  // del proyecto, sin importar si la tabla de abajo está filtrada — no
-  // cambian de significado solo porque la semana esté cerrada (decisión de
-  // sesión, agosto 2026): "Conceptos pendientes/terminados" sigue siendo
-  // sobre el total contractual, "Con movimiento esta semana" ya se basaba en
-  // AvanceConcepto real de esta semana (nunca en el acumulado).
-  const todosLosConceptos = partidas.flatMap((p) => p.conceptos);
-  const conMovimiento = todosLosConceptos.filter((c) => c.estaSemana > 0).length;
-  const terminados = todosLosConceptos.filter((c) => c.estado === "TERMINADO").length;
-  const pendientes = todosLosConceptos.filter((c) => c.estado !== "TERMINADO").length;
 
   // Semana cerrada = vista histórica de solo lo que de verdad se ejecutó esa
   // semana (AvanceConcepto real de esa semana vía `estaSemana`, nunca el
@@ -157,6 +134,7 @@ export default async function AvanceObraPage({
   }
   const contrato: ContratoEnAvance = {
     privado: null,
+    privadoEditable: false,
     puedeEditarConcepto: puedeAdministrar,
     puedeEliminar,
     extrasPorPartida,
@@ -181,23 +159,14 @@ export default async function AvanceObraPage({
         {version !== null && <AutoActualizarAvance proyectoId={id} semanaId={semana.id} version={version} />}
       </div>
 
-      <ResumenAvance
-        conMovimiento={conMovimiento}
-        terminados={terminados}
-        pendientes={pendientes}
-      />
-
-      <Card className="flex flex-wrap gap-x-10 gap-y-3 p-5">
-        <div>
-          <p className="text-xs text-[var(--muted)]">Monto del contrato general</p>
-          <p className="text-lg font-semibold tabular-nums text-[var(--foreground)]">{formatMoney(montoContratoGeneral)}</p>
-        </div>
-        {semanaCerrada && puedeAgregar && (
-          <p className="self-center text-xs text-[var(--muted)]">
-            Semana cerrada: solo se ven las partidas con movimiento. Para agregar o editar el contrato completo, ve a la semana actual.
-          </p>
-        )}
-      </Card>
+      {/* Cuadro grande del contrato general (diciembre 2026): el mismo acomodo
+          que en Avance de obra Priv., para comparar al cambiar de pantalla. */}
+      <CuadroResumenContrato resumen={resumenContrato} />
+      {semanaCerrada && puedeAgregar && (
+        <p className="text-xs text-[var(--muted)]">
+          Semana cerrada: solo se ven las partidas con movimiento. Para agregar o editar el contrato completo, ve a la semana actual.
+        </p>
+      )}
 
       <NavegacionSemana
         proyectoId={id}
