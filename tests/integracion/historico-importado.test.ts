@@ -6,13 +6,17 @@ import { guardarAvanceSemanal, cambiarEstatusAprobacionAvance, obtenerAvanceAcum
 import { asignarConcepto, crearContratoContratista } from "@/lib/server/control-de-obra/estructura-contractual";
 import { aprobarGasto } from "@/lib/server/control-de-obra/gastos";
 import { materializarEstimacionHistorica } from "@/lib/server/control-de-obra/estimacion-cliente";
+import { obtenerHistorialCortes, obtenerResumenFinancieroContratistas } from "@/lib/server/control-de-obra/recibos";
+import { obtenerReporteSemana } from "@/lib/server/reporte-general/queries";
 import { EMPRESA, PROYECTO, SEMANA, admin, baseLimpiaConDatos, crearGasto } from "./apoyo/base";
 
 // Semanas históricas importadas (migración de obras desde Excel, noviembre
 // 2026), contra PostgreSQL REAL de pruebas. Dos obras de la MISMA empresa
 // comparten la semana 41: en PROYECTO esa semana es histórica importada; en
-// OTRA_OBRA es un cierre normal. Comprueba que el bloqueo y el descuento del
-// histórico solo afectan a la obra migrada. Cifras ficticias.
+// OTRA_OBRA es un cierre normal. Comprueba que el bloqueo del histórico solo
+// afecta a la obra migrada y que, desde diciembre 2026, el contrato lleva la
+// cantidad completa y el histórico cuenta como estimado y pagado fuera de
+// ARQENTO (saldo sin cobrarlo otra vez). Cifras ficticias.
 
 const OTRA_OBRA = "proyecto-int-otra";
 const SEMANA_42 = "semana-int-42";
@@ -83,15 +87,16 @@ describe("Semana histórica importada", () => {
     assert.equal(await db.estimacionCliente.count({ where: { proyectoId: OTRA_OBRA, semanaId: SEMANA } }), 1);
   });
 
-  test("asignar descuenta solo el histórico importado de la obra migrada", async () => {
+  test("asignar en la obra migrada lleva la cantidad completa, también un concepto ya ejecutado al 100 % en el histórico", async () => {
     const aOtra = await otraObraCerradaNormal();
     assert.equal(Number(aOtra.cantidad), 100, "otra obra: cantidad completa, como siempre");
 
     const k = await contrato(PROYECTO, "Contratista migrado");
     const a = await asignarConcepto(admin, k.id, { conceptoId: C_MIGRADO });
-    assert.equal(Number(a.cantidad), 70);
+    assert.equal(Number(a.cantidad), 100);
     assert.equal(Number(a.precioUnitarioContratista), 300);
-    await assert.rejects(asignarConcepto(admin, k.id, { conceptoId: C_COMPLETO }), /ejecutó por completo/);
+    const completo = await asignarConcepto(admin, k.id, { conceptoId: C_COMPLETO });
+    assert.equal(Number(completo.cantidad), 11);
 
     const conceptos = await db.concepto.findMany({ where: { id: { in: [C_MIGRADO, C_OTRA] } }, orderBy: { id: "asc" } });
     for (const c of conceptos) {
@@ -101,16 +106,46 @@ describe("Semana histórica importada", () => {
     }
   });
 
-  test("Contratistas no atribuye el histórico al contratista asignado; la otra obra se ve igual que antes", async () => {
+  test("Contratistas cuenta el histórico como ejecutado por el contratista asignado; la otra obra se ve igual que antes", async () => {
     await otraObraCerradaNormal();
     const k = await contrato(PROYECTO, "Contratista migrado");
     await asignarConcepto(admin, k.id, { conceptoId: C_MIGRADO });
+    await asignarConcepto(admin, k.id, { conceptoId: C_COMPLETO });
 
-    const migrado = (await obtenerAvanceAcumuladoPorConcepto(admin, PROYECTO)).get(C_MIGRADO)!;
-    assert.deepEqual([migrado.acumulado, migrado.historicoSinAtribuir, migrado.cantidadTotal, migrado.pendiente], [0, 30, 70, 70]);
+    const avance = await obtenerAvanceAcumuladoPorConcepto(admin, PROYECTO);
+    const migrado = avance.get(C_MIGRADO)!;
+    assert.deepEqual([migrado.acumulado, migrado.historicoImportado, migrado.cantidadTotal, migrado.pendiente], [30, 30, 100, 70]);
+    const completo = avance.get(C_COMPLETO)!;
+    assert.deepEqual([completo.acumulado, completo.cantidadTotal, completo.pendiente, completo.avancePorcentaje], [11, 11, 0, 100]);
 
     const otra = (await obtenerAvanceAcumuladoPorConcepto(admin, OTRA_OBRA)).get(C_OTRA)!;
-    assert.deepEqual([otra.acumulado, otra.historicoSinAtribuir, otra.cantidadTotal, otra.pendiente], [30, 0, 100, 70]);
+    assert.deepEqual([otra.acumulado, otra.historicoImportado, otra.cantidadTotal, otra.pendiente], [30, 0, 100, 70]);
+  });
+
+  test("el histórico cuenta como estimado y pagado fuera de ARQENTO: el saldo no lo vuelve a cobrar (Contratistas y Reporte General)", async () => {
+    await otraObraCerradaNormal();
+    const k = await contrato(PROYECTO, "Contratista migrado");
+    await asignarConcepto(admin, k.id, { conceptoId: C_MIGRADO });
+    await asignarConcepto(admin, k.id, { conceptoId: C_COMPLETO });
+
+    // Contrato: (100 + 11) × 300 = 33,300. Histórico: (30 + 11) × 300 = 12,300.
+    const r = (await obtenerResumenFinancieroContratistas(admin, PROYECTO)).get(k.beneficiarioProyectoId)!;
+    assert.deepEqual(
+      [r.contratoVigente, r.estimadoAcumulado, r.historicoImportado, r.pagadoAcumulado, r.saldoContractual],
+      [33300, 12300, 12300, 0, 21000]
+    );
+    assert.equal(await db.corteSemanal.count({ where: { proyectoId: PROYECTO } }), 0, "el histórico no genera cortes");
+    assert.equal(await db.movimientoSemanal.count({ where: { beneficiarioProyecto: { proyectoId: PROYECTO } } }), 0, "ni movimientos");
+
+    const fila = (await obtenerReporteSemana(EMPRESA, SEMANA_42))
+      .find((o) => o.proyecto.id === PROYECTO)!
+      .contratistas.find((c) => c.id === k.beneficiarioProyectoId)!;
+    assert.deepEqual([fila.montoContractualVigente, fila.acumuladoAprobado, fila.saldo, fila.pagadoAcumulado], [33300, 12300, 21000, 0]);
+
+    // La otra obra (sin histórico) no cambia: 30,000 − 9,000 de su corte.
+    const kOtra = await db.contratoContratista.findFirstOrThrow({ where: { beneficiarioProyecto: { proyectoId: OTRA_OBRA } } });
+    const rOtra = (await obtenerResumenFinancieroContratistas(admin, OTRA_OBRA)).get(kOtra.beneficiarioProyectoId)!;
+    assert.deepEqual([rOtra.contratoVigente, rOtra.estimadoAcumulado, rOtra.historicoImportado, rOtra.saldoContractual], [30000, 9000, 0, 21000]);
   });
 
   test("avance nuevo: anterior = histórico, corte solo por lo nuevo, histórico intacto; la otra obra cierra la misma semana sin cambios", async () => {
@@ -143,6 +178,11 @@ describe("Semana histórica importada", () => {
 
     const cortesOtra = await db.corteSemanal.findMany({ where: { proyectoId: OTRA_OBRA }, orderBy: { createdAt: "asc" } });
     assert.deepEqual(cortesOtra.map((c) => [c.semanaId, Number(c.montoNeto)]), [[SEMANA, 9000], [SEMANA_42, 3000]]);
+
+    // Serie del contratista: el histórico (30 × 300) va antes de su primer
+    // corte. Contrato 100 × 300 = 30,000; acumulado 9,000 + 3,000.
+    const [h] = await obtenerHistorialCortes(admin, PROYECTO, k.beneficiarioProyectoId);
+    assert.deepEqual([h.montoNeto, h.estimadoAcumulado, h.saldoContractual], [3000, 12000, 18000]);
   });
 
   test("cambiar el P.U. de una asignación no toca el concepto, otras asignaciones ni cortes ya generados", async () => {
@@ -158,7 +198,7 @@ describe("Semana histórica importada", () => {
     const c = await db.concepto.findUniqueOrThrow({ where: { id: C_MIGRADO } });
     assert.deepEqual([Number(c.precioUnitarioContratista), Number(c.precioUnitarioContratistaPrivado), Number(c.cantidadContratada)], [300, 400, 100]);
     const a2 = await db.contratoConcepto.findUniqueOrThrow({ where: { id: a.id } });
-    assert.deepEqual([Number(a2.cantidad), Number(a2.precioUnitarioContratista)], [70, 280]);
+    assert.deepEqual([Number(a2.cantidad), Number(a2.precioUnitarioContratista)], [100, 280]);
     assert.deepEqual(await db.contratoConcepto.findMany({ where: { id: { not: a.id } }, orderBy: { id: "asc" } }), asignacionesAntes);
     assert.deepEqual(await db.corteSemanalConcepto.findMany({ orderBy: { id: "asc" } }), corteOtraAntes);
   });

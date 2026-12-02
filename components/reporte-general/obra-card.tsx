@@ -396,7 +396,7 @@ export function ObraCard({
                         <Th>Contratista</Th>
                         <Th>Concepto</Th>
                         <Th className="text-right">Contrato vigente</Th>
-                        <Th className="text-right" title="Importe de los cortes aprobados, pagados o no. Es lo que se resta al contrato para el saldo.">
+                        <Th className="text-right" title="Importe de los cortes aprobados, pagados o no. En obras migradas incluye el histórico importado, ya pagado fuera de ARQENTO. Es lo que se resta al contrato para el saldo.">
                           Acumulado aprobado
                         </Th>
                         <Th className="text-right" title="Contrato vigente − Acumulado aprobado">Saldo</Th>

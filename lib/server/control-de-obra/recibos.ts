@@ -10,6 +10,7 @@ import type { EstatusPago } from "@/lib/generated/prisma/enums";
 import { SinPermisoError, ValidacionError, obtenerProyecto } from "./proyectos";
 import { RegistroNoEncontradoError, sumarContratoVigentePorBeneficiario } from "./estructura-contractual";
 import { obtenerArchivo } from "@/lib/server/archivos";
+import { importeHistoricoPorBeneficiario, sumaHistoricaImportadaPorConcepto } from "./avance-calculo";
 
 // Mismo patrón que cierre-semana.ts/financiero-cliente.ts: las funciones de
 // cálculo contractual aceptan un cliente Prisma genérico (db fuera de
@@ -89,6 +90,18 @@ async function montoContratoDeBeneficiario(cliente: Cliente, beneficiarioProyect
   return sumarContratoVigentePorBeneficiario(contratos).get(beneficiarioProyectoId) ?? 0;
 }
 
+// Obra migrada (diciembre 2026): el histórico importado de los conceptos
+// asignados a este contratista ya se estimó y pagó fuera de ARQENTO. Cuenta
+// como estimado previo a su primer corte (ver importeHistoricoPorBeneficiario).
+async function historicoDeBeneficiario(cliente: Cliente, beneficiarioProyectoId: string): Promise<number> {
+  const bp = await cliente.beneficiarioProyecto.findUnique({
+    where: { id: beneficiarioProyectoId },
+    select: { proyectoId: true },
+  });
+  if (!bp) return 0;
+  return (await importeHistoricoPorBeneficiario([bp.proyectoId], cliente)).get(beneficiarioProyectoId) ?? 0;
+}
+
 export type ResumenContractualContratista = {
   montoContrato: number;
   estimadoAnterior: number;
@@ -108,9 +121,11 @@ export type ResumenContractualContratista = {
 function calcularResumenContractual(
   montoContrato: number,
   cortesOrdenados: CorteContractual[],
-  corteId?: string
+  corteId?: string,
+  // Histórico importado ya estimado fuera de ARQENTO: va antes de todo corte.
+  historico = 0
 ): ResumenContractualContratista {
-  let acumulandoTotal = 0;
+  let acumulandoTotal = historico;
   let anteriorAlCorte = 0;
   let estaEstimacion = 0;
 
@@ -174,6 +189,10 @@ export type ResumenFinancieroContratista = {
   pagadoAcumulado: number;
   saldoContractual: number;
   porcentajeAvance: number;
+  // Parte de estimadoAcumulado que es histórico importado (obra migrada),
+  // estimado y pagado fuera de ARQENTO. No está en pagadoAcumulado, que
+  // solo cuenta dinero de movimientos registrados en ARQENTO.
+  historicoImportado: number;
 };
 
 // Σ pagado en saldos trasladados, por el movimiento original (raíz) del que
@@ -229,11 +248,15 @@ export async function obtenerResumenFinancieroContratistas(
   ]);
   // Saldos que se pasaron a otra semana al liquidar por menos (diciembre
   // 2026): lo que se pague de ellos también es dinero entregado por el corte.
-  const pagadoEnSaldos = await pagadoEnSaldosTrasladados(proyectoId);
+  const [pagadoEnSaldos, historicoPorBeneficiario] = await Promise.all([
+    pagadoEnSaldosTrasladados(proyectoId),
+    importeHistoricoPorBeneficiario([proyectoId]),
+  ]);
 
   const contratoVigentePorBeneficiario = sumarContratoVigentePorBeneficiario(contratos);
 
-  const estimadoPorBeneficiario = new Map<string, number>();
+  // El histórico importado cuenta como estimado previo (ver historicoDeBeneficiario).
+  const estimadoPorBeneficiario = new Map<string, number>(historicoPorBeneficiario);
   const pagadoPorBeneficiario = new Map<string, number>();
   for (const corte of cortes) {
     estimadoPorBeneficiario.set(
@@ -267,6 +290,7 @@ export async function obtenerResumenFinancieroContratistas(
       pagadoAcumulado: pagadoPorBeneficiario.get(id) ?? 0,
       saldoContractual: contratoVigente - estimadoAcumulado,
       porcentajeAvance: contratoVigente > 0 ? (estimadoAcumulado / contratoVigente) * 100 : 0,
+      historicoImportado: historicoPorBeneficiario.get(id) ?? 0,
     });
   }
   return resultado;
@@ -321,9 +345,10 @@ export async function obtenerHistorialCortes(
   requerirVerRecibos(usuario);
   await obtenerProyecto(usuario, proyectoId);
 
-  const [montoContrato, cortesOrdenados, cortes] = await Promise.all([
+  const [montoContrato, cortesOrdenados, historico, cortes] = await Promise.all([
     montoContratoDeBeneficiario(db, beneficiarioProyectoId),
     obtenerCortesContractualesOrdenados(db, beneficiarioProyectoId),
+    historicoDeBeneficiario(db, beneficiarioProyectoId),
     db.corteSemanal.findMany({
       where: { proyectoId, beneficiarioProyectoId, estatus: "GENERADO" },
       orderBy: { semana: { fechaInicio: "desc" } },
@@ -340,7 +365,7 @@ export async function obtenerHistorialCortes(
 
   return cortes.map((c) => {
     const recibo = c.recibos[0] ?? null;
-    const resumen = calcularResumenContractual(montoContrato, cortesOrdenados, c.id);
+    const resumen = calcularResumenContractual(montoContrato, cortesOrdenados, c.id, historico);
     return {
       id: c.id,
       numero: c.numero,
@@ -373,7 +398,7 @@ export async function obtenerHistorialCortesPorProyecto(
   requerirVerRecibos(usuario);
   await obtenerProyecto(usuario, proyectoId);
 
-  const [contratos, cortes] = await Promise.all([
+  const [contratos, historicoPorBeneficiario, cortes] = await Promise.all([
     db.contratoContratista.findMany({
       where: { beneficiarioProyecto: { proyectoId } },
       select: {
@@ -384,6 +409,7 @@ export async function obtenerHistorialCortesPorProyecto(
         },
       },
     }),
+    importeHistoricoPorBeneficiario([proyectoId]),
     db.corteSemanal.findMany({
       where: { proyectoId, estatus: "GENERADO" },
       orderBy: { semana: { fechaInicio: "asc" } },
@@ -415,7 +441,12 @@ export async function obtenerHistorialCortesPorProyecto(
     const recibo = c.recibos[0] ?? null;
     const montoContrato = contratoVigentePorBeneficiario.get(c.beneficiarioProyectoId) ?? 0;
     const cortesOrdenados = cortesOrdenadosPorBeneficiario.get(c.beneficiarioProyectoId) ?? [];
-    const resumen = calcularResumenContractual(montoContrato, cortesOrdenados, c.id);
+    const resumen = calcularResumenContractual(
+      montoContrato,
+      cortesOrdenados,
+      c.id,
+      historicoPorBeneficiario.get(c.beneficiarioProyectoId) ?? 0
+    );
     const fila: CorteHistorial = {
       id: c.id,
       numero: c.numero,
@@ -520,6 +551,17 @@ async function cantidadAcumuladaPorConcepto(
   for (const f of filas) {
     mapa.set(f.conceptoId, (mapa.get(f.conceptoId) ?? 0) + Number(f.cantidadEjecutada));
   }
+  // Obra migrada: el histórico importado es anterior a todo corte y cuenta
+  // como ejecutado por el contratista (ver historicoDeBeneficiario).
+  const bp = await cliente.beneficiarioProyecto.findUnique({
+    where: { id: beneficiarioProyectoId },
+    select: { proyectoId: true },
+  });
+  if (bp) {
+    for (const [conceptoId, cantidad] of await sumaHistoricaImportadaPorConcepto(bp.proyectoId, conceptoIds, cliente)) {
+      mapa.set(conceptoId, (mapa.get(conceptoId) ?? 0) + cantidad);
+    }
+  }
   return mapa;
 }
 
@@ -562,9 +604,10 @@ export async function obtenerDetalleCorte(
 
   const reciboVigente = corte.recibos[0] ?? null;
 
-  const [montoContrato, cortesOrdenados, acumuladoPorConcepto] = await Promise.all([
+  const [montoContrato, cortesOrdenados, historico, acumuladoPorConcepto] = await Promise.all([
     montoContratoDeBeneficiario(db, corte.beneficiarioProyectoId),
     obtenerCortesContractualesOrdenados(db, corte.beneficiarioProyectoId),
+    historicoDeBeneficiario(db, corte.beneficiarioProyectoId),
     cantidadAcumuladaPorConcepto(
       db,
       corte.beneficiarioProyectoId,
@@ -574,7 +617,7 @@ export async function obtenerDetalleCorte(
   ]);
 
   const resumenContractual =
-    corte.estatus === "GENERADO" ? calcularResumenContractual(montoContrato, cortesOrdenados, corte.id) : null;
+    corte.estatus === "GENERADO" ? calcularResumenContractual(montoContrato, cortesOrdenados, corte.id, historico) : null;
 
   return {
     id: corte.id,
@@ -697,11 +740,12 @@ export async function generarRecibo(
     // configuracionSnapshot (mismo criterio que título/leyenda/logo de
     // arriba): reasignar el Supervisor del proyecto, editar el contrato o
     // capturar más semanas después nunca altera un documento ya generado.
-    const [montoContrato, cortesOrdenados] = await Promise.all([
+    const [montoContrato, cortesOrdenados, historico] = await Promise.all([
       montoContratoDeBeneficiario(tx, corte.beneficiarioProyectoId),
       obtenerCortesContractualesOrdenados(tx, corte.beneficiarioProyectoId),
+      historicoDeBeneficiario(tx, corte.beneficiarioProyectoId),
     ]);
-    const resumenContractual = calcularResumenContractual(montoContrato, cortesOrdenados, corte.id);
+    const resumenContractual = calcularResumenContractual(montoContrato, cortesOrdenados, corte.id, historico);
     const numeroEstimacion = numeroEstimacionDerivado(cortesOrdenados, corte.id) ?? "—";
 
     const configuracionSnapshot = {

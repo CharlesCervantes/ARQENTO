@@ -67,15 +67,15 @@ describe("Avance que excede lo contratado", () => {
     assert.equal(Number((await db.corteSemanal.findFirstOrThrow()).montoNeto), 1250);
   });
 
-  test("el histórico importado cuenta para el excedente pero no entra al contrato del contratista", async () => {
+  test("el histórico importado cuenta para el excedente y el contrato del contratista sube a lo contratado completo", async () => {
     await historico(8);
     const a = await asignar();
-    assert.equal(Number(a.cantidad), 2);
+    assert.equal(Number(a.cantidad), 10);
     await guardar(5);
     assert.equal((await visto()).contratadoSiSeAprueba, 13);
     await aprobar(13);
     assert.equal(Number((await concepto()).cantidadContratada), 13);
-    assert.equal(Number((await db.contratoConcepto.findUniqueOrThrow({ where: { id: a.id } })).cantidad), 5);
+    assert.equal(Number((await db.contratoConcepto.findUniqueOrThrow({ where: { id: a.id } })).cantidad), 13);
   });
 
   test("Privado con cantidad propia: sube solo si su estimado la rebasa y nunca baja", async () => {

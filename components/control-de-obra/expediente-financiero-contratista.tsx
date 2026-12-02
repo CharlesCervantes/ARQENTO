@@ -29,7 +29,15 @@ export function ResumenFinancieroIndicadores({
   return (
     <dl className="grid grid-cols-2 gap-4 sm:grid-cols-5">
       <Dato etiqueta="Contrato vigente" valor={formatMoney(resumen.contratoVigente)} />
-      <Dato etiqueta="Estimado acumulado" valor={formatMoney(resumen.estimadoAcumulado)} />
+      <Dato
+        etiqueta="Estimado acumulado"
+        valor={formatMoney(resumen.estimadoAcumulado)}
+        nota={
+          resumen.historicoImportado > 0
+            ? `Incluye ${formatMoney(resumen.historicoImportado)} de histórico importado, pagado fuera de ARQENTO`
+            : undefined
+        }
+      />
       <Dato etiqueta="Pagado acumulado" valor={formatMoney(resumen.pagadoAcumulado)} />
       <Dato
         etiqueta="Saldo contractual"
@@ -123,10 +131,12 @@ function Dato({
   etiqueta,
   valor,
   resaltar,
+  nota,
 }: {
   etiqueta: string;
   valor: string;
   resaltar?: boolean;
+  nota?: string;
 }) {
   return (
     <div>
@@ -139,6 +149,7 @@ function Dato({
       >
         {valor}
       </dd>
+      {nota && <dd className="mt-0.5 text-[11px] text-[var(--muted)]">{nota}</dd>}
     </div>
   );
 }

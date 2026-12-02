@@ -242,9 +242,9 @@ export function ContratistasView({
                                         <>
                                           <Td className="text-right tabular-nums">
                                             {avance.acumulado.toLocaleString("es-MX")}
-                                            {avance.historicoSinAtribuir > 0 && (
+                                            {avance.historicoImportado > 0 && (
                                               <span className="block text-[11px] text-[var(--muted)]">
-                                                + {avance.historicoSinAtribuir.toLocaleString("es-MX")} histórico sin atribuir
+                                                incluye {avance.historicoImportado.toLocaleString("es-MX")} histórico importado
                                               </span>
                                             )}
                                           </Td>

@@ -3,6 +3,7 @@ import { db } from "@/lib/server/db";
 import { sumarMontos } from "@/lib/dinero";
 import { pagadoRealDeCortesPorParticipacion } from "./pagado-real";
 import { sumarContratoVigentePorBeneficiario } from "@/lib/server/control-de-obra/estructura-contractual";
+import { importeHistoricoPorBeneficiario } from "@/lib/server/control-de-obra/avance-calculo";
 import type {
   EstatusAprobacion,
   EstatusPago,
@@ -91,8 +92,10 @@ export type FilaContratista = CamposPago & {
   montoContrato: number;
   aditivasAutorizadas: number;
   montoContractualVigente: number;
-  // Σ importe de los cortes aprobados (pagados o no). Es lo que se resta al
-  // contrato vigente para el Saldo contractual; en pantalla, «Acumulado aprobado».
+  // Σ importe de los cortes aprobados (pagados o no), más el histórico
+  // importado de una obra migrada (estimado y pagado fuera de ARQENTO). Es lo
+  // que se resta al contrato vigente para el Saldo contractual; en pantalla,
+  // «Acumulado aprobado».
   acumuladoAprobado: number;
   // Dinero efectivamente pagado por sus cortes (ver pagadoRealDeCortesPorParticipacion).
   pagadoAcumulado: number;
@@ -245,6 +248,9 @@ export async function obtenerReporteSemana(
     }),
     pagadoRealDeCortesPorParticipacion(empresaId),
   ]);
+  // Obra migrada: histórico importado ya estimado y pagado fuera de ARQENTO
+  // (mismo cálculo que Contratistas, ver importeHistoricoPorBeneficiario).
+  const historicoPorParticipacion = await importeHistoricoPorBeneficiario(proyectos.map((p) => p.id));
 
   const pagadoPorParticipacion = new Map<string, number>();
   for (const fila of pagosHistoricos) {
@@ -322,7 +328,7 @@ export async function obtenerReporteSemana(
             ? 0
             : sumarMontos(...bp.aditivas.map((a) => a.monto));
           const montoContractualVigente = montoContrato + aditivasAutorizadas;
-          const acumuladoAprobado = pagadoPorParticipacion.get(bp.id) ?? 0;
+          const acumuladoAprobado = (pagadoPorParticipacion.get(bp.id) ?? 0) + (historicoPorParticipacion.get(bp.id) ?? 0);
           // Solo un corte vigente (no anulado) tiene recibo que descargar o generar.
           const corte = movimiento?.corte?.estatus === "GENERADO" ? movimiento.corte : null;
           const recibo = corte?.recibos[0] ?? null;

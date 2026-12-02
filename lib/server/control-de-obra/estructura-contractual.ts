@@ -15,7 +15,6 @@ import type { ConceptoEstatus, EsquemaContractual } from "@/lib/generated/prisma
 import { SinPermisoError, ValidacionError, obtenerProyecto } from "./proyectos";
 import { CLAVES_ICONOS_PARTIDA, CLAVES_COLORES_PARTIDA } from "@/lib/control-de-obra/iconos-partida";
 import { ordenDePartida } from "@/lib/control-de-obra/partida-aditivas";
-import { sumaHistoricaImportadaPorConcepto } from "./avance-calculo";
 import { filtroObrasVisibles } from "./obras-visibles";
 
 export class RegistroNoEncontradoError extends Error {
@@ -1091,24 +1090,16 @@ export async function asignarConcepto(
     );
   }
 
-  // Obra migrada: lo ejecutado en semanas históricas importadas no se asigna
-  // al contratista (no se le atribuye ni se vuelve saldo por pagar). Solo se
-  // asigna lo que falta por ejecutar. Sin histórico, la cantidad es la del
-  // concepto, como siempre.
-  const historico =
-    (await sumaHistoricaImportadaPorConcepto(contrato.beneficiarioProyecto.proyectoId, [concepto.id])).get(concepto.id) ?? 0;
-  const cantidad = new Prisma.Decimal(concepto.cantidadContratada).minus(historico).toDecimalPlaces(3);
-  if (cantidad.lte(0)) {
-    throw new ValidacionError(
-      `"${concepto.descripcion}" ya se ejecutó por completo en el histórico importado; no hay cantidad por asignar.`
-    );
-  }
-
+  // Obra migrada (diciembre 2026): se asigna la cantidad completa, aunque el
+  // concepto ya esté ejecutado en parte o por completo en semanas históricas
+  // importadas. Ese histórico cuenta como ejecutado y ya pagado fuera de
+  // ARQENTO por este contratista (ver importeHistoricoPorBeneficiario), así
+  // que no se vuelve saldo por pagar.
   const asignacion = await db.contratoConcepto.create({
     data: {
       contratoContratistaId,
       conceptoId: datos.conceptoId,
-      cantidad,
+      cantidad: concepto.cantidadContratada,
       precioUnitarioContratista: concepto.precioUnitarioContratista,
     },
   });
