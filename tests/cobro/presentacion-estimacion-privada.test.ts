@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { importesBase, resumenPdfPrivado, tasasDeTrabajos, baseDeImporteCongelado, desgloseRenglonPrivado } from "@/lib/control-de-obra/presentacion-estimacion-privada";
+import { importesBase, resumenPdfEstimacion, tasasDeTrabajos, baseDeImporteCongelado, desgloseRenglonPrivado, desgloseGastos, tasaComun } from "@/lib/control-de-obra/presentacion-estimacion-privada";
 
 const CASO = {
   esquemaContractual: "ADMINISTRACION" as const,
@@ -16,23 +16,34 @@ const CASO = {
 };
 
 describe("Presentación de la estimación privada", () => {
-  test("el resumen del PDF concilia con la columna de trabajos y el total", () => {
-    const lineas = resumenPdfPrivado(CASO);
+  test("el resumen del PDF: estimación y gastos con administración, IVA solo si aplica, y suma el total", () => {
+    const lineas = resumenPdfEstimacion(CASO);
     assert.deepEqual(lineas, [
-      { etiqueta: "Trabajos con administración", monto: 12744 },
-      { etiqueta: "Gastos cobrables", monto: 6691 },
-      { etiqueta: "Administración sobre gastos (18%)", monto: 1204.38 },
-      { etiqueta: "Subtotal antes de IVA", monto: 20639.38 },
+      { etiqueta: "Estimación con administración", monto: 12744 },
+      { etiqueta: "Gastos con administración", monto: 7895.38 },
       { etiqueta: "IVA (16%)", monto: 3302.3 },
     ]);
-    assert.equal(4484 + 5900 + 2360, lineas[0].monto);
+    assert.equal(Math.round(lineas.reduce((t, l) => t + l.monto, 0) * 100) / 100, CASO.total);
   });
 
-  test("Precio Alzado rotula Utilidad; sin IVA ni gastos no agrega renglones", () => {
-    const lineas = resumenPdfPrivado({
+  test("Precio Alzado rotula utilidad; sin IVA quedan solo los 2 renglones", () => {
+    const lineas = resumenPdfEstimacion({
       ...CASO, esquemaContractual: "PRECIO_ALZADO" as never, gastosCobrables: 0, administracionGastos: 0, aplicaIVA: false, montoIVA: 0, total: 12744,
     });
-    assert.deepEqual(lineas.map((l) => l.etiqueta), ["Trabajos con utilidad", "Gastos cobrables"]);
+    assert.deepEqual(lineas.map((l) => l.etiqueta), ["Estimación con utilidad", "Gastos con utilidad"]);
+  });
+
+  test("gastos: Adm. por línea suma exactamente la administración emitida", () => {
+    const filas = desgloseGastos([1000, 2345.67, 3345.33], 1204.38);
+    assert.equal(Math.round(filas.reduce((t, f) => t + f.cargo, 0) * 100) / 100, 1204.38);
+    for (const f of filas) assert.equal(Math.round((f.importe + f.cargo) * 100) / 100, f.total);
+    assert.equal(filas[0].cargo, 180);
+    assert.deepEqual(desgloseGastos([500], 0), [{ importe: 500, cargo: 0, total: 500 }]);
+  });
+
+  test("tasa común para el encabezado, o null si hay varias", () => {
+    assert.equal(tasaComun([18, 18]), 18);
+    assert.equal(tasaComun([18, 12]), null);
   });
 
   test("importes en base: P.U. sin administración × cantidad, con acumulado histórico", () => {
