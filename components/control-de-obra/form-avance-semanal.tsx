@@ -209,12 +209,17 @@ function PartidaAvance({
   const conMovimiento = partida.conceptos.filter((c) => c.estaSemana > 0).length;
   const excedidos = partida.conceptos.filter((c) => c.contratadoSiSeAprueba !== null).length;
 
+  // Al abrir el módulo, la partida con movimiento esta semana aparece abierta
+  // (diciembre 2026). Solo es el estado inicial: después manda el usuario, y
+  // la actualización automática nunca la abre ni la cierra sola.
+  const [abierta, setAbierta] = useState(conMovimiento > 0);
+
   return (
     <Card
       className="enter overflow-hidden"
       style={{ transitionDelay: `${Math.min(indiceEntrada, 6) * 30}ms` }}
     >
-      <details>
+      <details open={abierta} onToggle={(e) => setAbierta(e.currentTarget.open)}>
         <summary className="group flex cursor-pointer list-none items-center justify-between px-5 py-4 select-none [&::-webkit-details-marker]:hidden">
           <span className="flex items-center gap-3">
             <IconoPartida icono={partida.icono} color={partida.color} />
@@ -404,8 +409,11 @@ function FilaConcepto({
       <Td className="text-right tabular-nums">{formatCantidad(concepto.cantidadTotal)}</Td>
       <Td className="text-right tabular-nums text-[var(--muted)]">
         {precio !== null ? formatMoney(precio) : "—"}
-        {precio !== null && concepto.precioUnitarioContratistaContratado === null && (
-          <span className="block text-[11px]">Sin contratista</span>
+        {concepto.nombreContratista !== null ? (
+          <span className="block text-[11px]">{concepto.nombreContratista}</span>
+        ) : (
+          precio !== null &&
+          concepto.precioUnitarioContratistaContratado === null && <span className="block text-[11px]">Sin contratista</span>
         )}
       </Td>
       <Td className="text-right tabular-nums text-[var(--muted)]">
@@ -475,7 +483,15 @@ function FilaConcepto({
           <span className="block text-right text-sm text-[var(--muted)]">—</span>
         )}
       </Td>
-      <Td className="text-right font-medium tabular-nums">{formatCantidad(acumulado)}</Td>
+      <Td className="text-right font-medium tabular-nums">
+        {formatCantidad(acumulado)}
+        {/* Dinero acumulado del concepto: mismo P.U. que la captura (el del
+            contratista asignado, o el de Contrato General), mismo estilo
+            que «Sin contratista». */}
+        {precio !== null && (
+          <span className="block text-[11px] font-normal text-[var(--muted)]">{formatMoney(acumulado.times(precio))}</span>
+        )}
+      </Td>
       <Td
         className={cn(
           "text-right tabular-nums",

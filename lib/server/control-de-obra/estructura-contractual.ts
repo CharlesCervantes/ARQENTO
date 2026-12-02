@@ -240,24 +240,31 @@ export type ResolucionContratista = {
   // contratista no hay forma inequívoca de saber qué precio aplica, y no se
   // inventa un promedio (ver sección 49.8 de la documentación de negocio).
   precioUnitarioContratista: number | null;
+  // Mismo criterio: el nombre solo cuando hay un único contratista.
+  nombreContratista: string | null;
 };
 
 // Cuántos ContratoConcepto (contratistas) tiene cada Concepto del proyecto, y
-// su precio unitario cuando es uno solo. Lo usan tanto Contratistas (avance
-// atribuible) como Avance de obra (P.U./monto por concepto).
+// su precio unitario y nombre cuando es uno solo. Lo usan tanto Contratistas
+// (avance atribuible) como Avance de obra (P.U./monto por concepto).
 export async function resolverContratistaPorConcepto(
   proyectoId: string
 ): Promise<Map<string, ResolucionContratista>> {
   const asignaciones = await db.contratoConcepto.findMany({
     where: { concepto: { partida: { proyectoId } } },
-    select: { conceptoId: true, precioUnitarioContratista: true },
+    select: {
+      conceptoId: true,
+      precioUnitarioContratista: true,
+      contratoContratista: { select: { beneficiarioProyecto: { select: { beneficiario: { select: { nombre: true } } } } } },
+    },
   });
 
-  const conteo = new Map<string, { count: number; precio: number | null }>();
+  const conteo = new Map<string, { count: number; precio: number | null; nombre: string | null }>();
   for (const a of asignaciones) {
-    const actual = conteo.get(a.conceptoId) ?? { count: 0, precio: null };
+    const actual = conteo.get(a.conceptoId) ?? { count: 0, precio: null, nombre: null };
     actual.count += 1;
     actual.precio = actual.count === 1 ? Number(a.precioUnitarioContratista) : null;
+    actual.nombre = actual.count === 1 ? a.contratoContratista.beneficiarioProyecto.beneficiario.nombre : null;
     conteo.set(a.conceptoId, actual);
   }
 
@@ -266,6 +273,7 @@ export async function resolverContratistaPorConcepto(
     resultado.set(conceptoId, {
       contratistasAsignados: v.count,
       precioUnitarioContratista: v.count === 1 ? v.precio : null,
+      nombreContratista: v.count === 1 ? v.nombre : null,
     });
   }
   return resultado;

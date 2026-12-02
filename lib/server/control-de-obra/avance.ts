@@ -102,6 +102,9 @@ export type ConceptoConAvance = Omit<ConceptoBase, CamposDecimalConcepto> &
     // Visible a los 4 roles (sección 49.9, sustituye el gate por
     // puedeAdministrarProyectos que tenía esta pantalla antes).
     precioUnitarioContratistaContratado: number | null;
+    // Nombre del contratista asignado (mismo criterio: null sin contratista o
+    // con varios). Se muestra debajo del P.U. (diciembre 2026).
+    nombreContratista: string | null;
     // Lo guardado excede lo contratado: cantidad contratada que quedaría al
     // aprobarlo. null = no excede o no está pendiente.
     contratadoSiSeAprueba: number | null;
@@ -177,6 +180,7 @@ export async function obtenerAvanceSemanal(
         versionAvance: versionPorConcepto.get(concepto.id) ?? "",
         precioUnitarioContratistaContratado:
           resolucionContratista.get(concepto.id)?.precioUnitarioContratista ?? null,
+        nombreContratista: resolucionContratista.get(concepto.id)?.nombreContratista ?? null,
         contratadoSiSeAprueba:
           estatusSemana === "PENDIENTE"
             ? contratadoConExcedente(concepto.cantidadContratada, aprobadoTotal.get(concepto.id) ?? 0, estaSemana)
