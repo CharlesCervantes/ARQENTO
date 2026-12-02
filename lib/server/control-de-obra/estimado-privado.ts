@@ -6,6 +6,8 @@ import { puedeCapturarEstimadoPrivado } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
 import { SinPermisoError, ValidacionError, obtenerProyecto } from "./proyectos";
 import { RegistroNoEncontradoError } from "./estructura-contractual";
+import { sumaEjecutadaPorConcepto } from "./avance-calculo";
+import { ajustesEstimadoCapa } from "./estimado-capa";
 
 // ---------------------------------------------------------------------------
 // Captura de cantidad estimada PRIVADA por semana (noviembre 2026). Cambia lo
@@ -191,5 +193,111 @@ export async function eliminarEstimadoPrivado(usuario: UsuarioSesion, proyectoId
         origen: fila.origen,
       },
     });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Avance de obra Priv. (diciembre 2026): cantidades privadas de la semana
+// capturadas directo en la tabla. Por concepto:
+//   - igual al avance físico de la semana → se borra el ajuste (hereda);
+//   - distinta → se guarda como cantidad privada (sin importe fijo);
+//   - si el acumulado privado pasa el total contratado privado, ese total se
+//     amplía solo (igual que aprobar un excedente en el general; en Privado no
+//     hay aprobación). Todo queda en la bitácora.
+// Solo cambia lo que se estima al cliente en Cliente Priv.
+// ---------------------------------------------------------------------------
+
+const FilaCantidadPrivadaSchema = z.object({
+  conceptoId: z.string().min(1),
+  cantidad: z.coerce.number().nonnegative("La cantidad no puede ser negativa.").max(1e11),
+});
+const CantidadesPrivadasSchema = z.array(FilaCantidadPrivadaSchema).max(500);
+
+export const ORIGEN_AVANCE_PRIV = "Ajustado en Avance de obra Priv.";
+
+export async function guardarCantidadesPrivadasSemana(
+  usuario: UsuarioSesion,
+  proyectoId: string,
+  semanaId: string,
+  filasCrudas: unknown
+): Promise<{ guardados: number; ampliados: { conceptoId: string; de: number; a: number }[] }> {
+  if (!puedeCapturarEstimadoPrivado(usuario)) throw new SinPermisoError();
+  const empresaId = requerirEmpresa(usuario);
+  await obtenerProyecto(usuario, proyectoId);
+  const filas = CantidadesPrivadasSchema.parse(filasCrudas);
+  if (filas.length === 0) return { guardados: 0, ampliados: [] };
+  const semana = await db.semana.findFirst({ where: { id: semanaId, empresaId }, select: { id: true, fechaInicio: true } });
+  if (!semana) throw new RegistroNoEncontradoError("La semana");
+
+  return db.$transaction(async (tx) => {
+    await validarSemanaEditable(tx, proyectoId, semanaId);
+    const ids = filas.map((f) => f.conceptoId);
+    const [conceptos, fisicosSemana, anteriores, ajustes, existentes] = await Promise.all([
+      tx.concepto.findMany({
+        where: { id: { in: ids }, estatus: "ACTIVO", partida: { proyectoId, proyecto: { empresaId } } },
+        select: { id: true, cantidadContratada: true, cantidadContratadaPrivado: true },
+      }),
+      tx.avanceConcepto.findMany({ where: { semanaId, conceptoId: { in: ids } }, select: { conceptoId: true, cantidadEjecutada: true } }),
+      sumaEjecutadaPorConcepto(ids, semana.fechaInicio, tx),
+      ajustesEstimadoCapa(tx, { proyectoId, capa: "PRIVADO", semana }),
+      tx.estimadoCapaConcepto.findMany({ where: { proyectoId, semanaId, capa: "PRIVADO", conceptoId: { in: ids } } }),
+    ]);
+    const conceptoPor = new Map(conceptos.map((c) => [c.id, c]));
+    if (conceptoPor.size !== new Set(ids).size) throw new RegistroNoEncontradoError("El concepto");
+    const fisicoPor = new Map(fisicosSemana.map((a) => [a.conceptoId, Number(a.cantidadEjecutada)]));
+    const existentePor = new Map(existentes.map((e) => [e.conceptoId, e]));
+    const ampliados: { conceptoId: string; de: number; a: number }[] = [];
+
+    for (const fila of filas) {
+      const concepto = conceptoPor.get(fila.conceptoId)!;
+      const cantidad = Math.round(fila.cantidad * 1000) / 1000;
+      const fisico = fisicoPor.get(fila.conceptoId) ?? 0;
+      const existente = existentePor.get(fila.conceptoId);
+      const valorAnterior = existente
+        ? { cantidad: Number(existente.cantidad), importeBase: existente.importeBase === null ? null : Number(existente.importeBase), origen: existente.origen }
+        : undefined;
+
+      if (Math.abs(cantidad - fisico) < 1e-9) {
+        // Igual al general: vuelve a heredar.
+        if (existente) {
+          await tx.estimadoCapaConcepto.delete({ where: { id: existente.id } });
+          await registrarAuditoriaTx(tx, { empresaId, usuarioId: usuario.id, entidad: "EstimadoCapaConcepto", entidadId: existente.id, accion: "ELIMINAR", valorAnterior });
+        }
+      } else {
+        const fila2 = await tx.estimadoCapaConcepto.upsert({
+          where: { conceptoId_semanaId_capa: { conceptoId: concepto.id, semanaId, capa: "PRIVADO" } },
+          create: { empresaId, proyectoId, conceptoId: concepto.id, semanaId, capa: "PRIVADO", cantidad, importeBase: null, origen: ORIGEN_AVANCE_PRIV, registradoPorId: usuario.id },
+          update: { cantidad, importeBase: null, origen: ORIGEN_AVANCE_PRIV, registradoPorId: usuario.id },
+        });
+        await registrarAuditoriaTx(tx, {
+          empresaId,
+          usuarioId: usuario.id,
+          entidad: "EstimadoCapaConcepto",
+          entidadId: fila2.id,
+          accion: existente ? "EDITAR" : "CREAR",
+          valorAnterior,
+          valorNuevo: { capa: "PRIVADO", conceptoId: concepto.id, semanaId, cantidad, importeBase: null, origen: ORIGEN_AVANCE_PRIV, fisicoEstaSemana: fisico },
+        });
+      }
+
+      // Acumulado privado = físico aprobado anterior + ajustes anteriores + esta semana.
+      const acumulado = (anteriores.get(concepto.id) ?? 0) + (ajustes.get(concepto.id)?.deltaAnterior ?? 0) + cantidad;
+      const contratado = Number(concepto.cantidadContratadaPrivado ?? concepto.cantidadContratada);
+      if (acumulado > contratado + 1e-9) {
+        const nuevo = Math.round(acumulado * 1000) / 1000;
+        const actualizado = await tx.concepto.update({ where: { id: concepto.id }, data: { cantidadContratadaPrivado: nuevo } });
+        await registrarAuditoriaTx(tx, {
+          empresaId,
+          usuarioId: usuario.id,
+          entidad: "ConceptoPrivado",
+          entidadId: concepto.id,
+          accion: "EDITAR",
+          valorAnterior: { cantidadContratadaPrivado: concepto.cantidadContratadaPrivado === null ? null : Number(concepto.cantidadContratadaPrivado) },
+          valorNuevo: { cantidadContratadaPrivado: Number(actualizado.cantidadContratadaPrivado), motivo: "Ampliado al capturar en Avance de obra Priv. una cantidad que excede lo contratado privado" },
+        });
+        ampliados.push({ conceptoId: concepto.id, de: contratado, a: nuevo });
+      }
+    }
+    return { guardados: filas.length, ampliados };
   });
 }

@@ -47,7 +47,7 @@ import {
   configurarIvaEstimacion,
   materializarEstimacionHistorica,
 } from "@/lib/server/control-de-obra/estimacion-cliente";
-import { guardarEstimadoPrivado, eliminarEstimadoPrivado } from "@/lib/server/control-de-obra/estimado-privado";
+import { guardarEstimadoPrivado, eliminarEstimadoPrivado, guardarCantidadesPrivadasSemana } from "@/lib/server/control-de-obra/estimado-privado";
 import {
   registrarAportacionFondo,
   registrarPagoEstimacion,
@@ -250,8 +250,10 @@ export async function crearContratoAction(
 // versiones: la versión vigente de cada concepto enviado tras guardar (la
 // pantalla la usa como nueva base). conflictos: lo que otra persona guardó en
 // esos conceptos; con conflictos no se guardó nada de la partida.
+// ampliados: conceptos cuyo total contratado privado se amplió al guardar en
+// Avance de obra Priv.
 export type AvanceFormState =
-  | { error?: string; guardados?: number; versiones?: Record<string, string>; conflictos?: ConflictoAvance[] }
+  | { error?: string; guardados?: number; versiones?: Record<string, string>; conflictos?: ConflictoAvance[]; ampliados?: number }
   | undefined;
 
 const PREFIJO_CANTIDAD = "cantidad_";
@@ -309,6 +311,45 @@ export async function guardarAvanceAction(
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/contratistas`);
   revalidatePath("/control-de-obra");
   return { guardados: resultado.guardados, versiones: resultado.versiones };
+}
+
+const PREFIJO_CANTIDAD_PRIV = "cantidadpriv_";
+
+// Avance de obra Priv. (diciembre 2026): la partida manda dos clases de fila.
+// - cantidad_<id>: avance físico de un concepto solo privado (mismo flujo y
+//   aprobación que en Avance de obra).
+// - cantidadpriv_<id>: cantidad privada de la semana de un concepto general
+//   (solo cambia lo que se estima en Cliente Priv.).
+export async function guardarAvancePrivAction(
+  proyectoId: string,
+  semanaId: string,
+  _state: AvanceFormState,
+  formData: FormData
+): Promise<AvanceFormState> {
+  const usuario = await requireSession();
+  const filasPriv = [...formData.entries()]
+    .filter(([nombre]) => nombre.startsWith(PREFIJO_CANTIDAD_PRIV))
+    .map(([nombre, valor]) => ({ conceptoId: nombre.slice(PREFIJO_CANTIDAD_PRIV.length), cantidad: valor === "" ? 0 : valor }));
+  const hayFisico = [...formData.keys()].some((k) => k.startsWith(PREFIJO_CANTIDAD));
+
+  let fisico: AvanceFormState = undefined;
+  if (hayFisico) {
+    fisico = await guardarAvanceAction(proyectoId, semanaId, undefined, formData);
+    if (fisico?.error) return fisico;
+  }
+  let ampliados = 0;
+  let guardadosPriv = 0;
+  if (filasPriv.length > 0) {
+    try {
+      const r = await guardarCantidadesPrivadasSemana(usuario, proyectoId, semanaId, filasPriv);
+      ampliados = r.ampliados.length;
+      guardadosPriv = r.guardados;
+    } catch (error) {
+      return { error: mensajeError(error) };
+    }
+  }
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
+  return { guardados: (fisico?.guardados ?? 0) + guardadosPriv, versiones: fisico?.versiones ?? {}, ampliados };
 }
 
 export async function cambiarEstatusAprobacionAvanceAction(

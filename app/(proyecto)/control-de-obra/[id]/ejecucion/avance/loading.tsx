@@ -9,15 +9,19 @@ export default function AvanceObraLoading() {
         <Skeleton className="h-4 w-64" />
       </div>
 
-      {/* Indicadores — misma forma que ResumenAvance (4 tarjetas). */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Card key={i} className="p-4">
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="mt-2 h-6 w-12" />
-          </Card>
-        ))}
-      </div>
+      {/* Cuadro grande del contrato — misma forma que CuadroResumenContrato. */}
+      <Card className="p-6">
+        <Skeleton className="h-3 w-32" />
+        <div className="mt-4 grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i}>
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="mt-2 h-6 w-28" />
+            </div>
+          ))}
+        </div>
+        <Skeleton className="mt-4 h-2 w-full rounded-full" />
+      </Card>
 
       <Skeleton className="h-8 w-56 rounded-lg" />
 

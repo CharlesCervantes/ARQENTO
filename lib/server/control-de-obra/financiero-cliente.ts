@@ -295,14 +295,23 @@ export type ControlContractual = {
   } | null;
 };
 
-// Exportada para el dashboard ejecutivo (Inicio) — mismo cálculo, ninguna
-// fórmula nueva (agosto 2026).
-export async function calcularMontoContrato(
+// Desglose del monto del contrato por capa (diciembre 2026, cuadro de
+// Avance de obra): sin cargo, cargo (administración/utilidad) y total. Mismo
+// cálculo de siempre — calcularMontoContrato es su total.
+export type DesgloseContrato = {
+  subtotal: number;
+  cargo: number;
+  total: number;
+  // % aplicado si todos los conceptos con cargo usan el mismo; null si varía o no hay.
+  porcentajeUnico: number | null;
+};
+
+export async function calcularDesgloseContrato(
   proyectoId: string,
   esquemaContractual: EsquemaContractual | null,
   porcentajesDefault: PorcentajesDefaultProyecto,
   capa: CapaValorizacion
-): Promise<number> {
+): Promise<DesgloseContrato> {
   const conceptos = await db.concepto.findMany({
     // Los conceptos solo privados no forman parte del contrato del general.
     where: { partida: { proyectoId }, estatus: "ACTIVO", ...(capa === "privado" ? {} : { soloPrivado: false }) },
@@ -319,8 +328,9 @@ export async function calcularMontoContrato(
     },
   });
 
-  return conceptos.reduce((total, c) => {
-    const cantidadContratada = Number(c.cantidadContratada);
+  const d = { subtotal: 0, cargo: 0, total: 0 };
+  const porcentajes = new Set<number>();
+  for (const c of conceptos) {
     if (capa === "privado") {
       // El Privado usa su propia cantidad presupuestada cuando existe (mismo
       // criterio que su estimación por capa, noviembre 2026).
@@ -339,8 +349,12 @@ export async function calcularMontoContrato(
         esquemaContractual,
         porcentajesDefault
       );
-      return total + importes.importeTotal;
+      d.total += importes.importeTotal;
+      d.cargo += importes.importeUtilidadOAdministracion;
+      if (importes.porcentajeAplicado !== null && importes.importeTotal !== 0) porcentajes.add(importes.porcentajeAplicado);
+      continue;
     }
+    const cantidadContratada = Number(c.cantidadContratada);
     const importes = calcularImportesOperativoConcepto(
       {
         precioUnitarioContratista: numOrNull(c.precioUnitarioContratista),
@@ -351,8 +365,23 @@ export async function calcularMontoContrato(
       esquemaContractual,
       porcentajesDefault.administracion
     );
-    return total + importes.importeTotal;
-  }, 0);
+    d.total += importes.importeTotal;
+    d.cargo += importes.montoAdministracionPorUnidad * cantidadContratada;
+    if (importes.porcentajeAdministracionAplicado !== null && importes.importeTotal !== 0) porcentajes.add(importes.porcentajeAdministracionAplicado);
+  }
+  d.subtotal = d.total - d.cargo;
+  return { ...d, porcentajeUnico: porcentajes.size === 1 ? [...porcentajes][0] : null };
+}
+
+// Exportada para el dashboard ejecutivo (Inicio) — mismo cálculo, ninguna
+// fórmula nueva (agosto 2026).
+export async function calcularMontoContrato(
+  proyectoId: string,
+  esquemaContractual: EsquemaContractual | null,
+  porcentajesDefault: PorcentajesDefaultProyecto,
+  capa: CapaValorizacion
+): Promise<number> {
+  return (await calcularDesgloseContrato(proyectoId, esquemaContractual, porcentajesDefault, capa)).total;
 }
 
 // Total completo emitido (trabajos + gastos cobrables + administración de
