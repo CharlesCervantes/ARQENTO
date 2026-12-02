@@ -269,10 +269,14 @@ export default async function AvanceObraPage({
         </Card>
       )}
 
+      {/* «Agregar partida» en un botón que abre el formulario (diciembre 2026). */}
       {puedeAgregar && (
-        <Card className="p-4">
-          <FormNuevaPartida proyectoId={id} proponer={puedeProponer} />
-        </Card>
+        <details>
+          <summary className="inline-flex w-fit cursor-pointer list-none items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-sm font-medium text-[var(--foreground)] transition-colors duration-150 ease-out select-none hover:bg-black/[0.03] [&::-webkit-details-marker]:hidden">+ Agregar partida</summary>
+          <Card className="mt-3 p-4">
+            <FormNuevaPartida proyectoId={id} proponer={puedeProponer} />
+          </Card>
+        </details>
       )}
 
       {semanaCerrada ? (

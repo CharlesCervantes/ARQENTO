@@ -65,8 +65,8 @@ describe("Proyectos: búsqueda, orden y enlaces", () => {
     assert.deepEqual(orden, ["CIENEGA", "MISSISSIPPI", "ASADOR GUADALUPE", "Ladera del aura", "MISSISSIPPI (Corte)", "Bodega", "Casa vieja"]);
   });
 
-  test("la URL omite los valores por omisión y conserva los demás", () => {
-    assert.equal(hrefListado({ filtro: "activos", vista: "lista", busqueda: "" }), "/control-de-obra");
+  test("la URL omite filtro y búsqueda por omisión; la vista va siempre (se recuerda por usuario)", () => {
+    assert.equal(hrefListado({ filtro: "activos", vista: "lista", busqueda: "" }), "/control-de-obra?vista=lista");
     assert.equal(hrefListado({ filtro: "pausados", vista: "tarjetas", busqueda: "río" }), "/control-de-obra?estatus=pausados&vista=tarjetas&q=r%C3%ADo");
   });
 

@@ -5,10 +5,13 @@ export function ResumenSemana({
   totalEntreSemana,
   totalFinSemana,
   pendienteDePago,
+  pendienteAnteriores = 0,
 }: {
   totalEntreSemana: number;
   totalFinSemana: number;
   pendienteDePago: number;
+  // Pagos de semanas anteriores aún sin hacer, mostrados en la semana actual.
+  pendienteAnteriores?: number;
 }) {
   // «Entre semana» ya no se muestra (noviembre 2026), pero el total lo
   // sigue sumando para no esconder ningún monto.
@@ -22,10 +25,13 @@ export function ResumenSemana({
       valor: formatMoney(pendienteDePago),
       alerta: pendienteDePago > 0,
     },
+    ...(pendienteAnteriores > 0
+      ? [{ etiqueta: "Pendiente de semanas anteriores", valor: formatMoney(pendienteAnteriores), alerta: true }]
+      : []),
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+    <div className={tarjetas.length > 3 ? "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" : "grid grid-cols-1 gap-4 sm:grid-cols-3"}>
       {tarjetas.map((t, i) => (
         <Card
           key={t.etiqueta}

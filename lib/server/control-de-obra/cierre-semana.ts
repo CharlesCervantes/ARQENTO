@@ -111,16 +111,19 @@ function importeLinea(linea: LineaAvanceParaCierre): number {
   return linea.montoEjecutado ?? linea.cantidadEjecutada * (linea.precioUnitarioContratista ?? 0);
 }
 
+// `estatus`: lo aprobado (cierre y resumen) o lo capturado por aprobar (solo
+// para el resumen, «por aprobar» por contratista; diciembre 2026).
 async function obtenerLineasAvanceAprobado(
   cliente: Cliente,
   proyectoId: string,
-  semanaId: string
+  semanaId: string,
+  estatus: "APROBADO" | "PENDIENTE" = "APROBADO"
 ): Promise<LineaAvanceParaCierre[]> {
   const avances = await cliente.avanceConcepto.findMany({
     where: {
       semanaId,
       cantidadEjecutada: { gt: 0 },
-      estatusAprobacion: "APROBADO",
+      estatusAprobacion: estatus,
       concepto: { partida: { proyectoId } },
     },
     select: {
@@ -183,6 +186,9 @@ export type ResumenCierreSemana = {
   contratistasInvolucrados: number;
   montoManoDeObraAprobado: number;
   conceptosSinContratista: { id: string; descripcion: string }[];
+  // Contratistas que participan esta semana y cuánto recibirían por su avance
+  // (diciembre 2026): lo aprobado y, aparte, lo capturado por aprobar.
+  contratistasSemana: { beneficiarioProyectoId: string; nombre: string; aprobado: number; porAprobar: number }[];
   puedeCerrar: boolean;
   cortes: {
     beneficiarioProyectoId: string;
@@ -243,6 +249,12 @@ export async function obtenerResumenCierreSemana(
   const beneficiariosInvolucrados = new Set<string>();
   let montoManoDeObraAprobado = 0;
 
+  const porContratista = new Map<string, { aprobado: number; porAprobar: number }>();
+  const sumar = (id: string, campo: "aprobado" | "porAprobar", monto: number) => {
+    const v = porContratista.get(id) ?? { aprobado: 0, porAprobar: 0 };
+    v[campo] += monto;
+    porContratista.set(id, v);
+  };
   for (const linea of lineas) {
     if (!linea.beneficiarioProyectoId || linea.precioUnitarioContratista === null) {
       conceptosSinContratistaMap.set(linea.conceptoId, linea.descripcionConcepto);
@@ -250,7 +262,25 @@ export async function obtenerResumenCierreSemana(
     }
     beneficiariosInvolucrados.add(linea.beneficiarioProyectoId);
     montoManoDeObraAprobado += importeLinea(linea);
+    sumar(linea.beneficiarioProyectoId, "aprobado", importeLinea(linea));
   }
+  const pendientesLineas = (await obtenerLineasAvanceAprobado(db, proyectoId, semanaId, "PENDIENTE")).filter(
+    (l) => !("soloPrivado" in filtroConcepto) || !l.soloPrivado
+  );
+  for (const linea of pendientesLineas) {
+    if (linea.beneficiarioProyectoId && linea.precioUnitarioContratista !== null) sumar(linea.beneficiarioProyectoId, "porAprobar", importeLinea(linea));
+  }
+  const nombres = new Map(
+    (
+      await db.beneficiarioProyecto.findMany({
+        where: { id: { in: [...porContratista.keys()] } },
+        select: { id: true, beneficiario: { select: { nombre: true } } },
+      })
+    ).map((b) => [b.id, b.beneficiario.nombre])
+  );
+  const contratistasSemana = [...porContratista.entries()]
+    .map(([id, v]) => ({ beneficiarioProyectoId: id, nombre: nombres.get(id) ?? "Contratista", aprobado: v.aprobado, porAprobar: v.porAprobar }))
+    .sort((a, b) => b.aprobado + b.porAprobar - (a.aprobado + a.porAprobar));
 
   return {
     estatus: !cierre ? "NUNCA_CERRADA" : cierre.estatus,
@@ -270,6 +300,7 @@ export async function obtenerResumenCierreSemana(
       id,
       descripcion,
     })),
+    contratistasSemana,
     puedeCerrar: motivoBloqueo === null && pendientes === 0 && conceptosSinContratistaMap.size === 0,
     cortes: cortes.map((c) => ({
       beneficiarioProyectoId: c.beneficiarioProyectoId,

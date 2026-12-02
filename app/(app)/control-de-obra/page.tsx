@@ -8,6 +8,8 @@ import {
   puedeVerInicio,
 } from "@/lib/server/permisos";
 import { listarProyectos } from "@/lib/server/control-de-obra/proyectos";
+import { semanasConCierrePendiente } from "@/lib/server/control-de-obra/cierres-pendientes";
+import { db } from "@/lib/server/db";
 import { contarPendientesPorProyecto } from "@/lib/server/control-de-obra/avance";
 import { obtenerResumenEjecutivo, type FilaProyectoDashboard } from "@/lib/server/dashboard";
 import {
@@ -51,7 +53,11 @@ export default async function ControlDeObraPage({
 
   const parametros = await searchParams;
   const filtro = aFiltroProyectos(parametros.estatus);
-  const vista = aVistaProyectos(parametros.vista);
+  // Sin ?vista= en la URL, la última que eligió el usuario (diciembre 2026).
+  const guardada = parametros.vista
+    ? null
+    : (await db.usuario.findUnique({ where: { id: usuario.id }, select: { vistaProyectos: true } }))?.vistaProyectos ?? null;
+  const vista = aVistaProyectos(parametros.vista ?? guardada ?? undefined);
   const busqueda = aBusqueda(parametros.q);
 
   const puedeAdministrar = puedeAdministrarProyectos(usuario);
@@ -70,6 +76,9 @@ export default async function ControlDeObraPage({
     puedeVerInicio(usuario) ? obtenerResumenEjecutivo(usuario, "general", "semana") : Promise.resolve(null),
   ]);
 
+  // Obras con avance aprobado en una semana que aún no se cierra (lo ve
+  // también el Supervisor: solo de las obras que él ve).
+  const cierresPendientes = await semanasConCierrePendiente(usuario.empresa.id, proyectos.map((p) => p.id));
   const filas = new Map<string, FilaProyectoDashboard>((resumen?.proyectos ?? []).map((f) => [f.id, f]));
   const todos: (ProyectoListado & { rangoSalud: number | null })[] = proyectos.map((p) => {
     const fila = filas.get(p.id) ?? null;
@@ -80,6 +89,7 @@ export default async function ControlDeObraPage({
       cliente: p.cliente,
       estatus: p.estatus,
       pendientesAprobar: pendientesPorProyecto.get(p.id) ?? 0,
+      cierrePendiente: cierresPendientes.get(p.id) ?? [],
       fila,
       rangoSalud: fila && p.estatus === "ACTIVO" && !esSupervisor ? RANGO_SALUD[fila.salud] : null,
     };

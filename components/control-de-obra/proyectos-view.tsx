@@ -5,7 +5,6 @@ import type { FilaProyectoDashboard } from "@/lib/server/dashboard";
 import type { EstatusProyecto } from "@/lib/generated/prisma/client";
 import {
   FILTROS_PROYECTOS,
-  VISTA_PROYECTOS_PREDETERMINADA,
   hrefListado,
   resumenEstatus,
   type EstatusListado,
@@ -16,6 +15,7 @@ import { ANILLO_FOCO, Cifra, PANEL } from "@/components/dashboard/inicio/comun";
 import { Detalle, ESTADO_SALUD } from "@/components/dashboard/inicio/obras";
 import { fuenteInicio } from "@/components/dashboard/inicio/fuente";
 import { BotonEliminarProyecto } from "@/components/control-de-obra/boton-eliminar-proyecto";
+import { EnlaceVista } from "@/components/control-de-obra/enlace-vista";
 import { cambiarEstatusAction } from "@/app/(app)/control-de-obra/actions";
 
 // Proyectos — diseño aprobado (noviembre 2026): mismo estilo que Inicio
@@ -31,6 +31,8 @@ export type ProyectoListado = {
   cliente: string | null;
   estatus: EstatusListado;
   pendientesAprobar: number;
+  // Semanas con avance aprobado que aún no se cierran (diciembre 2026).
+  cierrePendiente: { numero: number; anio: number }[];
   // null: el proyecto no tiene cifras de Inicio (cerrado o cancelado, o la
   // Empresa no tiene el módulo Inicio).
   fila: FilaProyectoDashboard | null;
@@ -145,7 +147,7 @@ export function ProyectosView({
 
           <form action="/control-de-obra" method="get" role="search" className="flex min-h-12 min-w-[220px] flex-[1_1_260px] items-center gap-2.5 rounded-full bg-[var(--i-tarjeta)] pr-2 pl-4 text-[var(--i-tinta-3)] shadow-[var(--i-sombra)] focus-within:outline-2 focus-within:outline-[var(--marca-tinta)]">
             {filtro !== "activos" && <input type="hidden" name="estatus" value={filtro} />}
-            {vista !== VISTA_PROYECTOS_PREDETERMINADA && <input type="hidden" name="vista" value={vista} />}
+            <input type="hidden" name="vista" value={vista} />
             <Search size={16} aria-hidden className="shrink-0" />
             <label htmlFor="buscar-proyecto" className="sr-only">
               Buscar proyecto
@@ -172,8 +174,9 @@ export function ProyectosView({
                 { clave: "lista", texto: "Lista", Icono: List },
               ] as const
             ).map(({ clave, texto, Icono }) => (
-              <Link
+              <EnlaceVista
                 key={clave}
+                vista={clave}
                 href={hrefListado({ ...estado, vista: clave })}
                 aria-current={vista === clave ? "page" : undefined}
                 className={cn(
@@ -184,7 +187,7 @@ export function ProyectosView({
               >
                 <Icono size={16} aria-hidden />
                 {texto}
-              </Link>
+              </EnlaceVista>
             ))}
           </nav>
         </div>
@@ -230,6 +233,26 @@ function LineaDetalle({ p, esSupervisor }: { p: ProyectoListado; esSupervisor: b
   if (p.estatus !== "ACTIVO") return <small className="block truncate text-[13px] leading-[18px] text-[var(--i-tinta-3)]">{DETALLE_ESTATUS[p.estatus]}</small>;
   if (!p.fila) return null;
   return <Detalle p={p.fila} esSupervisor={esSupervisor} />;
+}
+
+// «Cierre pendiente»: la obra tuvo avance aprobado en una semana que aún no
+// se cierra (diciembre 2026). Lo ve también el Supervisor.
+function CierrePendiente({ p }: { p: ProyectoListado }) {
+  if (p.cierrePendiente.length === 0) return null;
+  const semanas = p.cierrePendiente.map((s) => `S${s.numero}`).join(", ");
+  return (
+    <Link
+      href={`/control-de-obra/${p.id}/ejecucion/avance`}
+      title="Tiene avance aprobado en una semana que aún no se cierra"
+      className={cn(
+        "inline-flex w-fit items-center gap-1.5 rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold whitespace-nowrap text-orange-800 ring-1 ring-orange-300 hover:underline",
+        ANILLO_FOCO
+      )}
+    >
+      <span aria-hidden className="h-[7px] w-[7px] rounded-full bg-orange-500" />
+      Cierre pendiente · {semanas}
+    </Link>
+  );
 }
 
 function PendientesAprobar({ p }: { p: ProyectoListado }) {
@@ -302,7 +325,10 @@ function TarjetaProyecto({ p, esSupervisor, menu }: { p: ProyectoListado; esSupe
             {TIPO_LABEL[p.tipo] ?? p.tipo} · {p.cliente ?? "Sin cliente"}
           </p>
         </div>
-        <Chip p={p} esSupervisor={esSupervisor} />
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <Chip p={p} esSupervisor={esSupervisor} />
+          <CierrePendiente p={p} />
+        </div>
       </div>
       <LineaDetalle p={p} esSupervisor={esSupervisor} />
       <PendientesAprobar p={p} />
@@ -358,7 +384,12 @@ function TablaProyectos({ proyectos, esSupervisor, menu }: { proyectos: Proyecto
                   )}
                 </td>
               )}
-              <td className="px-3 py-3.5"><Chip p={p} esSupervisor={esSupervisor} /></td>
+              <td className="px-3 py-3.5">
+                <div className="flex flex-col items-start gap-1.5">
+                  <Chip p={p} esSupervisor={esSupervisor} />
+                  <CierrePendiente p={p} />
+                </div>
+              </td>
               <td className="px-5 py-3.5">
                 <div className="flex items-center justify-end gap-2">
                   <MenuAcciones p={p} menu={menu} />

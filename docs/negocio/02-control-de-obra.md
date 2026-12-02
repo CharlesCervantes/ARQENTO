@@ -51,6 +51,21 @@ pantallas. Sus rutas viejas (`/contrato/...`) redirigen a Avance de obra.
   ni se manda. El resumen de cierre de semana tampoco muestra conceptos solo
   privados a quien no tiene ese permiso.
 
+### Resumen de la semana y cierre pendiente (diciembre 2026)
+
+- **Resumen de la semana**, al final de Avance de obra y de Avance de obra
+  Priv.: además de los conteos, la lista de **contratistas que participan esa
+  semana** con el monto que recibirían por su avance aprobado, y aparte
+  «+ $X por aprobar» si hay avance capturado sin aprobar, con el total de la
+  semana.
+- **Proyectos:** el indicador **«Cierre pendiente · S49»** marca las obras con
+  avance aprobado en una semana (la actual o anteriores) que aún no se cierra.
+  En tarjetas va debajo del estado; en lista, en la columna Estado. Lo ve
+  también el Supervisor, en sus obras.
+- **Proyectos:** recuerda por usuario la última vista elegida (Tarjetas o
+  Lista).
+- **Menú de la obra:** Avance de obra Priv. y Cliente Priv. van en naranja.
+
 ### Conceptos nuevos del Supervisor (diciembre 2026)
 
 El Supervisor agrega partidas y conceptos desde Avance de obra con los mismos

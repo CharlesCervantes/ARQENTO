@@ -91,7 +91,9 @@ export function resumenEstatus(conteos: Record<FiltroProyectos, number>): string
 export function hrefListado(estado: { filtro: FiltroProyectos; vista: VistaProyectos; busqueda: string }): string {
   const parametros = new URLSearchParams();
   if (estado.filtro !== "activos") parametros.set("estatus", estado.filtro);
-  if (estado.vista !== VISTA_PROYECTOS_PREDETERMINADA) parametros.set("vista", estado.vista);
+  // Siempre explícita: la vista se recuerda por usuario (diciembre 2026), así
+  // que un enlace sin ?vista= mostraría la guardada, no la que se eligió.
+  parametros.set("vista", estado.vista);
   if (estado.busqueda) parametros.set("q", estado.busqueda);
   const texto = parametros.toString();
   return texto ? `/control-de-obra?${texto}` : "/control-de-obra";

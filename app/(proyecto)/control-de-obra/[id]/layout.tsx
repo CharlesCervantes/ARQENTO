@@ -74,7 +74,7 @@ export default async function ProyectoLayout({
         },
         // Precios privados y conceptos solo privados (diciembre 2026). La
         // página valida el permiso por su cuenta; esto solo decide el menú.
-        ...(puedeVerPrivado ? [{ href: `/control-de-obra/${id}/ejecucion/avance-priv`, label: "Avance de obra Priv." }] : []),
+        ...(puedeVerPrivado ? [{ href: `/control-de-obra/${id}/ejecucion/avance-priv`, label: "Avance de obra Priv.", privado: true }] : []),
         { href: `/control-de-obra/${id}/ejecucion/contratistas`, label: "Contratistas" },
         {
           href: `/control-de-obra/${id}/ejecucion/gastos`,
@@ -104,6 +104,7 @@ export default async function ProyectoLayout({
                 href: `/control-de-obra/${id}/cliente/privado`,
                 label: "Cliente Priv.",
                 coincideSubrutas: true,
+                privado: true,
               },
             ]
           : []),
