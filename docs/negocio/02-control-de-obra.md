@@ -126,6 +126,13 @@ no debe aparecer en el general.
   estimado, en un corte o en una estimación emitida) **no se deja borrar**.
   Sin acumulado se borra por completo (o queda cancelado si tenía otro
   historial, como un contratista asignado). Queda en bitácora con el motivo.
+- **Por cualquier camino** (Contrato General, Avance de obra o Priv.): un
+  concepto con avance capturado (por aprobar o aprobado) en una semana que
+  sigue abierta no se borra ni se cancela. Antes había que hacerlo a mano:
+  cancelado, ese avance quedaba invisible y bloqueaba el cierre (caso
+  MISSISSIPPI, diciembre 2026). Primero se rechaza o se quita la cantidad.
+- El concepto «solo para cobrar» calcula su **Monto** en Avance de obra Priv.
+  con su P.U. privado.
 
 ## Ciclo operativo semanal (lunes a sábado)
 

@@ -1004,6 +1004,28 @@ async function resolverEliminacionConcepto(
   concepto: { id: string; [campo: string]: unknown },
   motivo: string
 ): Promise<"ELIMINADO" | "CANCELADO"> {
+  // Avance capturado (por aprobar o aprobado) en una semana que no se ha
+  // cerrado: si el concepto se cancelara, ese avance quedaría invisible y
+  // bloquearía el cierre (caso MISSISSIPPI, diciembre 2026). Primero hay que
+  // rechazarlo o quitarlo.
+  const { partida } = await tx.concepto.findUniqueOrThrow({ where: { id: concepto.id }, select: { partida: { select: { proyectoId: true } } } });
+  const enSemanaAbierta = await tx.avanceConcepto.findMany({
+    where: {
+      conceptoId: concepto.id,
+      cantidadEjecutada: { gt: 0 },
+      estatusAprobacion: { in: ["PENDIENTE", "APROBADO"] },
+      corteDetalle: null,
+      semana: { cierresSemana: { none: { proyectoId: partida.proyectoId, OR: [{ estatus: "CERRADA" }, { historicoImportado: true }] } } },
+    },
+    select: { semana: { select: { numero: true } } },
+  });
+  if (enSemanaAbierta.length > 0) {
+    const semanas = [...new Set(enSemanaAbierta.map((a) => a.semana.numero))].join(", ");
+    throw new ValidacionError(
+      `No se puede borrar "${String(concepto.descripcion ?? "")}": tiene avance capturado en la semana ${semanas}, que sigue abierta. Recházalo o quita la cantidad y guarda, y luego bórralo.`
+    );
+  }
+
   const puedeEliminar = await evaluarEliminacionConcepto(concepto.id);
 
   if (puedeEliminar) {

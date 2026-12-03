@@ -69,8 +69,15 @@ describe("Borrar concepto desde Avance de obra Priv.", () => {
     assert.equal(await existe(SOLO), true);
   });
 
-  test("desde Contrato General sigue el criterio de siempre: con avance queda cancelado", async () => {
+  test("desde Contrato General, con avance de una semana ya cerrada queda cancelado (criterio de siempre)", async () => {
     await guardarAvanceSemanal(admin, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: GENERAL, cantidadEjecutada: 2 }] });
+    await db.cierreSemanaProyecto.create({ data: { empresaId: EMPRESA, proyectoId: PROYECTO, semanaId: SEMANA, cerradoPorId: admin.id } });
     assert.deepEqual(await eliminarConcepto(admin, GENERAL, "Ya no aplica"), { resultado: "CANCELADO" });
+  });
+
+  test("caso MISSISSIPPI: con avance por aprobar en la semana abierta no se borra por ningún camino", async () => {
+    await guardarAvanceSemanal(admin, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: SOLO, cantidadEjecutada: 1 }] });
+    await assert.rejects(eliminarConcepto(admin, SOLO, "Prueba"), (e: unknown) => e instanceof ValidacionError && /sigue abierta/.test(e.message));
+    assert.equal((await db.concepto.findUniqueOrThrow({ where: { id: SOLO } })).estatus, "ACTIVO");
   });
 });
