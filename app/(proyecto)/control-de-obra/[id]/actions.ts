@@ -565,7 +565,7 @@ export async function obtenerConceptoDetalleAction(
   }
 }
 
-export type EditarConceptoEstructuralFormState = { error?: string; guardado?: boolean } | undefined;
+export type EditarConceptoEstructuralFormState = { error?: string; guardado?: boolean; aviso?: string } | undefined;
 
 // Modo "operativo" del modal — SOLO campos de Contrato General. Nunca toca
 // ningún campo *Privado, Indirectos, Herramienta, %, ni override (eso es
@@ -577,8 +577,9 @@ export async function editarConceptoEstructuralAction(
   formData: FormData
 ): Promise<EditarConceptoEstructuralFormState> {
   const usuario = await requireSession();
+  let aviso: string | null = null;
   try {
-    await editarConceptoEstructural(usuario, conceptoId, {
+    const editado = await editarConceptoEstructural(usuario, conceptoId, {
       descripcion: formData.get("descripcion"),
       unidad: formData.get("unidad"),
       cantidadContratada: formData.get("cantidadContratada"),
@@ -586,11 +587,12 @@ export async function editarConceptoEstructuralAction(
       precioUnitarioContratista: opcional(formData.get("precioUnitarioContratista")),
       precioUnitarioMateriales: opcional(formData.get("precioUnitarioMateriales")),
     });
+    aviso = editado.avisoPrecio;
   } catch (error) {
     return { error: mensajeError(error) };
   }
   revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
-  return { guardado: true };
+  return aviso ? { guardado: true, aviso } : { guardado: true };
 }
 
 // ---------------------------------------------------------------------------

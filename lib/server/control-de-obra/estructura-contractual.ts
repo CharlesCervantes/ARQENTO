@@ -574,7 +574,7 @@ export async function editarConceptoEstructural(
   if (!anterior) throw new RegistroNoEncontradoError("El concepto");
 
   const datos = DatosConceptoEstructuralSchema.parse(datosCrudos);
-  if (!huboCambios(anterior, datos)) return anterior;
+  if (!huboCambios(anterior, datos)) return Object.assign(anterior, { avisoPrecio: null as string | null });
 
   return db.$transaction(async (tx) => {
     const concepto = await tx.concepto.update({ where: { id }, data: datos });
@@ -615,8 +615,80 @@ export async function editarConceptoEstructural(
       }
     }
 
-    return concepto;
+    // Corregir el P.U. de contratista (diciembre 2026, caso MEZQUITAL PA):
+    // el contrato del contratista y el avance de semanas abiertas toman el
+    // P.U. nuevo. Antes la asignación conservaba el P.U. copiado al asignar y
+    // Avance de obra seguía capturando con el anterior.
+    const puNuevo = datos.precioUnitarioContratista == null ? null : new Prisma.Decimal(datos.precioUnitarioContratista).toDecimalPlaces(2);
+    const puCambio =
+      puNuevo !== null &&
+      (anterior.precioUnitarioContratista === null || !new Prisma.Decimal(anterior.precioUnitarioContratista).equals(puNuevo));
+    const avisoPrecio = puCambio
+      ? await propagarPrecioContratista(tx, { empresaId, usuarioId: usuario.id, conceptoId: id, partidaId: anterior.partidaId, precio: puNuevo })
+      : null;
+
+    return Object.assign(concepto, { avisoPrecio });
   });
+}
+
+// Lleva un P.U. de contratista corregido a lo que todavía no está cerrado:
+// - la asignación al contratista (ContratoConcepto), si el concepto no está
+//   en ningún corte;
+// - los avances de semanas abiertas capturados con monto: monto = cantidad ×
+//   P.U. nuevo, conservando su aprobación.
+// Semanas cerradas, históricas importadas y cortes generados o pagados no se
+// tocan (son historia). Si el concepto ya está en un corte, no cambia nada
+// más que el concepto y regresa un aviso para quien edita.
+async function propagarPrecioContratista(
+  tx: Prisma.TransactionClient,
+  p: { empresaId: string; usuarioId: string; conceptoId: string; partidaId: string; precio: Prisma.Decimal }
+): Promise<string | null> {
+  const asignacion = await tx.contratoConcepto.findUnique({
+    where: { conceptoId: p.conceptoId },
+    select: { id: true, precioUnitarioContratista: true, _count: { select: { corteDetalles: true } } },
+  });
+  if (asignacion && asignacion._count.corteDetalles > 0) {
+    return "Este concepto ya está en un corte del contratista: su contrato conserva el P.U. anterior y el avance ya capturado no se recalculó. Revísalo en Contratistas.";
+  }
+
+  if (asignacion && !new Prisma.Decimal(asignacion.precioUnitarioContratista).equals(p.precio)) {
+    await tx.contratoConcepto.update({ where: { id: asignacion.id }, data: { precioUnitarioContratista: p.precio } });
+    await registrarAuditoriaTx(tx, {
+      empresaId: p.empresaId,
+      usuarioId: p.usuarioId,
+      entidad: "ContratoConcepto",
+      entidadId: asignacion.id,
+      accion: "EDITAR",
+      valorAnterior: { precioUnitarioContratista: Number(asignacion.precioUnitarioContratista) },
+      valorNuevo: { precioUnitarioContratista: p.precio.toNumber(), motivo: "P.U. de contratista corregido en el concepto", conceptoId: p.conceptoId },
+    });
+  }
+
+  const { proyectoId } = await tx.partida.findUniqueOrThrow({ where: { id: p.partidaId }, select: { proyectoId: true } });
+  const avances = await tx.avanceConcepto.findMany({
+    where: {
+      conceptoId: p.conceptoId,
+      montoEjecutado: { not: null },
+      cantidadEjecutada: { gt: 0 },
+      semana: { cierresSemana: { none: { proyectoId, OR: [{ estatus: "CERRADA" }, { historicoImportado: true }] } } },
+    },
+    select: { id: true, cantidadEjecutada: true, montoEjecutado: true },
+  });
+  for (const a of avances) {
+    const monto = new Prisma.Decimal(a.cantidadEjecutada).times(p.precio).toDecimalPlaces(2);
+    if (a.montoEjecutado !== null && new Prisma.Decimal(a.montoEjecutado).equals(monto)) continue;
+    await tx.avanceConcepto.update({ where: { id: a.id }, data: { montoEjecutado: monto } });
+    await registrarAuditoriaTx(tx, {
+      empresaId: p.empresaId,
+      usuarioId: p.usuarioId,
+      entidad: "AvanceConcepto",
+      entidadId: a.id,
+      accion: "EDITAR",
+      valorAnterior: { cantidadEjecutada: Number(a.cantidadEjecutada), montoEjecutado: Number(a.montoEjecutado) },
+      valorNuevo: { cantidadEjecutada: Number(a.cantidadEjecutada), montoEjecutado: monto.toNumber(), motivo: "P.U. de contratista corregido" },
+    });
+  }
+  return null;
 }
 
 // Concepto completo (todos los campos, operativos y privados) + su
