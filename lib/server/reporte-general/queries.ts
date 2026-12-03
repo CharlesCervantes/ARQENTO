@@ -62,7 +62,7 @@ export type DetallePagoFila = {
 export type DetalleAdministracionInternaFila = {
   base: number;
   porcentaje: number;
-  estimaciones: { numero: number | null; administracion: number; importada: boolean }[];
+  estimaciones: { numero: number | null; administracion: number; importada: boolean; preliminar: boolean }[];
   // Cálculo vigente distinto del importe en un movimiento que ya tiene pagos.
   importeRecalculado: number | null;
   posibleDuplicado: boolean;
@@ -522,6 +522,7 @@ function detallePago(
             ? (movimiento.estimacionesOrigen as { numero: number | null; administracion: number; tipo?: string }[]).map((e) => ({
                 numero: e.numero,
                 importada: e.tipo === "IMPORTADA",
+                preliminar: e.tipo === "PRELIMINAR",
                 administracion: Number(e.administracion),
               }))
             : [],

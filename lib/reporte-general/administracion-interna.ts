@@ -14,7 +14,9 @@ export type ParticipanteAdministracion = { beneficiarioId: string; porcentaje: n
 // (EstimacionClienteCapa) o importada de antes de ARQENTO (EstimacionExterna).
 export type EstimacionOrigenAdministracion = {
   id: string;
-  tipo: "ARQENTO" | "IMPORTADA";
+  // PRELIMINAR (diciembre 2026): la General de una semana ya cerrada que
+  // todavía no se emite; se calcula en vivo y se confirma al emitir.
+  tipo: "ARQENTO" | "IMPORTADA" | "PRELIMINAR";
   numero: number | null;
   administracion: number;
 };

@@ -1457,6 +1457,39 @@ export async function configurarIvaEstimacion(
 // ni su fila EstimacionClienteCapa, ni su detalle, ni sus gastos.
 // ---------------------------------------------------------------------------
 
+// Administración de la estimación General de una semana que todavía no se
+// emite (diciembre 2026): el mismo cálculo que al emitir (valorizarCapaEnVivo),
+// sin guardar nada. Base preliminar de la administración interna que se paga
+// desde el cierre de la semana; al emitir se confirma con lo emitido. null si
+// no hay borrador General.
+export async function administracionPreliminarGeneralTx(
+  tx: Prisma.TransactionClient,
+  proyectoId: string,
+  semanaId: string
+): Promise<{ capaId: string; administracion: number } | null> {
+  const capaRow = await tx.estimacionClienteCapa.findFirst({
+    where: { capa: "OPERATIVO", estatus: "BORRADOR", estimacionCliente: { proyectoId, semanaId } },
+    include: {
+      estimacionCliente: { include: { detalle: true, semana: { select: { id: true, fechaInicio: true } } } },
+    },
+  });
+  if (!capaRow) return null;
+  const { esquemaContractual, porcentajesDefault } = await obtenerContextoProyecto(tx, proyectoId);
+  const { totales } = await valorizarCapaEnVivo(tx, {
+    capa: capaRow.capa,
+    capaId: capaRow.id,
+    proyectoId,
+    semana: capaRow.estimacionCliente.semana,
+    detalleFisico: capaRow.estimacionCliente.detalle.map(detalleFisicoDesdeConcepto),
+    esquemaContractual,
+    porcentajesDefault,
+    aplicaIVA: capaRow.aplicaIVA,
+    porcentajeIVA: numOrNull(capaRow.porcentajeIVA),
+  });
+  const administracion = Math.round((totales.montoAdministracionTrabajos + totales.montoAdministracionGastos) * 100) / 100;
+  return { capaId: capaRow.id, administracion };
+}
+
 export async function emitirEstimacion(
   usuario: UsuarioSesion,
   estimacionClienteCapaId: string,

@@ -6,11 +6,13 @@ export function TablaProyectosHeader() {
     <div
       className={cn(
         GRID_PROYECTOS,
-        "px-5 text-xs font-medium uppercase tracking-wide text-[var(--muted)]"
+        "border-b border-[var(--border)] bg-black/[0.02] px-6 py-3 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]"
       )}
     >
-      <span>Proyecto</span>
-      <span className="text-right">Fin de semana</span>
+      <span>Obra</span>
+      <span className="text-right">Contratistas</span>
+      <span className="text-right">Administración</span>
+      <span className="text-right">Gastos</span>
       <span className="text-right">Total semana</span>
       <span className="text-right">Pendiente</span>
       <span className="text-right">Estado</span>

@@ -34,10 +34,11 @@ export function BuscadorProyectos({ valorInicial }: { valorInicial: string }) {
   return (
     <Input
       type="search"
-      placeholder="Buscar proyecto o beneficiario…"
+      aria-label="Buscar obra o beneficiario"
+      placeholder="Buscar obra o beneficiario…"
       value={valor}
       onChange={(e) => setValor(e.target.value)}
-      className="w-56 py-1.5"
+      className="w-full min-h-11"
     />
   );
 }
