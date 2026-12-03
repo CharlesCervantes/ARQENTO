@@ -606,8 +606,10 @@ function FilaConcepto({
         {concepto.nombreContratista !== null ? (
           <span className="block text-[11px]">{concepto.nombreContratista}</span>
         ) : (
-          precioContratista !== null &&
-          concepto.precioUnitarioContratistaContratado === null && <span className="block text-[11px]">Sin contratista</span>
+          // Con P.U. y sin asignar, o solo para cobrar (solo privado sin P.U.
+          // de contratista, diciembre 2026).
+          concepto.precioUnitarioContratistaContratado === null &&
+          (precioContratista !== null || concepto.soloPrivado) && <span className="block text-[11px]">Sin contratista</span>
         )}
       </Td>
       {modoPrivado && (
@@ -619,7 +621,7 @@ function FilaConcepto({
             proyectoId={proyectoId}
             conceptoId={concepto.id}
             puPrivado={privado?.precioUnitarioPrivado ?? null}
-            puContratista={concepto.precioUnitarioContratista}
+            puContratista={concepto.precioUnitarioContratista || null}
             editable={contrato.puedeEditarConcepto}
           />
         </Td>

@@ -67,12 +67,18 @@ export function FormNuevoConcepto({
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
-        <CampoDinero name="precioUnitarioContratista" placeholder={esSoloPrivado ? "P.U. contratista" : "P.U. (presupuesto)"} />
+        <CampoDinero name="precioUnitarioContratista" placeholder={esSoloPrivado ? "P.U. contratista (opcional)" : "P.U. (presupuesto)"} />
         {esPrecioAlzado && (
           <CampoDinero name="precioUnitarioMateriales" placeholder="P.U. materiales (presupuesto)" />
         )}
         {esSoloPrivado && <CampoDinero name="precioUnitarioContratistaPrivado" placeholder="P.U. privado (al cliente, sin administración)" />}
       </div>
+      {esSoloPrivado && (
+        <p className="text-xs text-[var(--muted)]">
+          Deja el P.U. contratista vacío o en 0 si el concepto es solo para cobrar: queda «Sin contratista» y no
+          impide cerrar la semana ni emitir.
+        </p>
+      )}
 
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={pending} className="shrink-0">

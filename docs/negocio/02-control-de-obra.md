@@ -110,8 +110,15 @@ no debe aparecer en el general.
   ve su asignación a contratista.
 - **Alta:** se agregan en Avance de obra Priv., donde todo lo nuevo es solo
   privado.
-- Un concepto solo privado captura su **P.U. privado** y su **P.U. de
-  contratista**, con lo que se le puede asignar contratista.
+- Un concepto solo privado captura su **P.U. privado** (obligatorio) y su
+  **P.U. de contratista** (opcional), con lo que se le puede asignar
+  contratista.
+- **Solo para cobrar** (diciembre 2026): si el P.U. de contratista se deja
+  vacío o en 0 y no tiene contratista asignado, el concepto solo se le cobra
+  al cliente y no se le paga a nadie. Muestra «Sin contratista», su avance
+  aprobado no genera corte y no impide cerrar la semana ni emitir la
+  estimación. Su P.U. privado no puede quedar vacío (no hay de dónde
+  heredarlo).
 
 ## Ciclo operativo semanal (lunes a sábado)
 
