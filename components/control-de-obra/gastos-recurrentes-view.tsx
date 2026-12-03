@@ -58,8 +58,9 @@ export function GastosRecurrentesView({
                   {r.destinoNombre} · {CATEGORIA_GASTO_LABEL[r.categoria as keyof typeof CATEGORIA_GASTO_LABEL] ?? r.categoria} ·{" "}
                   {FRECUENCIA_LABEL[r.frecuencia]} ·{" "}
                   {r.montoFijo !== null ? formatMoney(r.montoFijo) : "Monto variable"}
+                  {r.personaNombre && ` · Nómina de ${r.personaNombre} (pago en Reporte General)`}
                   {r.pagadorNombre && ` · Paga: ${r.pagadorNombre}`} · desde{" "}
-                  {formatearFecha(new Date(r.fechaInicio))}
+                  {formatearFecha(new Date(`${r.fechaInicio.slice(0, 10)}T12:00:00`))}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-3">
@@ -136,7 +137,12 @@ function FormularioGastoRecurrente({
     recurrente ? (recurrente.esEmpresa ? "empresa" : "proyecto") : "proyecto"
   );
   const ambito: AmbitoGasto = destino === "empresa" ? "empresa" : "obra";
-  const categorias = categoriasParaAmbito(ambito);
+  // Nómina en una obra (diciembre 2026): pago fijo a una persona del Personal
+  // / Administración; sale en el Reporte General como pago a esa persona.
+  const categorias = ambito === "obra" ? [...categoriasParaAmbito("obra"), "NOMINA" as const] : categoriasParaAmbito(ambito);
+  const [categoria, setCategoria] = useState(recurrente?.categoria ?? "");
+  const esNomina = ambito === "obra" && categoria === "NOMINA";
+  const personal = beneficiarios.filter((b) => b.tipo === "ADMINISTRACION");
 
   return (
     <form action={formAction} className="space-y-3">
@@ -194,7 +200,8 @@ function FormularioGastoRecurrente({
         <select
           name="categoria"
           required
-          defaultValue={recurrente?.categoria ?? ""}
+          value={categoria}
+          onChange={(e) => setCategoria(e.target.value)}
           className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
         >
           <option value="" disabled>
@@ -228,12 +235,15 @@ function FormularioGastoRecurrente({
             type="number"
             step="0.01"
             min="0.01"
-            placeholder="Monto fijo (vacío = variable)"
+            placeholder={esNomina ? "Monto de la nómina" : "Monto fijo (vacío = variable)"}
+            required={esNomina}
             defaultValue={recurrente?.montoFijo ?? ""}
             className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
           />
           <p className="mt-1 text-xs text-[var(--muted)]">
-            Vacío: cada ocurrencia nace en borrador, pendiente de capturar el monto real.
+            {esNomina
+              ? "Cada periodo se genera su pago, ya aprobado y pendiente de pago."
+              : "Vacío: cada ocurrencia nace en borrador, pendiente de capturar el monto real."}
           </p>
         </div>
         <input
@@ -245,18 +255,47 @@ function FormularioGastoRecurrente({
         />
       </div>
 
-      <select
-        name="pagadorBeneficiarioId"
-        defaultValue=""
-        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
-      >
-        <option value="">La empresa paga directo (sin reposición)</option>
-        {beneficiarios.map((b) => (
-          <option key={b.id} value={b.id}>
-            {b.nombre}
-          </option>
-        ))}
-      </select>
+      {esNomina ? (
+        <div>
+          <label className="mb-1 block text-sm font-medium text-[var(--foreground)]" htmlFor="personaNomina">
+            Persona de la nómina
+          </label>
+          <select
+            id="personaNomina"
+            name="personaBeneficiarioId"
+            required
+            defaultValue={recurrente?.personaBeneficiarioId ?? ""}
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+          >
+            <option value="" disabled>
+              Selecciona a la persona…
+            </option>
+            {personal.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.nombre}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-[var(--muted)]">
+            Solo Personal / Administración. ¿No aparece? Dala de alta en Catálogos → Personal / Administración. Cada
+            periodo le genera un pago en el Reporte General de esta obra (no es un gasto de la obra ni se cobra al
+            cliente).
+          </p>
+        </div>
+      ) : (
+        <select
+          name="pagadorBeneficiarioId"
+          defaultValue={recurrente?.pagadorBeneficiarioId ?? ""}
+          className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+        >
+          <option value="">La empresa paga directo (sin reposición)</option>
+          {beneficiarios.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.nombre}
+            </option>
+          ))}
+        </select>
+      )}
 
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={pending}>

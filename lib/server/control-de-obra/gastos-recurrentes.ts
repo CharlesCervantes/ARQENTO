@@ -11,7 +11,7 @@ import {
 import type { UsuarioSesion } from "@/lib/server/session";
 import type { FrecuenciaGasto } from "@/lib/generated/prisma/enums";
 import { CATEGORIAS_GASTO, CATEGORIA_GASTO_SENSIBLE } from "@/lib/control-de-obra/categorias-gasto";
-import { SinPermisoError } from "./proyectos";
+import { SinPermisoError, ValidacionError } from "./proyectos";
 import { RegistroNoEncontradoError } from "./estructura-contractual";
 import { EMPRESA_PROYECTO_LABEL } from "./proyecto-oficina";
 
@@ -48,8 +48,30 @@ const DatosGastoRecurrenteSchema = z.object({
   // monto pendiente de captura.
   montoFijo: z.coerce.number().positive().optional().nullable(),
   pagadorBeneficiarioId: z.string().trim().optional().nullable(),
+  // Nómina en una obra (diciembre 2026): persona de Personal / Administración.
+  personaBeneficiarioId: z.string().trim().optional().nullable(),
   fechaInicio: z.coerce.date(),
 });
+
+// Nómina con persona (diciembre 2026): categoría Nómina en una obra. Pide a la
+// persona (Personal / Administración, activa) y un monto fijo; no lleva
+// pagador. En Gastos de Empresa, Nómina sigue siendo un gasto sin persona.
+async function validarNomina(
+  empresaId: string,
+  proyecto: { tipo: string },
+  datos: DatosGastoRecurrente
+): Promise<{ personaBeneficiarioId: string | null; pagadorBeneficiarioId: string | null }> {
+  const esNominaDeObra = datos.categoria === "NOMINA" && proyecto.tipo !== "OFICINA";
+  if (!esNominaDeObra) return { personaBeneficiarioId: null, pagadorBeneficiarioId: datos.pagadorBeneficiarioId || null };
+  if (!datos.personaBeneficiarioId) throw new ValidacionError("Selecciona a la persona de la nómina.");
+  if (datos.montoFijo == null) throw new ValidacionError("La nómina necesita un monto fijo.");
+  const persona = await db.beneficiario.findFirst({
+    where: { id: datos.personaBeneficiarioId, empresaId, tipo: "ADMINISTRACION", activo: true },
+    select: { id: true },
+  });
+  if (!persona) throw new ValidacionError("La persona de la nómina debe ser del Personal / Administración y estar activa.");
+  return { personaBeneficiarioId: persona.id, pagadorBeneficiarioId: null };
+}
 
 export type DatosGastoRecurrente = z.infer<typeof DatosGastoRecurrenteSchema>;
 
@@ -67,6 +89,7 @@ export async function crearGastoRecurrente(usuario: UsuarioSesion, datosCrudos: 
     });
     if (!beneficiario) throw new RegistroNoEncontradoError("El beneficiario seleccionado");
   }
+  const nomina = await validarNomina(empresaId, proyecto, datos);
 
   const recurrente = await db.gastoRecurrente.create({
     data: {
@@ -76,7 +99,8 @@ export async function crearGastoRecurrente(usuario: UsuarioSesion, datosCrudos: 
       categoria: datos.categoria,
       frecuencia: datos.frecuencia,
       montoFijo: datos.montoFijo ?? null,
-      pagadorBeneficiarioId: datos.pagadorBeneficiarioId || null,
+      pagadorBeneficiarioId: nomina.pagadorBeneficiarioId,
+      personaBeneficiarioId: nomina.personaBeneficiarioId,
       fechaInicio: datos.fechaInicio,
       creadoPorId: usuario.id,
     },
@@ -88,7 +112,13 @@ export async function crearGastoRecurrente(usuario: UsuarioSesion, datosCrudos: 
     entidad: "GastoRecurrente",
     entidadId: recurrente.id,
     accion: "CREAR",
-    valorNuevo: { descripcion: recurrente.descripcion, categoria: recurrente.categoria, frecuencia: recurrente.frecuencia },
+    valorNuevo: {
+      descripcion: recurrente.descripcion,
+      categoria: recurrente.categoria,
+      frecuencia: recurrente.frecuencia,
+      montoFijo: datos.montoFijo ?? null,
+      personaBeneficiarioId: recurrente.personaBeneficiarioId,
+    },
   });
 
   return recurrente;
@@ -103,7 +133,7 @@ export async function editarGastoRecurrente(
   const datos = DatosGastoRecurrenteSchema.parse(datosCrudos);
   requerirPermisoCategoria(usuario, datos.categoria);
 
-  const anterior = await db.gastoRecurrente.findFirst({ where: { id, empresaId } });
+  const anterior = await db.gastoRecurrente.findFirst({ where: { id, empresaId }, include: { proyecto: { select: { tipo: true } } } });
   if (!anterior) throw new RegistroNoEncontradoError("El gasto recurrente");
 
   if (datos.pagadorBeneficiarioId) {
@@ -112,6 +142,7 @@ export async function editarGastoRecurrente(
     });
     if (!beneficiario) throw new RegistroNoEncontradoError("El beneficiario seleccionado");
   }
+  const nomina = await validarNomina(empresaId, anterior.proyecto, datos);
 
   // Nunca reescribe ocurrencias ya generadas — solo cambia la plantilla, que
   // únicamente afecta ocurrencias futuras (regla explícita).
@@ -122,7 +153,8 @@ export async function editarGastoRecurrente(
       categoria: datos.categoria,
       frecuencia: datos.frecuencia,
       montoFijo: datos.montoFijo ?? null,
-      pagadorBeneficiarioId: datos.pagadorBeneficiarioId || null,
+      pagadorBeneficiarioId: nomina.pagadorBeneficiarioId,
+      personaBeneficiarioId: nomina.personaBeneficiarioId,
       fechaInicio: datos.fechaInicio,
     },
   });
@@ -133,8 +165,20 @@ export async function editarGastoRecurrente(
     entidad: "GastoRecurrente",
     entidadId: recurrente.id,
     accion: "EDITAR",
-    valorAnterior: { descripcion: anterior.descripcion, categoria: anterior.categoria, frecuencia: anterior.frecuencia },
-    valorNuevo: { descripcion: recurrente.descripcion, categoria: recurrente.categoria, frecuencia: recurrente.frecuencia },
+    valorAnterior: {
+      descripcion: anterior.descripcion,
+      categoria: anterior.categoria,
+      frecuencia: anterior.frecuencia,
+      montoFijo: anterior.montoFijo === null ? null : Number(anterior.montoFijo),
+      personaBeneficiarioId: anterior.personaBeneficiarioId,
+    },
+    valorNuevo: {
+      descripcion: recurrente.descripcion,
+      categoria: recurrente.categoria,
+      frecuencia: recurrente.frecuencia,
+      montoFijo: datos.montoFijo ?? null,
+      personaBeneficiarioId: recurrente.personaBeneficiarioId,
+    },
   });
 
   return recurrente;
@@ -173,7 +217,11 @@ export type FilaGastoRecurrente = {
   categoria: string;
   frecuencia: FrecuenciaGasto;
   montoFijo: number | null;
+  pagadorBeneficiarioId: string | null;
   pagadorNombre: string | null;
+  // Nómina (diciembre 2026): a quién se le paga.
+  personaBeneficiarioId: string | null;
+  personaNombre: string | null;
   fechaInicio: string;
   activo: boolean;
 };
@@ -186,6 +234,7 @@ export async function listarGastosRecurrentes(usuario: UsuarioSesion): Promise<F
     include: {
       proyecto: { select: { id: true, nombre: true, tipo: true } },
       pagador: { select: { nombre: true } },
+      persona: { select: { nombre: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -199,7 +248,10 @@ export async function listarGastosRecurrentes(usuario: UsuarioSesion): Promise<F
     categoria: r.categoria,
     frecuencia: r.frecuencia,
     montoFijo: r.montoFijo !== null ? Number(r.montoFijo) : null,
+    pagadorBeneficiarioId: r.pagadorBeneficiarioId,
     pagadorNombre: r.pagador?.nombre ?? null,
+    personaBeneficiarioId: r.personaBeneficiarioId,
+    personaNombre: r.persona?.nombre ?? null,
     fechaInicio: r.fechaInicio.toISOString(),
     activo: r.activo,
   }));
@@ -283,10 +335,19 @@ export async function asegurarGastosRecurrentesGenerados(
   const semana = await db.semana.findFirst({ where: { id: semanaId, empresaId } });
   if (!semana) return resultado;
 
-  const activas = await db.gastoRecurrente.findMany({
-    where: { empresaId, activo: true, fechaInicio: { lte: semana.fechaInicio } },
+  // Nómina (diciembre 2026): su primer pago es la semana que CONTIENE la fecha
+  // de inicio (empezar el viernes paga esa misma semana); por eso se toman
+  // hasta 6 días después del inicio de la semana y se filtran aparte.
+  const finSemana = new Date(semana.fechaInicio.getTime() + 6 * DIA_MS);
+  const todas = await db.gastoRecurrente.findMany({
+    where: { empresaId, activo: true, fechaInicio: { lte: finSemana } },
   });
-  resultado.plantillas = activas.length;
+  const nominas = todas.filter((r) => r.personaBeneficiarioId !== null);
+  const activas = todas.filter((r) => r.personaBeneficiarioId === null && r.fechaInicio <= semana.fechaInicio);
+  resultado.plantillas = activas.length + nominas.length;
+  for (const r of nominas) {
+    if (await generarPagoNomina(empresaId, r, semana)) resultado.generados++;
+  }
   if (activas.length === 0) return resultado;
 
   // Lectura rápida, sin bloqueos: solo las plantillas que tocan esta semana.
@@ -383,6 +444,80 @@ export async function asegurarGastosRecurrentesGenerados(
     }
   }
   return resultado;
+}
+
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+// Semanas transcurridas desde la semana que contiene la fecha de inicio
+// (0 = esa misma semana). null = la semana es anterior al inicio.
+export function semanasDesdeInicioNomina(fechaInicio: Date, semanaFechaInicio: Date): number | null {
+  const dias = (semanaFechaInicio.getTime() - fechaInicio.getTime()) / DIA_MS;
+  if (dias <= -7) return null;
+  return Math.max(0, Math.ceil(dias / 7 - 1e-9));
+}
+
+// Pago de nómina del periodo (diciembre 2026): un MovimientoSemanal NOMINA
+// para la persona en la obra, aprobado y Pendiente de pago, con el monto fijo.
+// Idempotente: uno por nómina y semana (y por mes si es mensual); el índice
+// único parcial (persona+obra+semana+origen) también lo garantiza. Nunca crea
+// un GastoObra: la nómina no es gasto de la obra ni se cobra al cliente.
+async function generarPagoNomina(
+  empresaId: string,
+  r: { id: string; proyectoId: string; personaBeneficiarioId: string | null; frecuencia: FrecuenciaGasto; montoFijo: Prisma.Decimal | null; fechaInicio: Date; creadoPorId: string; descripcion: string },
+  semana: { id: string; fechaInicio: Date }
+): Promise<boolean> {
+  if (!r.personaBeneficiarioId || r.montoFijo === null) return false;
+  const transcurridas = semanasDesdeInicioNomina(r.fechaInicio, semana.fechaInicio);
+  if (transcurridas === null) return false;
+  if (r.frecuencia === "QUINCENAL" && transcurridas % 2 !== 0) return false;
+  try {
+    return await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM gastos_recurrentes WHERE id = ${r.id} FOR UPDATE`;
+      const { inicioMes, inicioMesSiguiente } = mesDeReferencia(semana.fechaInicio);
+      const yaExiste = await tx.movimientoSemanal.findFirst({
+        where: {
+          gastoRecurrenteId: r.id,
+          ...(r.frecuencia === "MENSUAL"
+            ? { semana: { fechaInicio: { gte: inicioMes, lt: inicioMesSiguiente } } }
+            : { semanaId: semana.id }),
+        },
+        select: { id: true },
+      });
+      if (yaExiste) return false;
+      const bp = await tx.beneficiarioProyecto.upsert({
+        where: { beneficiarioId_proyectoId: { beneficiarioId: r.personaBeneficiarioId!, proyectoId: r.proyectoId } },
+        create: { beneficiarioId: r.personaBeneficiarioId!, proyectoId: r.proyectoId, concepto: r.descripcion },
+        update: {},
+        select: { id: true },
+      });
+      const creado = await tx.movimientoSemanal.create({
+        data: {
+          beneficiarioProyectoId: bp.id,
+          semanaId: semana.id,
+          origen: "NOMINA",
+          montoFinSemana: r.montoFijo!,
+          estatusAprobacion: "APROBADO",
+          estatusPago: "PENDIENTE_PAGO",
+          enviadoPorId: r.creadoPorId,
+          aprobadoPorId: r.creadoPorId,
+          gastoRecurrenteId: r.id,
+        },
+      });
+      await registrarAuditoriaTx(tx, {
+        empresaId,
+        usuarioId: r.creadoPorId,
+        entidad: "MovimientoSemanal",
+        entidadId: creado.id,
+        accion: "CREAR",
+        valorNuevo: { origen: "NOMINA", monto: Number(r.montoFijo), semanaId: semana.id, gastoRecurrenteId: r.id },
+      });
+      return true;
+    });
+  } catch (error) {
+    // Carrera real: otra llamada ya lo generó (índice único) — éxito idempotente.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return false;
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------------------
