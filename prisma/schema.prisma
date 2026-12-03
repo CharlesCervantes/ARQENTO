@@ -434,6 +434,10 @@ model Usuario {
   vinculosSurtidoRegistrados        VinculoSurtidoComercial[] @relation("VinculoSurtidoRegistrado")
   vinculosSurtidoAnulados           VinculoSurtidoComercial[] @relation("VinculoSurtidoAnulado")
   cambiosVencimientoRegistrados     CambioVencimientoCuota[]  @relation("CambioVencimientoRegistrado")
+  // Utilidades por obra (diciembre 2026).
+  retirosUtilidadRegistrados        RetiroUtilidad[]          @relation("RetiroUtilidadRegistrado")
+  retirosUtilidadCancelados         RetiroUtilidad[]          @relation("RetiroUtilidadCancelado")
+  saldosInicialesUtilidad           SaldoInicialUtilidad[]
 
   @@index([empresaId])
   @@map("usuarios")
@@ -747,6 +751,9 @@ model Proyecto {
   gastosRecurrentes      GastoRecurrente[]
   egresos                Egreso[]
   ingresos               Ingreso[]
+  // Utilidades por obra (diciembre 2026).
+  retirosUtilidad        RetiroUtilidad[]
+  saldoInicialUtilidad   SaldoInicialUtilidad?
 
   @@index([empresaId])
   @@index([supervisorUsuarioId])
@@ -4316,4 +4323,59 @@ model BajaImss {
   @@index([empresaId, estatus])
   @@index([trabajadorId])
   @@map("bajas_imss")
+}
+
+// ---------------------------------------------------------------------------
+// Utilidades por obra (diciembre 2026) — módulo de Dirección. Base efectivo:
+// cobrado del cliente (sin IVA) − todo lo pagado en la obra. Ver
+// docs/negocio/09-utilidades.md.
+// ---------------------------------------------------------------------------
+
+// Retiro de utilidad del dueño (Sergio) de una obra. Solo vive en Utilidades:
+// no genera pago en el Reporte General. Nunca se borra: se cancela con motivo.
+model RetiroUtilidad {
+  id         String   @id @default(cuid())
+  empresaId  String
+  proyecto   Proyecto @relation(fields: [proyectoId], references: [id])
+  proyectoId String
+
+  fecha      DateTime        @db.Date
+  monto      Decimal         @db.Decimal(14, 2)
+  metodoPago MetodoPagoGasto
+  notas      String?
+
+  estatus           EstatusRegistroContable @default(VIGENTE)
+  motivoCancelacion String?
+  canceladoPor      Usuario?                @relation("RetiroUtilidadCancelado", fields: [canceladoPorId], references: [id])
+  canceladoPorId    String?
+  canceladoEn       DateTime?
+
+  registradoPor   Usuario  @relation("RetiroUtilidadRegistrado", fields: [registradoPorId], references: [id])
+  registradoPorId String
+  createdAt       DateTime @default(now())
+
+  @@index([empresaId, proyectoId])
+  @@map("retiros_utilidad")
+}
+
+// Dinero de la obra ANTES de ARQENTO (obras migradas de Excel): lo cobrado al
+// cliente sin IVA y lo pagado hasta el corte. Uno por obra; cada cambio queda
+// en la bitácora (RegistroAuditoria) con el valor anterior.
+model SaldoInicialUtilidad {
+  id         String   @id @default(cuid())
+  empresaId  String
+  proyecto   Proyecto @relation(fields: [proyectoId], references: [id])
+  proyectoId String   @unique
+
+  cobradoSinIva Decimal  @db.Decimal(14, 2)
+  pagado        Decimal  @db.Decimal(14, 2)
+  fechaCorte    DateTime @db.Date
+  notas         String?
+
+  actualizadoPor   Usuario  @relation(fields: [actualizadoPorId], references: [id])
+  actualizadoPorId String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("saldos_iniciales_utilidad")
 }

@@ -12,6 +12,7 @@ export const RUTA_MODULO: Record<string, { href: string | null; label: string }>
   compras: { href: "/compras", label: "Compras" },
   comercializacion: { href: "/comercializacion", label: "Comercialización" },
   personal_obra: { href: "/personal-obra", label: "Personal de obra" },
+  utilidades: { href: "/utilidades", label: "Utilidades" },
 };
 
 /**
