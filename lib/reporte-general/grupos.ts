@@ -89,7 +89,18 @@ export function sumarDesgloses(desgloses: DesgloseObra[]): DesgloseObra {
 // Vista «Por persona»: todos los pagos de la semana (y los arrastrados) de una
 // misma persona, sumando todas sus obras.
 export type PagoPersona = FilaPago & { obra: { id: string; nombre: string } };
-export type GrupoPersona = { nombre: string; pagos: PagoPersona[]; total: number; pendiente: number };
+export type GrupoPersona = {
+  nombre: string;
+  pagos: PagoPersona[];
+  total: number;
+  pendiente: number;
+  // Personal / Administración (recibo propio, diciembre 2026): beneficiario de
+  // tipo Administración de la persona; va hasta arriba de la lista.
+  esPersonal: boolean;
+  beneficiarioPersonalId: string | null;
+  // Pagos ya liquidados (o con fondo puente) que entrarían al recibo.
+  pagados: number;
+};
 
 const normalizar = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 
@@ -102,7 +113,12 @@ export function agruparPorPersona(obras: ReporteObra[]): GrupoPersona[] {
     for (const f of filasPago(obra)) {
       if (importeFila(f) === 0 && f.estatusPago !== "LIQUIDADO") continue;
       const clave = normalizar(f.nombre);
-      const grupo = porNombre.get(clave) ?? { nombre: f.nombre, pagos: [], total: 0, pendiente: 0 };
+      const grupo = porNombre.get(clave) ?? { nombre: f.nombre, pagos: [], total: 0, pendiente: 0, esPersonal: false, beneficiarioPersonalId: null, pagados: 0 };
+      if (f.tipoBeneficiario === "ADMINISTRACION" && !grupo.esPersonal) {
+        grupo.esPersonal = true;
+        grupo.beneficiarioPersonalId = f.beneficiarioId;
+      }
+      if (f.estatusPago === "LIQUIDADO" || f.estatusPago === "PAGADO_PUENTE") grupo.pagados++;
       grupo.pagos.push({ ...f, obra: { id: obra.proyecto.id, nombre: obra.proyecto.nombre } });
       if (f.estatusAprobacion === "APROBADO") {
         grupo.total += importeFila(f);
@@ -111,5 +127,8 @@ export function agruparPorPersona(obras: ReporteObra[]): GrupoPersona[] {
       porNombre.set(clave, grupo);
     }
   }
-  return [...porNombre.values()].sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre, "es"));
+  // Personal / Administración primero; luego por monto.
+  return [...porNombre.values()].sort(
+    (a, b) => Number(b.esPersonal) - Number(a.esPersonal) || b.total - a.total || a.nombre.localeCompare(b.nombre, "es")
+  );
 }

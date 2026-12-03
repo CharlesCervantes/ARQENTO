@@ -6,6 +6,7 @@ import { requireSession } from "@/lib/server/auth/dal";
 import { liquidarMovimiento } from "@/lib/server/reporte-general/liquidar";
 import { resolverCoincidenciaAdministracionInterna } from "@/lib/server/reporte-general/administracion-interna";
 import { generarRecibo } from "@/lib/server/control-de-obra/recibos";
+import { generarReciboPersonal } from "@/lib/server/reporte-general/recibos-personal";
 import { SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
 
@@ -74,6 +75,27 @@ export async function generarReciboReporteAction(
   revalidatePath("/reporte-general");
   revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/contratistas`);
   return undefined;
+}
+
+// Recibo de pagos de Personal / Administración (diciembre 2026): con lo que
+// ya esté liquidado, por los montos realmente pagados.
+export type GenerarReciboPersonalState = { error?: string; folio?: string } | undefined;
+
+export async function generarReciboPersonalAction(
+  beneficiarioId: string,
+  semanaId: string,
+  _state: GenerarReciboPersonalState,
+  _formData: FormData
+): Promise<GenerarReciboPersonalState> {
+  const usuario = await requireSession();
+  let folio: string;
+  try {
+    ({ folio } = await generarReciboPersonal(usuario, beneficiarioId, semanaId));
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidatePath("/reporte-general");
+  return { folio };
 }
 
 export type ResolverCoincidenciaState = { error?: string } | undefined;
