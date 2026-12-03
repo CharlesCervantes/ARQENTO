@@ -53,7 +53,10 @@ const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "
 function formatMoney(n: number): string {
   return `$${n.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
-const formatDiferencia = (n: number | null) => (n === null || n === 0 ? "—" : `${n > 0 ? "+" : "−"}${formatMoney(Math.abs(n))}`);
+// Dinero a favor (se pagó de más, p. ej. $6,691 → $6,700) no se muestra como
+// diferencia (diciembre 2026): no es deuda de nadie ni afecta nada a futuro.
+// Solo se marca lo pagado de menos, con «-» (la fuente del PDF no trae «−»).
+const formatDiferencia = (n: number | null) => (n === null || n >= 0 ? "—" : `-${formatMoney(Math.abs(n))}`);
 
 function formatFecha(iso: string): string {
   const d = new Date(iso);
@@ -71,7 +74,8 @@ function formatPeriodo(inicioIso: string, finIso: string): string {
 export function ReciboPersonalDocumento({ recibo }: { recibo: DatosPdfReciboPersonal }) {
   const pagados = recibo.lineas.filter((l) => l.pagado !== null);
   const pendientes = recibo.lineas.filter((l) => l.pagado === null);
-  const totalOriginal = pagados.reduce((t, l) => t + l.importeOriginal, 0);
+  // Solo lo pagado de menos; lo pagado de más (dinero a favor) no cuenta.
+  const pagadoDeMenos = Math.round(pagados.reduce((t, l) => t + Math.min(l.diferencia ?? 0, 0), 0) * 100) / 100;
   return (
     <Document>
       <Page size="LETTER" style={styles.page}>
@@ -133,9 +137,9 @@ export function ReciboPersonalDocumento({ recibo }: { recibo: DatosPdfReciboPers
             <Text style={styles.totalEtiqueta}>Total recibido</Text>
             <Text style={styles.totalValor}>{formatMoney(recibo.total)}</Text>
           </View>
-          {Math.round((recibo.total - totalOriginal) * 100) !== 0 && (
+          {pagadoDeMenos < 0 && (
             <Text style={[styles.nota, { textAlign: "right" }]}>
-              Importe original {formatMoney(totalOriginal)} · diferencia {formatDiferencia(Math.round((recibo.total - totalOriginal) * 100) / 100)}
+              Pagado de menos: {formatDiferencia(pagadoDeMenos)}
             </Text>
           )}
         </View>
