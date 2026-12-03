@@ -77,6 +77,7 @@ const PERMISO_MODULO: Record<string, (usuario: UsuarioSesion) => boolean> = {
   compras: puedeAutorizarOrdenesCompra,
   comercializacion: puedeUsarComercializacion,
   personal_obra: puedeVerPersonalObra,
+  utilidades: puedeVerUtilidades,
 };
 
 // Único punto de construcción de "qué módulos ve este usuario en la nav" —
@@ -692,4 +693,23 @@ export function puedeModificarPrecioComercial(usuario: UsuarioSesion): boolean {
  */
 export function puedeAsignarVendedoresComerciales(usuario: UsuarioSesion): boolean {
   return esAdministradorComercial(usuario);
+}
+
+// ---------------------------------------------------------------------------
+// Utilidades por obra (diciembre 2026). Módulo de Dirección: existe solo si
+// Master lo habilita para la Empresa, y adentro solo Director y Administrador.
+// Muestra cobros del cliente Priv. y márgenes, así que respeta Vista privada
+// (como el resto de la información privada).
+// ---------------------------------------------------------------------------
+
+export const MODULO_UTILIDADES = "utilidades";
+
+export function puedeVerUtilidades(usuario: UsuarioSesion): boolean {
+  if (!usuario.empresa || !empresaTieneModulo(usuario, MODULO_UTILIDADES)) return false;
+  return puedeVerInformacionPrivada(usuario);
+}
+
+/** Registrar/cancelar retiros de utilidad y capturar el saldo inicial: los mismos que lo ven. */
+export function puedeGestionarUtilidades(usuario: UsuarioSesion): boolean {
+  return puedeVerUtilidades(usuario);
 }

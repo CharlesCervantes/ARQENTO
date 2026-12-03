@@ -11,6 +11,7 @@ import {
   House,
   LayoutGrid,
   LogOut,
+  PiggyBank,
   Receipt,
   Settings,
   ShoppingCart,
@@ -83,6 +84,7 @@ const ICONO_MODULO: Record<string, LucideIcon> = {
   compras: ShoppingCart,
   comercializacion: Store,
   personal_obra: Users,
+  utilidades: PiggyBank,
 };
 
 function iniciales(nombre: string): string {
