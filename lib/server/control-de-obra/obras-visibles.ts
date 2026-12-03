@@ -18,14 +18,16 @@ export function filtroObrasVisibles(usuario: UsuarioSesion): Prisma.ProyectoWher
 }
 
 /**
- * Filtro de GastoObra: los de sus obras y, de Gastos de Empresa, solo los que
- * él mismo capturó.
+ * Filtro de GastoObra: los de sus obras y, de cualquier otra obra o de Gastos
+ * de Empresa, solo los que él mismo capturó (diciembre 2026: el Supervisor
+ * registra gastos de obras que no tiene asignadas; ve y corrige solo los
+ * suyos, nada más de esa obra).
  */
 export function filtroGastosVisibles(usuario: UsuarioSesion): Prisma.GastoObraWhereInput {
   if (!limitadoASusObras(usuario)) return {};
   return {
     AND: [
-      { OR: [{ proyecto: filtroObrasVisibles(usuario) }, { proyecto: { tipo: "OFICINA" }, capturadoPorId: usuario.id }] },
+      { OR: [{ proyecto: filtroObrasVisibles(usuario) }, { capturadoPorId: usuario.id }] },
       {
         OR: [
           { tratamientoCliente: { not: "COBRABLE_SOLO_PRIVADO" } },
@@ -70,7 +72,24 @@ export function filtroRequisicionesVisibles(usuario: UsuarioSesion): Prisma.Requ
 export function filtroReposicionesVisibles(usuario: UsuarioSesion): Prisma.ReposicionGastosWhereInput {
   if (!limitadoASusObras(usuario)) return {};
   return {
-    proyecto: filtroObrasVisibles(usuario),
-    AND: [{ OR: [{ gastos: { none: { tratamientoCliente: "COBRABLE_SOLO_PRIVADO", capturadoPorId: { not: usuario.id } } } }, { beneficiario: { usuarioId: usuario.id } }] }],
+    OR: [
+      {
+        proyecto: filtroObrasVisibles(usuario),
+        OR: [{ gastos: { none: { tratamientoCliente: "COBRABLE_SOLO_PRIVADO", capturadoPorId: { not: usuario.id } } } }, { beneficiario: { usuarioId: usuario.id } }],
+      },
+      // Lo que se le debe a él, aunque la obra no la tenga asignada.
+      { beneficiario: { usuarioId: usuario.id } },
+    ],
   };
+}
+
+/**
+ * Obras donde puede registrar un gasto (diciembre 2026): el Supervisor, todas
+ * las obras activas o pausadas de la empresa, aunque no las tenga asignadas
+ * (hace gastos de otras obras que se cobran en ellas). Solo para registrar:
+ * no le da acceso a ver nada más de esas obras.
+ */
+export function filtroObrasParaRegistrarGasto(usuario: UsuarioSesion): Prisma.ProyectoWhereInput {
+  if (!limitadoASusObras(usuario)) return {};
+  return { tipo: { not: "OFICINA" }, estatus: { in: ["ACTIVO", "PAUSADO"] } };
 }

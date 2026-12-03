@@ -8,8 +8,7 @@ import {
   parametroAFecha,
 } from "@/lib/server/semanas";
 import { asegurarGastosRecurrentesGenerados } from "@/lib/server/control-de-obra/gastos-recurrentes";
-import { obtenerGastosGlobal, listarBeneficiariosParaGasto } from "@/lib/server/control-de-obra/gastos";
-import { listarProyectos } from "@/lib/server/control-de-obra/proyectos";
+import { obtenerGastosGlobal, listarBeneficiariosParaGasto, listarObrasParaRegistrarGasto } from "@/lib/server/control-de-obra/gastos";
 import { obtenerBeneficiarioVinculado } from "@/lib/server/catalogos";
 import { GastosGlobalView } from "@/components/control-de-obra/gastos-global-view";
 import { Card } from "@/components/ui/card";
@@ -46,7 +45,7 @@ export default async function GastosGlobalPage(props: PageProps<"/gastos">) {
 
   const [gastos, proyectos, beneficiarios, beneficiarioVinculado, corte] = await Promise.all([
     obtenerGastosGlobal(usuario, semana.id),
-    listarProyectos(usuario),
+    listarObrasParaRegistrarGasto(usuario),
     listarBeneficiariosParaGasto(usuario),
     obtenerBeneficiarioVinculado(usuario),
     vistaPreviaCorteGastos(usuario.empresa.id),

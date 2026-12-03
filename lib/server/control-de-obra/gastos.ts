@@ -19,7 +19,7 @@ import { RegistroNoEncontradoError } from "./estructura-contractual";
 import { asignarGastoAReposicionTx } from "./reposiciones";
 import { asegurarEstimacionDeSemanaCerradaTx, intentarReclamarGastoParaCapas } from "./estimacion-cliente";
 import { EMPRESA_PROYECTO_LABEL } from "./proyecto-oficina";
-import { filtroGastosVisibles, filtroReposicionesVisibles, limitadoASusObras } from "./obras-visibles";
+import { filtroGastosVisibles, filtroObrasParaRegistrarGasto, filtroReposicionesVisibles, limitadoASusObras } from "./obras-visibles";
 import { aplicarCorteAlRegistrarGasto, describirSemanaGuardada } from "@/lib/server/configuracion/corte-gastos";
 
 function requerirEmpresa(usuario: UsuarioSesion): string {
@@ -232,12 +232,18 @@ export async function crearGasto(
 ) {
   if (!puedeCapturarGastos(usuario)) throw new SinPermisoError();
   const empresaId = requerirEmpresa(usuario);
-  // Un Supervisor captura en sus obras y en Gastos de Empresa (que no es una
-  // obra asignable: ahí solo ve lo que él captura).
-  const esGastoEmpresa =
-    limitadoASusObras(usuario) &&
-    (await db.proyecto.count({ where: { id: proyectoId, empresaId, tipo: "OFICINA" } })) > 0;
-  if (!esGastoEmpresa) await obtenerProyecto(usuario, proyectoId);
+  // Un Supervisor captura en Gastos de Empresa (que no es una obra asignable:
+  // ahí solo ve lo que él captura) y en cualquier obra activa o pausada,
+  // aunque no la tenga asignada (diciembre 2026): de esa obra solo verá los
+  // gastos que él capture.
+  if (limitadoASusObras(usuario)) {
+    const destino = await db.proyecto.count({
+      where: { id: proyectoId, empresaId, OR: [{ tipo: "OFICINA" }, filtroObrasParaRegistrarGasto(usuario)] },
+    });
+    if (destino === 0) throw new RegistroNoEncontradoError("La obra");
+  } else {
+    await obtenerProyecto(usuario, proyectoId);
+  }
   const datos = DatosGastoSchema.parse(datosCrudos);
   requerirPermisoCategoria(usuario, datos.categoria);
   const tratamientoCliente = tratamientoAGuardar(datos.tratamientoCliente, null, puedeVerInformacionPrivada(usuario));
@@ -1007,6 +1013,21 @@ export type DashboardGastos = {
 // Contratista temporal que ya existía como Personal) — la fila canónica a
 // la que apuntan ya está incluida, así que la persona nunca desaparece de
 // la lista, solo deja de duplicarse (beneficiarios duplicados, agosto 2026).
+// Obras para el selector «Destino» del registro de gasto (diciembre 2026): el
+// Supervisor ve todas las activas o pausadas, aunque no las tenga asignadas;
+// los demás roles, las mismas de siempre.
+export async function listarObrasParaRegistrarGasto(usuario: UsuarioSesion) {
+  const empresaId = requerirEmpresa(usuario);
+  if (!limitadoASusObras(usuario)) {
+    return db.proyecto.findMany({ where: { empresaId, tipo: { not: "OFICINA" } }, select: { id: true, nombre: true }, orderBy: { nombre: "asc" } });
+  }
+  return db.proyecto.findMany({
+    where: { empresaId, ...filtroObrasParaRegistrarGasto(usuario) },
+    select: { id: true, nombre: true },
+    orderBy: { nombre: "asc" },
+  });
+}
+
 export async function listarBeneficiariosParaGasto(
   usuario: UsuarioSesion
 ): Promise<{ id: string; nombre: string; tipo: string }[]> {
