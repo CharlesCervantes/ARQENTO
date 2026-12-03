@@ -589,7 +589,9 @@ function FilaConcepto({
             proyectoId={proyectoId}
             conceptoId={concepto.id}
             modo={modal}
-            puedeEliminar={modal === "operativo" && contrato.puedeEliminar && contrato.puedeEditarConcepto}
+            // En Priv. (diciembre 2026) también se borra desde el modal privado.
+            puedeEliminar={(modal === "operativo" || modoPrivado) && contrato.puedeEliminar && contrato.puedeEditarConcepto}
+            soloPrivado={concepto.soloPrivado}
             onClose={() => setModal(null)}
           />
         )}

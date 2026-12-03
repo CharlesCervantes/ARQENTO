@@ -614,7 +614,9 @@ export async function eliminarConceptoAction(
   const usuario = await requireSession();
   let resultado: "ELIMINADO" | "CANCELADO";
   try {
-    ({ resultado } = await eliminarConcepto(usuario, conceptoId, formData.get("motivo")));
+    ({ resultado } = await eliminarConcepto(usuario, conceptoId, formData.get("motivo"), {
+      sinAcumulado: formData.get("sinAcumulado") === "1",
+    }));
   } catch (error) {
     return { error: mensajeError(error) };
   }
