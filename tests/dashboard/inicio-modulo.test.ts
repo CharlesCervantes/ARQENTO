@@ -14,7 +14,7 @@ describe("Inicio — módulo por Empresa", () => {
   test("rutaInicial: Inicio primero si está; sin Inicio, el primer módulo con pantalla", () => {
     assert.equal(rutaInicial(["inicio", "reporte_general", "comercializacion"]), "/dashboard");
     assert.equal(rutaInicial(["comercializacion"]), "/comercializacion");
-    assert.equal(rutaInicial(["control_prestamos", "gastos"]), "/gastos", "un módulo sin pantalla se salta");
+    assert.equal(rutaInicial(["clave_sin_pantalla", "gastos"]), "/gastos", "un módulo sin pantalla se salta");
     assert.equal(rutaInicial([]), null);
     assert.equal(rutaInicial(["clave_desconocida"]), null);
   });

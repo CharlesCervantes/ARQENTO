@@ -1,5 +1,6 @@
 import { requireSession } from "@/lib/server/auth/dal";
-import { empresaTieneModulo, puedeGestionarRecibos, puedeLiquidarPagos, puedeVerRecibosFinancieros } from "@/lib/server/permisos";
+import { empresaTieneModulo, puedeGestionarRecibos, puedeLiquidarPagos, puedeVerPrestamos, puedeVerRecibosFinancieros } from "@/lib/server/permisos";
+import { resumenPrestamosSemana } from "@/lib/server/prestamos";
 import {
   obtenerOCrearSemana,
   formatearRangoSemana,
@@ -156,6 +157,9 @@ export default async function ReporteGeneralPage(
   const puedeLiquidar = puedeLiquidarPagos(usuario);
   const puedeVerRecibos = puedeVerRecibosFinancieros(usuario);
   const puedeGenerarRecibos = puedeGestionarRecibos(usuario);
+  // Préstamos entre obras (diciembre 2026): botón por obra para Director/Administrador.
+  const resumenPrestamos = puedeVerPrestamos(usuario) && vista === "obra" ? await resumenPrestamosSemana(usuario, semana.id) : null;
+  const prestamosDe = (proyectoId: string) => (resumenPrestamos ? { semanaId: semana.id, resumen: resumenPrestamos[proyectoId] } : undefined);
   // Recibos de Personal / Administración (diciembre 2026): solo en la vista Por persona.
   const recibosPersonal =
     vista === "persona" && puedeVerRecibos
@@ -221,7 +225,7 @@ export default async function ReporteGeneralPage(
                 <div className={ANCHO_MINIMO_TABLA}>
                   <TablaProyectosHeader />
                   {conMovimientos.map((obra, i) => (
-                    <ObraCard key={obra.proyecto.id} obra={obra} index={i} puedeLiquidar={puedeLiquidar} puedeVerRecibos={puedeVerRecibos} puedeGenerarRecibos={puedeGenerarRecibos} />
+                    <ObraCard key={obra.proyecto.id} obra={obra} index={i} puedeLiquidar={puedeLiquidar} puedeVerRecibos={puedeVerRecibos} puedeGenerarRecibos={puedeGenerarRecibos} prestamos={prestamosDe(obra.proyecto.id)} />
                   ))}
                   <div className={cn(GRID_PROYECTOS, "border-t border-[var(--border)] bg-black/[0.02] px-6 py-4 font-bold")}>
                     <span className="text-sm text-[var(--foreground)]">Total semana {semana.numero}</span>
@@ -256,7 +260,7 @@ export default async function ReporteGeneralPage(
                   <div className={ANCHO_MINIMO_TABLA}>
                     <TablaProyectosHeader />
                     {sinMovimientos.map((obra, i) => (
-                      <ObraCard key={obra.proyecto.id} obra={obra} index={i} puedeLiquidar={puedeLiquidar} puedeVerRecibos={puedeVerRecibos} puedeGenerarRecibos={puedeGenerarRecibos} />
+                      <ObraCard key={obra.proyecto.id} obra={obra} index={i} puedeLiquidar={puedeLiquidar} puedeVerRecibos={puedeVerRecibos} puedeGenerarRecibos={puedeGenerarRecibos} prestamos={prestamosDe(obra.proyecto.id)} />
                     ))}
                   </div>
                 </div>

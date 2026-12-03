@@ -5,7 +5,7 @@ export const RUTA_MODULO: Record<string, { href: string | null; label: string }>
   inicio: { href: "/dashboard", label: "Inicio" },
   reporte_general: { href: "/reporte-general", label: "Reporte General" },
   control_de_obra: { href: "/control-de-obra", label: "Proyectos" },
-  control_prestamos: { href: null, label: "Control de Préstamos" },
+  control_prestamos: { href: "/prestamos", label: "Préstamos entre obras" },
   catalogos: { href: "/catalogos", label: "Catálogos" },
   gastos: { href: "/gastos", label: "Gastos" },
   contabilidad: { href: "/contabilidad", label: "Contabilidad" },

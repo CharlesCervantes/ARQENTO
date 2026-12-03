@@ -19,6 +19,7 @@ import type {
   ResumenReposicionFila,
 } from "@/lib/server/reporte-general/queries";
 import type { EstatusPago } from "@/lib/generated/prisma/enums";
+import { BotonPrestamosObra } from "@/components/prestamos/boton-prestamos-obra";
 
 function formatFechaCorta(iso: string): string {
   return new Date(iso).toLocaleDateString("es-MX", {
@@ -364,12 +365,15 @@ export function ObraCard({
   puedeLiquidar,
   puedeVerRecibos,
   puedeGenerarRecibos,
+  prestamos,
 }: {
   obra: ReporteObra;
   index: number;
   puedeLiquidar: boolean;
   puedeVerRecibos: boolean;
   puedeGenerarRecibos: boolean;
+  /** Préstamos entre obras (diciembre 2026): solo Director/Administrador con el módulo. */
+  prestamos?: { semanaId: string; resumen?: string };
 }) {
   const grupos = agruparObra(obra);
   const desglose = desgloseObra(obra);
@@ -569,6 +573,10 @@ export function ObraCard({
                 <Grupo titulo="De semanas anteriores" nota="sin pagar; no suma en el total de esta semana" color="#b91c1c" subtotal={obra.pendienteAnteriores}>
                   <TablaFilasPago filas={grupos.anteriores} celda={celda} conSemana />
                 </Grupo>
+              )}
+
+              {prestamos && obra.totalSemana > 0 && (
+                <BotonPrestamosObra proyectoId={obra.proyecto.id} semanaId={prestamos.semanaId} resumen={prestamos.resumen} />
               )}
             </>
           )}
