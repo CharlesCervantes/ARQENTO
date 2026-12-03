@@ -301,12 +301,30 @@ function FormularioOperativo({
   const [stateAnterior, setStateAnterior] = useState(state);
   if (state !== stateAnterior) {
     setStateAnterior(state);
-    if (state?.guardado) onClose();
+    // Con aviso (P.U. de un concepto que ya está en un corte) se queda
+    // abierto para que se lea; se cierra con «Entendido».
+    if (state?.guardado && !state.aviso) onClose();
   }
 
   const [eliminando, setEliminando] = useState(false);
 
   const esPrecioAlzado = concepto.esquemaContractual === "PRECIO_ALZADO";
+
+  if (state?.guardado && state.aviso) {
+    return (
+      <div>
+        <Encabezado titulo="Editar concepto — Contrato General" partidaNombre={concepto.partidaNombre} onClose={onClose} />
+        <div className="space-y-4">
+          <p className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
+            Cambios guardados. {state.aviso}
+          </p>
+          <Button type="button" onClick={onClose}>
+            Entendido
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (eliminando) {
     return (

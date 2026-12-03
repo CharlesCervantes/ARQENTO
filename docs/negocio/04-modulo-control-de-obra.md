@@ -1555,6 +1555,21 @@ recalcularse si el precio vigente cambia después. Ejemplo: una estimación de
 febrero con P.U. privado $5,300 debe seguir mostrando $5,300 aunque en junio el
 precio vigente suba a $5,600.
 
+**Corrección del P.U. de contratista (diciembre 2026, caso MEZQUITAL PA).** Al
+asignar un concepto a un contratista, su P.U. se copia al contrato
+(`ContratoConcepto`), y Avance de obra y el cierre de semana usan ese P.U.
+Cuando se corrige el P.U. de contratista del concepto en Contrato General:
+
+- si el concepto aún no está en ningún corte, el contrato del contratista toma
+  el P.U. nuevo y los avances de semanas abiertas capturados con monto se
+  recalculan (cantidad × P.U. nuevo) conservando su aprobación;
+- semanas cerradas, históricas importadas y cortes generados o pagados no se
+  tocan;
+- si el concepto ya está en un corte, solo cambia el concepto y se avisa a
+  quien edita para que lo revise en Contratistas.
+
+Todo queda en bitácora (Concepto, ContratoConcepto y AvanceConcepto).
+
 ## 49.5 `MovimientoSemanal` no es la fuente definitiva del pago real
 
 `MovimientoSemanal` (Reporte General) sigue representando el movimiento/
