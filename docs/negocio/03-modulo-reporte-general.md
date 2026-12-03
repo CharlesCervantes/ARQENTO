@@ -186,6 +186,16 @@ Reparto de la administración de la estimación General entre personas de Admini
   - Administrador o Director decide en el Reporte General: **Es el mismo pago** (el automático se cancela; no se borra) o **Son pagos distintos** (pasa a Pendiente de pago). La decisión queda en bitácora y no se vuelve a marcar.
 - Fuera de esta entrega: la utilidad de Sergio y el importe a cobrar al cliente.
 
+### 2.6.3 Recibo de Personal / Administración (diciembre 2026)
+
+Recibo por persona y semana para quien es Personal / Administración (beneficiario de tipo Administración), desde la vista **Por persona** del Reporte General. Esas personas aparecen hasta arriba, con la etiqueta «Personal / Administración» y el botón **Generar recibo** a la izquierda de su pendiente.
+
+- **Con lo liquidado (confirmado):** el recibo se puede generar en cuanto haya pagos liquidados. Cada pago lleva su obra, concepto, semana, **importe original, monto pagado y diferencia**. El total es **lo que realmente se pagó** (el monto capturado al liquidar, aunque se haya redondeado), igual que el sobre que arma el pagador. Lo pendiente se lista aparte y **no suma**. Un saldo que se pasó a otra semana queda anotado.
+- Incluye los pagos de la semana, los de semanas anteriores que se pagaron en esta semana y, solo listados, los de semanas anteriores que siguen pendientes. Los pagos con fondo puente cuentan como pagados.
+- **Desactualizado (confirmado):** si después de generarlo cambia algún pago (se liquida otro o se corrige un monto), el recibo se marca «desactualizado» y se puede regenerar. El anterior queda **sustituido**: no se borra y su PDF lo indica. Todo queda en bitácora.
+- Folio de la misma serie que los recibos de contratistas (`REC-…`). Lo generan los mismos roles que los recibos de contratistas, salvo el Supervisor, que no ve los pagos de otras personas.
+- Tabla `recibos_personal` (migración `20261216090000_recibo_personal`).
+
 ### 2.7 Comentarios (separado del monto)
 
 Hilo de notas libres, ligado a un movimiento semanal. Cualquier usuario autorizado

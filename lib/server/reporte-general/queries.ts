@@ -73,6 +73,9 @@ export type DetalleAdministracionInternaFila = {
 };
 
 type CamposPago = {
+  // Beneficiario y su tipo (recibo de Personal / Administración, diciembre 2026).
+  beneficiarioId: string;
+  tipoBeneficiario: string;
   pago: DetallePagoFila;
   administracionInterna: DetalleAdministracionInternaFila | null;
   // Pago de una semana anterior que sigue sin hacerse y se muestra en la
@@ -366,6 +369,8 @@ export async function obtenerReporteSemana(
             movimientoId,
             origen,
             nombre: bp.beneficiario.nombre,
+            beneficiarioId: bp.beneficiarioId,
+            tipoBeneficiario: bp.beneficiario.tipo,
             concepto: bp.concepto,
             conceptos: conceptosPorBeneficiario.get(bp.id) ?? [],
             corteId: corte?.id ?? null,
@@ -393,6 +398,8 @@ export async function obtenerReporteSemana(
             movimientoId,
             origen,
             nombre: bp.beneficiario.nombre,
+            beneficiarioId: bp.beneficiarioId,
+            tipoBeneficiario: bp.beneficiario.tipo,
             giro: bp.beneficiario.proveedor?.giro ?? null,
             montoEntreSemana,
             montoFinSemana,
@@ -410,6 +417,8 @@ export async function obtenerReporteSemana(
             movimientoId,
             origen,
             nombre: bp.beneficiario.nombre,
+            beneficiarioId: bp.beneficiarioId,
+            tipoBeneficiario: bp.beneficiario.tipo,
             puesto: bp.puesto,
             concepto: bp.concepto,
             montoEntreSemana,
@@ -484,7 +493,7 @@ function detallePago(
   importeOriginal: number,
   montoPagado: number | null,
   reposicion: ResumenReposicionFila | null
-): Omit<CamposPago, "deSemana"> {
+): Omit<CamposPago, "deSemana" | "beneficiarioId" | "tipoBeneficiario"> {
   if (!movimiento) {
     return {
       pago: { importeOriginal: 0, montoPagado: null, diferencia: null, saldoPendiente: 0, resultado: null, saldoTrasladado: null, trasladadoA: null, saldoDe: null },

@@ -23,6 +23,7 @@ import { FiltrosProyectos } from "@/components/reporte-general/filtros-proyectos
 import { TablaProyectosHeader } from "@/components/reporte-general/tabla-proyectos-header";
 import { GRID_PROYECTOS, ANCHO_MINIMO_TABLA } from "@/components/reporte-general/grid-proyectos";
 import { VistaPersonas } from "@/components/reporte-general/vista-personas";
+import { estadoRecibosPersonal } from "@/lib/server/reporte-general/recibos-personal";
 import { agruparObra, agruparPorPersona, coincideTexto, desgloseObra, filasPago, importeFila, sumarDesgloses } from "@/lib/reporte-general/grupos";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/dinero";
@@ -155,6 +156,15 @@ export default async function ReporteGeneralPage(
   const puedeLiquidar = puedeLiquidarPagos(usuario);
   const puedeVerRecibos = puedeVerRecibosFinancieros(usuario);
   const puedeGenerarRecibos = puedeGestionarRecibos(usuario);
+  // Recibos de Personal / Administración (diciembre 2026): solo en la vista Por persona.
+  const recibosPersonal =
+    vista === "persona" && puedeVerRecibos
+      ? await estadoRecibosPersonal(
+          usuario,
+          semana.id,
+          personas.flatMap((p) => (p.beneficiarioPersonalId ? [p.beneficiarioPersonalId] : []))
+        )
+      : {};
 
   return (
     <div className="space-y-6">
@@ -196,7 +206,13 @@ export default async function ReporteGeneralPage(
           Ningún proyecto coincide con el filtro o la búsqueda actual.
         </Card>
       ) : vista === "persona" ? (
-        <VistaPersonas personas={personas} puedeLiquidar={puedeLiquidar} />
+        <VistaPersonas
+          personas={personas}
+          puedeLiquidar={puedeLiquidar}
+          semanaId={semana.id}
+          recibos={recibosPersonal}
+          puedeGenerarRecibos={puedeGenerarRecibos}
+        />
       ) : (
         <div className="space-y-6">
           {conMovimientos.length > 0 && (

@@ -132,6 +132,7 @@ model Empresa {
   cierresSemana           CierreSemanaProyecto[]
   cortesSemana            CorteSemanal[]
   recibosPago             ReciboPago[]
+  recibosPersonal         ReciboPersonal[]
   estimacionesCliente     EstimacionCliente[]
   movimientosFinancieros  MovimientoFinancieroCliente[]
   gastosObra              GastoObra[]
@@ -326,8 +327,9 @@ model Usuario {
   conceptosCreados        Concepto[]             @relation("ConceptoCreado")
   conceptosResueltos      Concepto[]             @relation("ConceptoResuelto")
 
-  recibosGenerados       ReciboPago[] @relation("ReciboPagoGenerado")
-  recibosEvidenciaSubida ReciboPago[] @relation("ReciboPagoEvidenciaSubida")
+  recibosGenerados         ReciboPago[]     @relation("ReciboPagoGenerado")
+  recibosEvidenciaSubida   ReciboPago[]     @relation("ReciboPagoEvidenciaSubida")
+  recibosPersonalGenerados ReciboPersonal[] @relation("ReciboPersonalGenerado")
 
   estimacionesClienteGeneradas             EstimacionCliente[]           @relation("EstimacionClienteGenerada")
   estimacionesClienteEmitidas              EstimacionCliente[]           @relation("EstimacionClienteEmitida")
@@ -793,9 +795,10 @@ model Beneficiario {
   // cualquier selector de beneficiarios (ej. "¿Quién pagó?" en Gastos) —
   // el historial (GastoObra.pagadorBeneficiarioId, BeneficiarioProyecto,
   // etc.) nunca se reescribe (beneficiarios duplicados, agosto 2026).
-  mismaPersonaQue   Beneficiario?  @relation("BeneficiarioMismaPersona", fields: [mismaPersonaQueId], references: [id])
+  mismaPersonaQue   Beneficiario?    @relation("BeneficiarioMismaPersona", fields: [mismaPersonaQueId], references: [id])
   mismaPersonaQueId String?
-  alias             Beneficiario[] @relation("BeneficiarioMismaPersona")
+  alias             Beneficiario[]   @relation("BeneficiarioMismaPersona")
+  recibosPersonal   ReciboPersonal[]
 
   // Destino de FK compuesta (id, empresaId) de compras comerciales (B4):
   // garantiza en la base que el proveedor sea de la misma Empresa.
@@ -937,6 +940,7 @@ model Semana {
   reposicionesGastos    ReposicionGastos[]
   ordenesCompra         OrdenCompra[]
   administracionInterna AdministracionInternaVersion[]
+  recibosPersonal       ReciboPersonal[]
 
   @@unique([empresaId, numero, anio])
   @@map("semanas")
@@ -1566,6 +1570,41 @@ model ReciboPago {
   @@unique([empresaId, folio])
   @@index([corteSemanalId])
   @@map("recibos_pago")
+}
+
+// Recibo de pagos de Personal / Administración (diciembre 2026): un recibo por
+// persona y semana con LO QUE REALMENTE SE LE PAGÓ (montoPagado de cada
+// liquidación), para que coincida con el sobre que arma el pagador. Comparte
+// la serie de folios con ReciboPago (Empresa.ultimoFolioRecibo, «REC-…»).
+// `lineas` congela cada pago (obra, concepto, importe original, pagado,
+// diferencia, estado) y los pendientes, que se listan sin sumarse. Si después
+// cambia una liquidación, la pantalla lo marca «Desactualizado» comparando con
+// lo vigente; regenerar deja el anterior SUPERSEDIDO (nunca se borra).
+model ReciboPersonal {
+  id             String       @id @default(cuid())
+  empresa        Empresa      @relation(fields: [empresaId], references: [id])
+  empresaId      String
+  beneficiario   Beneficiario @relation(fields: [beneficiarioId], references: [id])
+  beneficiarioId String
+  semana         Semana       @relation(fields: [semanaId], references: [id])
+  semanaId       String
+
+  numeroFolio Int
+  folio       String
+  estatus     EstatusReciboPago @default(VIGENTE)
+
+  configuracionSnapshot Json
+  lineas                Json
+  // Σ montos pagados (lo del sobre). Los pendientes no suman.
+  total                 Decimal @db.Decimal(14, 2)
+
+  generadoPor   Usuario  @relation("ReciboPersonalGenerado", fields: [generadoPorId], references: [id])
+  generadoPorId String
+  createdAt     DateTime @default(now())
+
+  @@unique([empresaId, folio])
+  @@index([beneficiarioId, semanaId])
+  @@map("recibos_personal")
 }
 
 // ---------------------------------------------------------------------------
@@ -4161,13 +4200,13 @@ model Trabajador {
   // gastos: referencia + nombre original, nunca el binario). La foto es el
   // recorte de la INE que se usa como avatar; la INE completa se guarda
   // aparte.
-  fotoRef          String?
-  ineFrenteRef     String?
-  ineFrenteNombre  String?
-  ineReversoRef    String?
-  ineReversoNombre String?
-  contratoRef      String?
-  contratoNombre   String?
+  fotoRef                    String?
+  ineFrenteRef               String?
+  ineFrenteNombre            String?
+  ineReversoRef              String?
+  ineReversoNombre           String?
+  contratoRef                String?
+  contratoNombre             String?
   // Constancia de Situación Fiscal y comprobante de domicilio.
   csfRef                     String?
   csfNombre                  String?
