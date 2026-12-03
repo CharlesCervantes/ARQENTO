@@ -1876,6 +1876,7 @@ Administrador y Director eligen qué obras ve cada Supervisor en Proyectos → A
 - Nombrar a un Supervisor responsable de una obra le da acceso a ella.
 - Reporte General del Supervisor: solo sus pagos (por su registro de pago vinculado) y los gastos que capturó o pagó, de cualquier obra: perder el acceso no oculta lo que se le debe.
 - Gastos de Empresa: puede capturar, pero solo ve los suyos.
+- **Gastos de otras obras (diciembre 2026):** al registrar un gasto en el módulo Gastos, el Supervisor puede elegir cualquier obra activa o pausada de la empresa, aunque no la tenga asignada (hace gastos que caen en otras obras y se cobran ahí). De esa obra solo ve, corrige y envía a revisión los gastos que él capturó, y su reposición; nada más. Administrador o Director lo aprueban o rechazan en la obra, y de ahí se cobra en la estimación.
 - Administrador, Director y Master no cambian. Comercialización tiene su propio alcance y no cambia.
 
 ## 49.15 Estimaciones emitidas antes de ARQENTO (noviembre 2026)

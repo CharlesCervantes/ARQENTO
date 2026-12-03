@@ -150,7 +150,10 @@ export function FormularioGasto({
   // para ese caso).
   const [quienPagoModo, setQuienPagoModo] = useState<QuienPagoModo>(() => {
     if (pagadorFijo) return "YO";
-    if (!gasto || !gasto.pagadorBeneficiarioId) return "EMPRESA";
+    // Al registrar, por omisión «Yo pagué» (diciembre 2026), si el usuario
+    // tiene beneficiario de pago vinculado; si no, «La empresa».
+    if (!gasto) return beneficiarioVinculado ? "YO" : "EMPRESA";
+    if (!gasto.pagadorBeneficiarioId) return "EMPRESA";
     if (beneficiarioVinculado && gasto.pagadorBeneficiarioId === beneficiarioVinculado.id) {
       return "YO";
     }
@@ -196,7 +199,7 @@ export function FormularioGasto({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <Card className="enter max-h-[90vh] w-full max-w-5xl overflow-y-auto p-6">
+      <Card className="enter max-h-[92vh] w-full max-w-6xl overflow-y-auto p-7">
         <div className="mb-1 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-[var(--foreground)]">
             {gasto ? "Editar gasto" : "Nuevo gasto"}
@@ -283,46 +286,64 @@ export function FormularioGasto({
 
             <div>
               <p className="text-sm font-medium text-[var(--foreground)]">Gastos</p>
-              <div className="mt-2 space-y-2">
+              {/* Encabezados de columna y total por renglón (diciembre 2026). */}
+              <div className="mt-2 overflow-x-auto">
+              <div className="min-w-[640px] space-y-2">
+                <div className="grid grid-cols-[minmax(0,1fr)_110px_100px_120px_130px_32px] items-center gap-1.5 px-0.5 text-xs font-medium text-[var(--muted)]" aria-hidden="true">
+                  <span>Descripción</span>
+                  <span>Unidad</span>
+                  <span className="text-right">Cantidad</span>
+                  <span className="text-right">P.U.</span>
+                  <span className="text-right">Total</span>
+                  <span />
+                </div>
                 {lineas.map((l, i) => (
-                  <div key={i} className="grid grid-cols-12 gap-1.5">
+                  <div key={i} className="grid grid-cols-[minmax(0,1fr)_110px_100px_120px_130px_32px] items-center gap-1.5">
                     <input
+                      aria-label={`Descripción, renglón ${i + 1}`}
                       placeholder="Descripción"
                       required={pasoActual === "gasto"}
                       value={l.descripcion}
                       onChange={(e) => actualizarLinea(i, "descripcion", e.target.value)}
-                      className="col-span-5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-sm"
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-sm min-w-0"
                     />
                     <input
-                      placeholder="Unidad"
+                      aria-label={`Unidad, renglón ${i + 1}`}
+                      placeholder="pza, m…"
                       required={pasoActual === "gasto"}
                       value={l.unidad}
                       onChange={(e) => actualizarLinea(i, "unidad", e.target.value)}
-                      className="col-span-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-sm"
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-sm min-w-0"
                     />
                     <input
+                      aria-label={`Cantidad, renglón ${i + 1}`}
                       type="number"
                       step="0.001"
-                      placeholder="Cant."
+                      placeholder="0"
                       required={pasoActual === "gasto"}
                       value={l.cantidad}
                       onChange={(e) => actualizarLinea(i, "cantidad", e.target.value)}
-                      className="col-span-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-sm"
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-sm min-w-0 text-right tabular-nums"
                     />
                     <input
+                      aria-label={`P.U., renglón ${i + 1}`}
                       type="number"
                       step="0.01"
-                      placeholder="P.U."
+                      placeholder="0.00"
                       required={pasoActual === "gasto"}
                       value={l.precioUnitario}
                       onChange={(e) => actualizarLinea(i, "precioUnitario", e.target.value)}
-                      className="col-span-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-sm"
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-sm min-w-0 text-right tabular-nums"
                     />
+                    <span className="truncate px-1 text-right text-sm font-medium tabular-nums text-[var(--foreground)]">
+                      {formatMoney((Number(l.cantidad) || 0) * (Number(l.precioUnitario) || 0))}
+                    </span>
                     <button
                       type="button"
+                      aria-label={`Quitar renglón ${i + 1}`}
                       onClick={() => setLineas((prev) => prev.filter((_, idx) => idx !== i))}
                       disabled={lineas.length === 1}
-                      className="col-span-1 text-sm text-red-700 disabled:opacity-30"
+                      className="flex h-9 items-center justify-center rounded-lg text-sm text-red-700 hover:bg-red-50 disabled:opacity-30"
                     >
                       ×
                     </button>
@@ -338,6 +359,7 @@ export function FormularioGasto({
                 <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-2 text-sm font-semibold text-[var(--foreground)]">
                   Total <span className="tabular-nums">{formatMoney(totalDetalle)}</span>
                 </div>
+              </div>
               </div>
             </div>
 
@@ -469,7 +491,7 @@ export function FormularioGasto({
               <Campo label="Tratamiento para cliente">
                 <select
                   name="tratamientoCliente"
-                  defaultValue={gasto?.tratamientoCliente ?? "NO_COBRABLE"}
+                  defaultValue={gasto?.tratamientoCliente ?? "COBRABLE_EN_ESTIMACION"}
                   className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
                 >
                   {opcionesTratamientoCliente(verPrivado).map((t) => (

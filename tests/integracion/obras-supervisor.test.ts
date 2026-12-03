@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { db } from "@/lib/server/db";
 import { guardarAccesosSupervisor, obtenerAccesosSupervisores } from "@/lib/server/control-de-obra/accesos-obra";
 import { editarProyecto, listarProyectos, obtenerProyecto } from "@/lib/server/control-de-obra/proyectos";
-import { crearGasto as capturarGasto, aprobarGasto, editarGasto, obtenerGastos, obtenerGastosGlobal, obtenerRefArchivoGasto, registrarFacturaGasto } from "@/lib/server/control-de-obra/gastos";
+import { crearGasto as capturarGasto, aprobarGasto, editarGasto, listarObrasParaRegistrarGasto, obtenerGastos, obtenerGastosGlobal, registrarFacturaGasto } from "@/lib/server/control-de-obra/gastos";
 import { crearOrdenCompra, editarOrdenCompra, marcarRecepcionOrdenCompra, obtenerDatosPdfOrdenCompra, obtenerOrdenesCompra } from "@/lib/server/control-de-obra/ordenes-compra";
 import { agregarCotizacion, cancelarRequisicion, crearRequisicion, editarRequisicion, obtenerRefArchivoCotizacion, obtenerRefEvidenciaRequisicion, obtenerRequisicion, obtenerRequisicionesGlobal } from "@/lib/server/control-de-obra/requisiciones";
 import { guardarAvanceSemanal, obtenerAvanceSemanal } from "@/lib/server/control-de-obra/avance";
@@ -82,7 +82,10 @@ describe("El Supervisor solo alcanza sus obras", () => {
         () => crearRequisicion(s(), obra, req),
       ]) await assert.rejects(f(), /proyecto|no existe|encontr/i, obra);
     }
-    await assert.rejects(capturarGasto(s(), OTRA, SEMANA, gasto()));
+    // Gastos (diciembre 2026): sí registra en una obra no asignada de su
+    // empresa; nunca en la de otra empresa.
+    await capturarGasto(s(), OTRA, SEMANA, gasto());
+    await assert.rejects(capturarGasto(s(), PROYECTO_AJENO, SEMANA, gasto()));
     await capturarGasto(s(), PROYECTO, SEMANA, gasto());
   });
 
@@ -95,10 +98,11 @@ describe("El Supervisor solo alcanza sus obras", () => {
     await obtenerRequisicion(s(), r.id);
     await editarGasto(s(), g.id, gasto());
     await guardarAccesosSupervisor(admin, { supervisorId: sup.id, obraIds: [PROYECTO] });
+    // Su propio gasto lo sigue viendo y corrigiendo aunque ya no tenga la obra
+    // (diciembre 2026); lo demás de la obra, no.
+    await editarGasto(s(), g.id, gasto({ descripcion: "Material corregido" }));
+    await registrarFacturaGasto(s(), g.id, { facturaRef: "x", facturaNombre: "x" });
     for (const f of [
-      () => editarGasto(s(), g.id, gasto()),
-      () => registrarFacturaGasto(s(), g.id, { facturaRef: "x", facturaNombre: "x" }),
-      () => obtenerRefArchivoGasto(s(), g.id, "ticket"),
       () => editarOrdenCompra(s(), o.id, oc),
       () => marcarRecepcionOrdenCompra(s(), o.id, { estatusRecepcion: "COMPLETA" }),
       () => obtenerDatosPdfOrdenCompra(s(), o.id),
@@ -110,10 +114,31 @@ describe("El Supervisor solo alcanza sus obras", () => {
       () => obtenerRefArchivoCotizacion(s(), c.id),
     ]) await assert.rejects(f(), (e: Error) => e.name === "RegistroNoEncontradoError");
     assert.equal((await obtenerRequisicionesGlobal(s())).length, 0);
-    assert.ok(!JSON.stringify(await obtenerGastosGlobal(s(), SEMANA)).includes("reservada"));
+    assert.deepEqual((await obtenerGastosGlobal(s(), SEMANA)).map((x) => x.id), [g.id]);
     // Administración no cambia.
     assert.equal((await obtenerRequisicion(admin, r.id)).id, r.id);
     assert.equal((await obtenerGastosGlobal(admin, SEMANA)).length, 1);
+  });
+
+  test("gasto en una obra no asignada: la elige, la registra, ve y corrige solo lo suyo; Admin lo aprueba", async () => {
+    await db.proyecto.create({ data: { id: "obra-cerrada", empresaId: EMPRESA, nombre: "Obra cerrada", estatus: "CERRADO" } });
+    const obras = (await listarObrasParaRegistrarGasto(s())).map((p) => p.id);
+    assert.ok(obras.includes(OTRA) && obras.includes(PROYECTO), "todas las obras activas de su empresa");
+    assert.ok(!obras.includes("obra-cerrada") && !obras.includes(OFICINA) && !obras.includes(PROYECTO_AJENO));
+    await assert.rejects(capturarGasto(s(), "obra-cerrada", SEMANA, gasto()), (e: Error) => e.name === "RegistroNoEncontradoError");
+
+    const propio = await capturarGasto(s(), OTRA, SEMANA, gasto({ descripcion: "Cemento para la otra obra", quienPagoModo: "YO" }));
+    await capturarGasto(admin, OTRA, SEMANA, gasto({ descripcion: "Gasto ajeno de la obra" }));
+    // Ve solo el suyo, y puede corregirlo y consultar su ticket.
+    assert.deepEqual((await obtenerGastosGlobal(s(), SEMANA)).map((x) => x.descripcion), ["Cemento para la otra obra"]);
+    await editarGasto(s(), propio.id, gasto({ descripcion: "Cemento corregido", quienPagoModo: "YO" }));
+    // La obra en sí sigue cerrada para él.
+    await assert.rejects(obtenerGastos(s(), OTRA, SEMANA));
+    // Admin lo ve en la obra y lo aprueba; la reposición le aparece en Mi reporte.
+    assert.ok((await obtenerGastos(admin, OTRA, SEMANA)).some((x) => x.id === propio.id));
+    await aprobarGasto(admin, propio.id);
+    const mio = await obtenerMiReporte(s(), SEMANA);
+    assert.ok(mio.pagos.length >= 1, "su reposición se ve aunque no tenga la obra");
   });
 
   test("Gastos de Empresa: captura, pero solo ve los suyos", async () => {
