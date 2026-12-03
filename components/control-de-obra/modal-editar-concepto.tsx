@@ -121,11 +121,15 @@ export function ModalEditarConcepto({
   conceptoId,
   modo,
   puedeEliminar = false,
+  soloPrivado = false,
   onClose,
 }: {
   proyectoId: string;
   conceptoId: string;
   modo: "operativo" | "privado";
+  // Para el aviso al borrar desde Avance de obra Priv.: si no es solo
+  // privado, también se borra del general.
+  soloPrivado?: boolean;
   // Solo aplica al modo "operativo" — eliminar es una acción estructural de
   // Contrato General, no de la capa privada (Eliminar Partidas/Conceptos,
   // septiembre 2026).
@@ -209,6 +213,8 @@ export function ModalEditarConcepto({
               proyectoId={proyectoId}
               concepto={estado.concepto}
               bitacora={estado.bitacoraPrivado}
+              puedeEliminar={puedeEliminar}
+              soloPrivado={soloPrivado}
               onClose={onClose}
             />
           ))}
@@ -432,12 +438,16 @@ function EliminarConceptoInline({
   proyectoId,
   conceptoId,
   descripcion,
+  desdePrivado = null,
   onCancelar,
   onEliminado,
 }: {
   proyectoId: string;
   conceptoId: string;
   descripcion: string;
+  // Desde Avance de obra Priv. (diciembre 2026): con acumulado no se borra, y
+  // si el concepto también está en el general se avisa que se borra de ahí.
+  desdePrivado?: { soloPrivado: boolean } | null;
   onCancelar: () => void;
   onEliminado: () => void;
 }) {
@@ -454,12 +464,28 @@ function EliminarConceptoInline({
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-[var(--muted)]">
-        Vas a eliminar <span className="font-medium text-[var(--foreground)]">&ldquo;{descripcion}&rdquo;</span>. Si
-        no tiene historial (avance, contratista asignado, estimaciones emitidas), se elimina por completo; si sí lo
-        tiene, queda cancelado. Esta acción no se puede deshacer.
-      </p>
+      {desdePrivado ? (
+        <>
+          <p className="text-sm text-[var(--muted)]">
+            Vas a borrar <span className="font-medium text-[var(--foreground)]">&ldquo;{descripcion}&rdquo;</span>. Si ya
+            tiene avance acumulado no se podrá borrar. Esta acción no se puede deshacer.
+          </p>
+          {!desdePrivado.soloPrivado && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              Este concepto también está en el general: se borrará también de Avance de obra, Contrato General y
+              Cliente.
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="text-sm text-[var(--muted)]">
+          Vas a eliminar <span className="font-medium text-[var(--foreground)]">&ldquo;{descripcion}&rdquo;</span>. Si
+          no tiene historial (avance, contratista asignado, estimaciones emitidas), se elimina por completo; si sí lo
+          tiene, queda cancelado. Esta acción no se puede deshacer.
+        </p>
+      )}
       <form action={formAction} className="space-y-3">
+        {desdePrivado && <input type="hidden" name="sinAcumulado" value="1" />}
         <div>
           <label className="mb-1 block text-sm font-medium text-[var(--foreground)]">Motivo</label>
           <textarea
@@ -496,13 +522,18 @@ function FormularioPrivado({
   proyectoId,
   concepto,
   bitacora,
+  puedeEliminar = false,
+  soloPrivado = false,
   onClose,
 }: {
   proyectoId: string;
   concepto: ConceptoDetalle;
   bitacora: BitacoraEntrada[];
+  puedeEliminar?: boolean;
+  soloPrivado?: boolean;
   onClose: () => void;
 }) {
+  const [eliminando, setEliminando] = useState(false);
   const action = editarConceptoPrivadoAction.bind(null, concepto.id, proyectoId);
   const [state, formAction, pending] = useActionState<
     EditarConceptoPrivadoFormState,
@@ -516,6 +547,22 @@ function FormularioPrivado({
 
   const esPrecioAlzado = concepto.esquemaContractual === "PRECIO_ALZADO";
   const esAdministracion = concepto.esquemaContractual === "ADMINISTRACION";
+
+  if (eliminando) {
+    return (
+      <div>
+        <Encabezado titulo="Borrar concepto" partidaNombre={concepto.partidaNombre} onClose={onClose} />
+        <EliminarConceptoInline
+          proyectoId={proyectoId}
+          conceptoId={concepto.id}
+          descripcion={concepto.descripcionPrivado ?? concepto.descripcion}
+          desdePrivado={{ soloPrivado }}
+          onCancelar={() => setEliminando(false)}
+          onEliminado={onClose}
+        />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -611,6 +658,15 @@ function FormularioPrivado({
           >
             Cancelar
           </button>
+          {puedeEliminar && (
+            <button
+              type="button"
+              onClick={() => setEliminando(true)}
+              className="ml-auto text-sm text-red-700 transition-colors duration-150 ease-out hover:text-red-800"
+            >
+              Borrar concepto
+            </button>
+          )}
           {state?.error && <p className="text-sm text-red-700">{state.error}</p>}
         </div>
       </form>

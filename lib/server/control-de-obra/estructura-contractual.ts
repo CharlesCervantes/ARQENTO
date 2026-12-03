@@ -969,14 +969,29 @@ export async function cambiarEstatusConcepto(
 // ---------------------------------------------------------------------------
 
 async function evaluarEliminacionConcepto(conceptoId: string): Promise<boolean> {
-  const [asignaciones, avances, cortes, estimacionesCapa, requisiciones] = await Promise.all([
+  const [asignaciones, avances, cortes, estimacionesCapa, requisiciones, estimados] = await Promise.all([
     db.contratoConcepto.count({ where: { conceptoId } }),
     db.avanceConcepto.count({ where: { conceptoId } }),
     db.corteSemanalConcepto.count({ where: { conceptoId } }),
     db.estimacionClienteCapaConcepto.count({ where: { conceptoId } }),
     db.requisicion.count({ where: { conceptoContractualId: conceptoId } }),
+    // Estimado por capa (aunque sea 0): también es historial de la semana.
+    db.estimadoCapaConcepto.count({ where: { conceptoId } }),
   ]);
-  return asignaciones + avances + cortes + estimacionesCapa + requisiciones === 0;
+  return asignaciones + avances + cortes + estimacionesCapa + requisiciones + estimados === 0;
+}
+
+// Acumulado de un concepto (diciembre 2026, borrar desde Avance de obra
+// Priv.): avance capturado (aprobado o por aprobar), estimado por capa,
+// cortes de contratista o estimaciones emitidas. Con acumulado no se borra.
+async function tieneAcumulado(conceptoId: string): Promise<boolean> {
+  const [avances, estimados, cortes, emitidas] = await Promise.all([
+    db.avanceConcepto.count({ where: { conceptoId, cantidadEjecutada: { gt: 0 } } }),
+    db.estimadoCapaConcepto.count({ where: { conceptoId, cantidad: { gt: 0 } } }),
+    db.corteSemanalConcepto.count({ where: { conceptoId } }),
+    db.estimacionClienteCapaConcepto.count({ where: { conceptoId, cantidadEstaSemana: { gt: 0 } } }),
+  ]);
+  return avances + estimados + cortes + emitidas > 0;
 }
 
 // Decide y ejecuta, para UN Concepto ya cargado: borrado físico si no tiene
@@ -989,9 +1004,34 @@ async function resolverEliminacionConcepto(
   concepto: { id: string; [campo: string]: unknown },
   motivo: string
 ): Promise<"ELIMINADO" | "CANCELADO"> {
+  // Avance capturado (por aprobar o aprobado) en una semana que no se ha
+  // cerrado: si el concepto se cancelara, ese avance quedaría invisible y
+  // bloquearía el cierre (caso MISSISSIPPI, diciembre 2026). Primero hay que
+  // rechazarlo o quitarlo.
+  const { partida } = await tx.concepto.findUniqueOrThrow({ where: { id: concepto.id }, select: { partida: { select: { proyectoId: true } } } });
+  const enSemanaAbierta = await tx.avanceConcepto.findMany({
+    where: {
+      conceptoId: concepto.id,
+      cantidadEjecutada: { gt: 0 },
+      estatusAprobacion: { in: ["PENDIENTE", "APROBADO"] },
+      corteDetalle: null,
+      semana: { cierresSemana: { none: { proyectoId: partida.proyectoId, OR: [{ estatus: "CERRADA" }, { historicoImportado: true }] } } },
+    },
+    select: { semana: { select: { numero: true } } },
+  });
+  if (enSemanaAbierta.length > 0) {
+    const semanas = [...new Set(enSemanaAbierta.map((a) => a.semana.numero))].join(", ");
+    throw new ValidacionError(
+      `No se puede borrar "${String(concepto.descripcion ?? "")}": tiene avance capturado en la semana ${semanas}, que sigue abierta. Recházalo o quita la cantidad y guarda, y luego bórralo.`
+    );
+  }
+
   const puedeEliminar = await evaluarEliminacionConcepto(concepto.id);
 
   if (puedeEliminar) {
+    // Sin historial, sus filas en borradores de estimación (snapshot que se
+    // recalcula) solo pueden ser ceros: se quitan para poder borrarlo.
+    await tx.estimacionClienteConcepto.deleteMany({ where: { conceptoId: concepto.id } });
     await tx.concepto.delete({ where: { id: concepto.id } });
     await registrarAuditoriaTx(tx, {
       empresaId,
@@ -1022,10 +1062,14 @@ const MotivoSchema = z
   .trim()
   .min(1, "El motivo es obligatorio.");
 
+// `sinAcumulado` (Avance de obra Priv., diciembre 2026): con acumulado no se
+// borra ni se cancela; se rechaza. Desde Contrato General sigue el criterio
+// de siempre (con historial queda cancelado).
 export async function eliminarConcepto(
   usuario: UsuarioSesion,
   id: string,
-  motivoCrudo: unknown
+  motivoCrudo: unknown,
+  { sinAcumulado = false }: { sinAcumulado?: boolean } = {}
 ): Promise<{ resultado: "ELIMINADO" | "CANCELADO" }> {
   if (!puedeEliminarEstructuraContractual(usuario)) throw new SinPermisoError();
   if (!usuario.empresa) throw new SinPermisoError();
@@ -1038,6 +1082,13 @@ export async function eliminarConcepto(
   if (!concepto) throw new RegistroNoEncontradoError("El concepto");
   if (concepto.estatus === "CANCELADO") {
     throw new ValidacionError("Este concepto ya está cancelado.");
+  }
+  // Un concepto solo privado no existe para quien no tiene permiso privado.
+  if (concepto.soloPrivado && !puedeVerContratoGeneralPrivado(usuario)) throw new SinPermisoError();
+  if (sinAcumulado && (await tieneAcumulado(concepto.id))) {
+    throw new ValidacionError(
+      `No se puede borrar "${concepto.descripcion}": ya tiene avance acumulado (capturado, estimado, en un corte o en una estimación emitida).`
+    );
   }
 
   try {

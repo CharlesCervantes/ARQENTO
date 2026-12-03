@@ -490,9 +490,11 @@ function FilaConcepto({
   // privada; el de captura en las demás.
   // La columna «P.U. Contratista» muestra siempre el del contratista.
   const precioContratista = precioDeCaptura(concepto);
+  // Un solo privado «solo para cobrar» (sin P.U. de contratista, diciembre
+  // 2026) valoriza su avance con su P.U. privado: así el Monto sí se ve.
   const precio = filaPrivada
     ? (privado?.precioUnitarioPrivado ?? concepto.precioUnitarioContratista)
-    : precioContratista;
+    : (precioContratista ?? (concepto.soloPrivado ? (privado?.precioUnitarioPrivado ?? null) : null));
   const tienePrecio = precio !== null;
   const [modal, setModal] = useState<"operativo" | "privado" | null>(null);
   const [editandoImporte, setEditandoImporte] = useState(false);
@@ -589,7 +591,9 @@ function FilaConcepto({
             proyectoId={proyectoId}
             conceptoId={concepto.id}
             modo={modal}
-            puedeEliminar={modal === "operativo" && contrato.puedeEliminar && contrato.puedeEditarConcepto}
+            // En Priv. (diciembre 2026) también se borra desde el modal privado.
+            puedeEliminar={(modal === "operativo" || modoPrivado) && contrato.puedeEliminar && contrato.puedeEditarConcepto}
+            soloPrivado={concepto.soloPrivado}
             onClose={() => setModal(null)}
           />
         )}

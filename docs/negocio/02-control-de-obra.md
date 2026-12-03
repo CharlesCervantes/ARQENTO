@@ -119,6 +119,20 @@ no debe aparecer en el general.
   aprobado no genera corte y no impide cerrar la semana ni emitir la
   estimación. Su P.U. privado no puede quedar vacío (no hay de dónde
   heredarlo).
+- **Borrar desde Avance de obra Priv.** (diciembre 2026): al hacer clic en el
+  concepto, «Borrar concepto» con motivo obligatorio. Si el concepto también
+  está en el general, se avisa que se borra también de Avance de obra,
+  Contrato General y Cliente. Si ya tiene avance acumulado (capturado,
+  estimado, en un corte o en una estimación emitida) **no se deja borrar**.
+  Sin acumulado se borra por completo (o queda cancelado si tenía otro
+  historial, como un contratista asignado). Queda en bitácora con el motivo.
+- **Por cualquier camino** (Contrato General, Avance de obra o Priv.): un
+  concepto con avance capturado (por aprobar o aprobado) en una semana que
+  sigue abierta no se borra ni se cancela. Antes había que hacerlo a mano:
+  cancelado, ese avance quedaba invisible y bloqueaba el cierre (caso
+  MISSISSIPPI, diciembre 2026). Primero se rechaza o se quita la cantidad.
+- El concepto «solo para cobrar» calcula su **Monto** en Avance de obra Priv.
+  con su P.U. privado.
 
 ## Ciclo operativo semanal (lunes a sábado)
 
