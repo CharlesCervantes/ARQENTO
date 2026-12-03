@@ -18,12 +18,22 @@ export function empresaTieneModulo(
   moduloClave: string
 ): boolean {
   if (usuario.rol === "MASTER") return true; // rol de plataforma, cruza tenants
+  // Solo Personal de obra (diciembre 2026): ningún otro módulo existe para él.
+  if (esSoloPersonalObra(usuario) && moduloClave !== "personal_obra") return false;
   const override = usuario.empresa?.modulosOverride?.find(
     (em) => em.modulo.clave === moduloClave
   );
   if (override) return override.habilitado;
   const modulos = usuario.empresa?.plan?.modulos ?? [];
   return modulos.some((pm) => pm.modulo.clave === moduloClave);
+}
+
+/**
+ * Supervisor limitado al módulo Personal de obra (diciembre 2026). Solo tiene
+ * efecto con rol SUPERVISOR; para cualquier otro rol la marca no hace nada.
+ */
+export function esSoloPersonalObra(usuario: UsuarioSesion): boolean {
+  return usuario.rol === "SUPERVISOR" && usuario.soloPersonalObra === true;
 }
 
 export function esMaster(usuario: UsuarioSesion): boolean {
@@ -375,7 +385,7 @@ export function puedeRegistrarMovimientoFinancieroClienteOperativo(usuario: Usua
  * incluido). 04-modulo-control-de-obra.md, sección "Gastos de Obra".
  */
 export function puedeCapturarGastos(usuario: UsuarioSesion): boolean {
-  return puedeReportarAvance(usuario);
+  return puedeReportarAvance(usuario) && !esSoloPersonalObra(usuario);
 }
 
 /**
@@ -597,12 +607,14 @@ export function puedeVerPersonalObra(usuario: UsuarioSesion): boolean {
  * Director. La foto (avatar) no es reservada: el Supervisor la ve en sus obras.
  */
 export function puedeVerDatosReservadosPersonal(usuario: UsuarioSesion): boolean {
-  return puedeVerPersonalObra(usuario) && (usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR");
+  // Solo Personal de obra (diciembre 2026): expediente completo, siempre
+  // limitado a los trabajadores de sus obras (filtroTrabajadoresVisibles).
+  return puedeVerPersonalObra(usuario) && (usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR" || esSoloPersonalObra(usuario));
 }
 
-/** Confirmar que la baja IMSS se realizó: solo Administrador y Director. */
+/** Confirmar que la baja IMSS se realizó: Administrador, Director y Solo Personal de obra (de sus obras). */
 export function puedeConfirmarBajaImss(usuario: UsuarioSesion): boolean {
-  return puedeVerPersonalObra(usuario) && (usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR");
+  return puedeVerPersonalObra(usuario) && (usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR" || esSoloPersonalObra(usuario));
 }
 
 export function puedeGestionarAdministracionInterna(usuario: UsuarioSesion): boolean {

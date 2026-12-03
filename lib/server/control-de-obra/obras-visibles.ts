@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import type { UsuarioSesion } from "@/lib/server/session";
+import { esSoloPersonalObra } from "@/lib/server/permisos";
 
 // Alcance por obra del Supervisor (noviembre 2026). Único punto que decide qué
 // obras ve: toda lectura o escritura por obra, o por id de algo de la obra,
@@ -11,8 +12,20 @@ export function limitadoASusObras(usuario: UsuarioSesion): boolean {
   return usuario.rol === "SUPERVISOR";
 }
 
-/** Filtro de Proyecto. Gastos de Empresa (OFICINA) no es una obra asignable. */
+/**
+ * Filtro de Proyecto. Gastos de Empresa (OFICINA) no es una obra asignable.
+ * Un usuario Solo Personal de obra no ve ninguna obra fuera de ese módulo
+ * (diciembre 2026): así Proyectos, Gastos, avance, órdenes y requisiciones no
+ * existen para él también en el servidor, aunque llegue por un enlace directo.
+ */
 export function filtroObrasVisibles(usuario: UsuarioSesion): Prisma.ProyectoWhereInput {
+  if (!limitadoASusObras(usuario)) return {};
+  if (esSoloPersonalObra(usuario)) return { id: { in: [] } };
+  return filtroObrasAsignadas(usuario);
+}
+
+/** Obras asignadas al Supervisor (accesos_obra). Base de Personal de obra. */
+export function filtroObrasAsignadas(usuario: UsuarioSesion): Prisma.ProyectoWhereInput {
   if (!limitadoASusObras(usuario)) return {};
   return { tipo: { not: "OFICINA" }, accesosObra: { some: { usuarioId: usuario.id } } };
 }
