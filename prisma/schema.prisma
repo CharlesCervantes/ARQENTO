@@ -520,6 +520,10 @@ enum OrigenMovimientoSemanal {
   // siguiente (diciembre 2026). Siempre lleva movimientoOrigenSaldoId: nunca
   // es una obligación nueva, es la continuación de la original.
   SALDO_TRASLADADO
+  // Nómina (diciembre 2026): pago fijo a una persona de Personal /
+  // Administración que genera un GastoRecurrente de categoría Nómina en una
+  // obra. Nace aprobado y Pendiente de pago; no es un gasto de la obra.
+  NOMINA
 }
 
 // Qué pasó al liquidar con «Monto pagado» (diciembre 2026). null en los
@@ -795,10 +799,11 @@ model Beneficiario {
   // cualquier selector de beneficiarios (ej. "¿Quién pagó?" en Gastos) —
   // el historial (GastoObra.pagadorBeneficiarioId, BeneficiarioProyecto,
   // etc.) nunca se reescribe (beneficiarios duplicados, agosto 2026).
-  mismaPersonaQue   Beneficiario?    @relation("BeneficiarioMismaPersona", fields: [mismaPersonaQueId], references: [id])
-  mismaPersonaQueId String?
-  alias             Beneficiario[]   @relation("BeneficiarioMismaPersona")
-  recibosPersonal   ReciboPersonal[]
+  mismaPersonaQue    Beneficiario?     @relation("BeneficiarioMismaPersona", fields: [mismaPersonaQueId], references: [id])
+  mismaPersonaQueId  String?
+  alias              Beneficiario[]    @relation("BeneficiarioMismaPersona")
+  recibosPersonal    ReciboPersonal[]
+  nominasRecurrentes GastoRecurrente[] @relation("GastoRecurrentePersona")
 
   // Destino de FK compuesta (id, empresaId) de compras comerciales (B4):
   // garantiza en la base que el proveedor sea de la misma Empresa.
@@ -1037,6 +1042,10 @@ model MovimientoSemanal {
   pagoManualCoincidenteId         String?
   coincidenciasAutomaticas        MovimientoSemanal[]           @relation("CoincidenciaPagoManual")
   coincidenciaRevisada            Boolean                       @default(false)
+
+  // Nómina que generó este pago (origen NOMINA, diciembre 2026).
+  gastoRecurrente   GastoRecurrente? @relation(fields: [gastoRecurrenteId], references: [id])
+  gastoRecurrenteId String?
 
   enviadoPor    Usuario  @relation("MovimientosEnviados", fields: [enviadoPorId], references: [id])
   enviadoPorId  String
@@ -2666,6 +2675,12 @@ model GastoRecurrente {
   pagador               Beneficiario? @relation(fields: [pagadorBeneficiarioId], references: [id])
   pagadorBeneficiarioId String?
 
+  // Nómina (diciembre 2026): persona de Personal / Administración a la que se
+  // le paga. Con persona, cada periodo genera un pago (MovimientoSemanal
+  // NOMINA) en lugar de un GastoObra.
+  persona               Beneficiario? @relation("GastoRecurrentePersona", fields: [personaBeneficiarioId], references: [id])
+  personaBeneficiarioId String?
+
   fechaInicio DateTime
   activo      Boolean  @default(true)
 
@@ -2676,8 +2691,10 @@ model GastoRecurrente {
   updatedAt DateTime @updatedAt
 
   ocurrencias GastoObra[]
+  pagosNomina MovimientoSemanal[]
 
   @@index([empresaId, proyectoId])
+  @@index([personaBeneficiarioId])
   @@index([pagadorBeneficiarioId])
   @@map("gastos_recurrentes")
 }

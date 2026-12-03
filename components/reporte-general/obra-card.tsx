@@ -228,6 +228,7 @@ const ORIGEN_LABEL: Record<string, string> = {
   MANUAL: "Manual",
   ADMINISTRACION_INTERNA: "Administración interna",
   SALDO_TRASLADADO: "Saldo trasladado",
+  NOMINA: "Nómina",
 };
 
 // Pago de una semana anterior que sigue sin hacerse (diciembre 2026): se ve

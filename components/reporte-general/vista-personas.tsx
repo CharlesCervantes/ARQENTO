@@ -14,6 +14,7 @@ const TIPO_PAGO: Record<string, string> = {
   MANUAL: "Pago manual",
   ADMINISTRACION_INTERNA: "Administración interna",
   SALDO_TRASLADADO: "Saldo trasladado",
+  NOMINA: "Nómina",
 };
 
 // Vista «Por persona» (rediseño, diciembre 2026): todo lo que se le paga a

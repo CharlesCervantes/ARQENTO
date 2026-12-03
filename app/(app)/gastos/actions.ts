@@ -161,6 +161,7 @@ export async function crearGastoRecurrenteAction(
       frecuencia: formData.get("frecuencia"),
       montoFijo: opcional(formData.get("montoFijo")),
       pagadorBeneficiarioId: opcional(formData.get("pagadorBeneficiarioId")),
+      personaBeneficiarioId: opcional(formData.get("personaBeneficiarioId")),
       fechaInicio: formData.get("fechaInicio"),
     });
   } catch (error) {
@@ -184,6 +185,7 @@ export async function editarGastoRecurrenteAction(
       frecuencia: formData.get("frecuencia"),
       montoFijo: opcional(formData.get("montoFijo")),
       pagadorBeneficiarioId: opcional(formData.get("pagadorBeneficiarioId")),
+      personaBeneficiarioId: opcional(formData.get("personaBeneficiarioId")),
       fechaInicio: formData.get("fechaInicio"),
     });
   } catch (error) {

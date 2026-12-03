@@ -196,6 +196,15 @@ Recibo por persona y semana para quien es Personal / Administración (beneficiar
 - Folio de la misma serie que los recibos de contratistas (`REC-…`). Lo generan los mismos roles que los recibos de contratistas, salvo el Supervisor, que no ve los pagos de otras personas.
 - Tabla `recibos_personal` (migración `20261216090000_recibo_personal`).
 
+### 2.6.4 Nómina desde Gastos recurrentes (diciembre 2026)
+
+Para pagar a una persona un monto fijo cada periodo (caso real: practicante en MISSISSIPPI, $1,500 cada viernes).
+
+- En **Gastos → Gastos recurrentes**, con destino una obra, categoría **Nómina** pide **la persona** (solo Personal / Administración, activa; si no aparece, se da de alta en Catálogos → Personal / Administración) y un **monto fijo**. No lleva «quién paga».
+- Cada periodo (semanal, quincenal o mensual) se genera un **pago a la persona** en el Reporte General de esa obra: origen «Nómina», **aprobado y Pendiente de pago** (confirmado). Sale en la sección de administración de la obra y en la vista Por persona, con su recibo de Personal / Administración. **No es un gasto de la obra ni se cobra al cliente** (confirmado).
+- El primer pago es la **semana que contiene la fecha de inicio** (empezar el viernes paga esa misma semana). No se duplica: uno por nómina y periodo. Editar o desactivar la nómina no toca los pagos ya generados.
+- En Gastos de Empresa, la categoría Nómina sigue siendo un gasto de la empresa sin persona, como antes.
+
 ### 2.7 Comentarios (separado del monto)
 
 Hilo de notas libres, ligado a un movimiento semanal. Cualquier usuario autorizado

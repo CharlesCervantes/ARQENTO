@@ -47,6 +47,7 @@ const ORIGEN: Record<string, string> = {
   ORDEN_COMPRA: "Orden de compra",
   MANUAL: "Pago",
   SALDO_TRASLADADO: "Saldo trasladado",
+  NOMINA: "Nómina",
 };
 
 function requerirGenerar(usuario: UsuarioSesion): string {
