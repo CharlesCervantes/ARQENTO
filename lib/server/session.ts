@@ -69,6 +69,8 @@ async function cargarUsuarioPorToken(token: string) {
           // resto de la sesión): desmarcar a un vendedor surte efecto en su
           // siguiente petición, sin esperar a que vuelva a iniciar sesión.
           vendedorComercial: true,
+          // Solo Personal de obra (diciembre 2026), fresco en cada request.
+          soloPersonalObra: true,
           empresa: {
             select: {
               id: true,

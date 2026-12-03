@@ -142,3 +142,13 @@ Asignar, retirar, confirmar y cargar documentos bloquean la fila del trabajador 
   - Ensayo del 1-dic-2026 en una copia del respaldo de producción (79 migraciones, igual a producción tras el 30-nov): las dos migraciones son solo aditivas (3 tablas nuevas vacías, 1 tipo y 1 módulo habilitado para Grupo Conkuali); no cambió ninguna fila existente.
   - Mientras la versión anterior siga publicada con las migraciones ya aplicadas, todo funciona igual, pero el menú de Grupo Conkuali muestra «Personal de obra · Próximamente» (sin enlace), porque esa versión no conoce el módulo. Desaparece al publicar la nueva; conviene migrar y publicar seguidos.
 - Vincular un trabajador con un beneficiario (pagos) si se decide más adelante.
+
+## Usuario «Solo Personal de obra» (diciembre 2026)
+
+Para quien solo lleva Personal de obra (caso real: practicante que lleva la plantilla de MISSISSIPPI). Es un usuario **Supervisor** con la marca **Solo Personal de obra**, que un Administrador o Director activa en **Proyectos → Accesos de supervisores**, junto con sus obras.
+
+- Solo ve el módulo **Personal de obra** (y su perfil). Al entrar lo lleva directo ahí.
+- Proyectos, Gastos, Reporte General, Inicio, órdenes de compra y requisiciones **no existen para él**, también en el servidor: aunque llegue por un enlace directo a una de sus obras, responde como si no existiera.
+- En Personal de obra trabaja solo en **sus obras marcadas**: registra, asigna y retira; ve y captura el **expediente completo** (NSS, CURP, INE, CSF, comprobante, contrato) y **confirma bajas IMSS**, siempre solo de los trabajadores de sus obras (confirmado).
+- Un Supervisor sin la marca no cambia: sin datos reservados ni confirmación de bajas.
+- Activar o quitar la marca queda en bitácora. Columna `usuarios.soloPersonalObra` (migración `20261218090000_usuario_solo_personal_obra`).

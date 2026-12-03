@@ -11,7 +11,11 @@ const ESTATUS: Record<string, string> = { PAUSADO: "Pausada", CERRADO: "Cerrada"
 export function AccesosSupervisorForm({ supervisor, obras }: { supervisor: SupervisorConAccesos; obras: ObraAsignable[] }) {
   const [state, action, pendiente] = useActionState<AccesosFormState, FormData>(guardarAccesosAction.bind(null, supervisor.id), undefined);
   const [marcadas, setMarcadas] = useState(() => new Set(supervisor.obraIds));
-  const sinCambios = marcadas.size === supervisor.obraIds.length && supervisor.obraIds.every((id) => marcadas.has(id));
+  const [soloPersonal, setSoloPersonal] = useState(supervisor.soloPersonalObra);
+  const sinCambios =
+    soloPersonal === supervisor.soloPersonalObra &&
+    marcadas.size === supervisor.obraIds.length &&
+    supervisor.obraIds.every((id) => marcadas.has(id));
   const alternar = (id: string) =>
     setMarcadas((m) => {
       const n = new Set(m);
@@ -39,6 +43,24 @@ export function AccesosSupervisorForm({ supervisor, obras }: { supervisor: Super
             </button>
           </div>
         </div>
+        {/* Solo Personal de obra (diciembre 2026). */}
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--border)] bg-black/[0.02] px-3 py-2.5 text-sm">
+          <input
+            type="checkbox"
+            name="soloPersonalObra"
+            value="1"
+            checked={soloPersonal}
+            onChange={(e) => setSoloPersonal(e.target.checked)}
+            className="mt-0.5"
+          />
+          <span>
+            <span className="font-medium text-[var(--foreground)]">Solo Personal de obra</span>
+            <span className="block text-xs text-[var(--muted)]">
+              Solo ve el módulo Personal de obra, en las obras marcadas abajo, con expediente completo (NSS, CURP,
+              documentos) y confirmación de bajas IMSS. No ve Proyectos, Gastos ni Reporte General.
+            </span>
+          </span>
+        </label>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {obras.map((o) => (
             <label key={o.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm">

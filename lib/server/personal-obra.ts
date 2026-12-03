@@ -8,7 +8,7 @@ import { puedeConfirmarBajaImss, puedeVerDatosReservadosPersonal, puedeVerPerson
 import type { UsuarioSesion } from "@/lib/server/session";
 import { SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
-import { filtroObrasVisibles, limitadoASusObras } from "@/lib/server/control-de-obra/obras-visibles";
+import { filtroObrasAsignadas as filtroObrasVisibles, limitadoASusObras } from "@/lib/server/control-de-obra/obras-visibles";
 import { hoyNegocio, normalizarFecha } from "@/lib/comercializacion/fechas";
 import { tipoArchivoDetectado } from "@/lib/contabilidad/tipo-archivo";
 import {
@@ -519,7 +519,8 @@ export async function confirmarBajaImss(usuario: UsuarioSesion, bajaId: string, 
   const fecha = normalizarFecha(fechaEfectiva);
   if (!fecha) throw new ValidacionError("Indica la fecha efectiva de la baja.");
   if (fecha > hoyNegocio()) throw new ValidacionError("La fecha efectiva no puede ser posterior a hoy.");
-  const baja = await db.bajaImss.findFirst({ where: { id: bajaId, empresaId }, select: { trabajadorId: true } });
+  // Solo bajas de trabajadores que el usuario ve (sus obras, si está limitado).
+  const baja = await db.bajaImss.findFirst({ where: { id: bajaId, empresaId, trabajador: filtroTrabajadoresVisibles(usuario) }, select: { trabajadorId: true } });
   if (!baja) throw new RegistroNoEncontradoError("La baja");
   await db.$transaction(async (tx) => {
     await bloquearTrabajador(tx, empresaId, baja.trabajadorId);

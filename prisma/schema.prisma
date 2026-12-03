@@ -400,6 +400,13 @@ model Usuario {
   // Director de SU Empresa. Default false: nadie queda marcado al migrar.
   vendedorComercial Boolean @default(false)
 
+  // Solo Personal de obra (diciembre 2026): un Supervisor marcado así solo usa
+  // el módulo Personal de obra, en sus obras asignadas (accesos_obra), con
+  // expediente completo y confirmación de bajas IMSS de esas obras. Todo lo
+  // demás (Proyectos, Gastos, Reporte General…) no existe para él, también en
+  // el servidor. Lo activa un Administrador o Director. Default false.
+  soloPersonalObra Boolean @default(false)
+
   productosComercialesCreados       ProductoComercial[]       @relation("ProductoComercialCreado")
   productosComercialesActualizados  ProductoComercial[]       @relation("ProductoComercialActualizado")
   clientesComercialesCreados        ClienteComercial[]        @relation("ClienteComercialCreado")
