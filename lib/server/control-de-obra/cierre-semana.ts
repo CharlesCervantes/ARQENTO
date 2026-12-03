@@ -113,6 +113,12 @@ function importeLinea(linea: LineaAvanceParaCierre): number {
 
 // `estatus`: lo aprobado (cierre y resumen) o lo capturado por aprobar (solo
 // para el resumen, «por aprobar» por contratista; diciembre 2026).
+const SOLO_COBRO_SIN_CONTRATISTA = {
+  soloPrivado: true,
+  asignaciones: { none: {} },
+  OR: [{ precioUnitarioContratista: null }, { precioUnitarioContratista: 0 }],
+} satisfies Prisma.ConceptoWhereInput;
+
 async function obtenerLineasAvanceAprobado(
   cliente: Cliente,
   proyectoId: string,
@@ -124,7 +130,10 @@ async function obtenerLineasAvanceAprobado(
       semanaId,
       cantidadEjecutada: { gt: 0 },
       estatusAprobacion: estatus,
-      concepto: { partida: { proyectoId } },
+      // Un concepto solo privado sin P.U. de contratista (vacío o 0) y sin
+      // asignar existe solo para cobrarle al cliente: no se le paga a nadie,
+      // así que no genera corte ni bloquea el cierre (diciembre 2026).
+      concepto: { partida: { proyectoId }, NOT: SOLO_COBRO_SIN_CONTRATISTA },
     },
     select: {
       id: true,

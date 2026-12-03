@@ -891,6 +891,11 @@ export async function editarPUPrivado(usuario: UsuarioSesion, id: string, valorC
   const anterior = await db.concepto.findFirst({ where: { id, partida: { proyecto: { empresaId } } } });
   if (!anterior) throw new RegistroNoEncontradoError("El concepto");
   const valor = PUPrivadoSchema.parse(valorCrudo === "" || valorCrudo === undefined ? null : valorCrudo);
+  // Un concepto solo privado sin P.U. de contratista no tiene de dónde
+  // heredar: su P.U. privado es su único precio.
+  if (valor === null && anterior.soloPrivado && !(Number(anterior.precioUnitarioContratista ?? 0) > 0)) {
+    throw new ValidacionError("Este concepto no tiene P.U. de contratista: su P.U. privado no puede quedar vacío.");
+  }
   const data = { precioUnitarioContratistaPrivado: valor };
   if (!huboCambios(anterior, data)) return anterior;
   const concepto = await db.concepto.update({ where: { id }, data });
