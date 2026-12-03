@@ -13,7 +13,7 @@ import {
 import { liquidarMovimiento } from "@/lib/server/reporte-general/liquidar";
 import { obtenerReporteSemana } from "@/lib/server/reporte-general/queries";
 import { obtenerResumenFinancieroContratistas } from "@/lib/server/control-de-obra/recibos";
-import { cerrarSemana } from "@/lib/server/control-de-obra/cierre-semana";
+import { cerrarSemana, reabrirSemana } from "@/lib/server/control-de-obra/cierre-semana";
 import { emitirEstimacion } from "@/lib/server/control-de-obra/estimacion-cliente";
 import { guardarAvanceSemanal, cambiarEstatusAprobacionAvance } from "@/lib/server/control-de-obra/avance";
 import { asignarConcepto, crearContratoContratista } from "@/lib/server/control-de-obra/estructura-contractual";
@@ -159,12 +159,19 @@ describe("Pagos de administración interna", () => {
     await configurar([[ANDRES, "28.5"], [CHARLES, "6.5"]]);
     assert.equal((await pagosAI()).length, 0, "configurar sin estimación emitida no crea pagos");
 
-    // Cerrar la semana (estimación en borrador) y abrir el Reporte General no crean pagos.
+    // Cerrar la semana (diciembre 2026) ya manda la administración al Reporte
+    // General, con la General en borrador como base preliminar.
     await guardarAvanceSemanal(admin, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: C, cantidadEjecutada: 500 }] });
     await cambiarEstatusAprobacionAvance(admin, C, SEMANA, "APROBADO");
     await cerrarSemana(admin, PROYECTO, SEMANA);
-    await obra(SEMANA);
-    assert.equal((await pagosAI()).length, 0);
+    const preliminares = await pagosAI(SEMANA);
+    assert.deepEqual(preliminares.map((m) => [m.beneficiarioProyecto.beneficiarioId, importe(m), m.estatusPago]), [
+      [ANDRES, 2850, "PENDIENTE_PAGO"],
+      [CHARLES, 650, "PENDIENTE_PAGO"],
+    ]);
+    assert.equal((preliminares[0].estimacionesOrigen as { tipo: string }[])[0].tipo, "PRELIMINAR");
+    const enReporte = (await obra(SEMANA)).administracion.find((f) => f.origen === "ADMINISTRACION_INTERNA")!;
+    assert.equal(enReporte.administracionInterna!.estimaciones[0].preliminar, true);
 
     const capas = await db.estimacionClienteCapa.findMany({ where: { estimacionCliente: { proyectoId: PROYECTO, semanaId: SEMANA } } });
     await emitirEstimacion(admin, capas.find((c) => c.capa === "OPERATIVO")!.id, false);
@@ -338,6 +345,36 @@ describe("Pagos de administración interna", () => {
     await configurar([[ANDRES, "28.5"]]);
     assert.equal((await pagosAI()).length, 0);
     assert.equal((await sincronizar(SEMANA)).importadasSinBase, 1);
+  });
+
+  test("al cierre: reabrir y volver a cerrar recalcula la administración preliminar (sin pagos)", async () => {
+    await configurar([[ANDRES, "28.5"], [CHARLES, "6.5"]]);
+    await guardarAvanceSemanal(admin, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: C, cantidadEjecutada: 500 }] });
+    await cambiarEstatusAprobacionAvance(admin, C, SEMANA, "APROBADO");
+    await cerrarSemana(admin, PROYECTO, SEMANA);
+    assert.deepEqual((await pagosAI(SEMANA)).map(importe), [2850, 650]);
+    await reabrirSemana(admin, PROYECTO, SEMANA, "Corregir avance");
+    assert.deepEqual((await pagosAI(SEMANA)).map(importe), [2850, 650], "reabrir no cambia nada hasta volver a cerrar");
+    await guardarAvanceSemanal(admin, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: C, cantidadEjecutada: 400 }] });
+    await cambiarEstatusAprobacionAvance(admin, C, SEMANA, "APROBADO");
+    await cerrarSemana(admin, PROYECTO, SEMANA);
+    // 400 × $100 = $40,000 + 20 % = $8,000 de administración.
+    assert.deepEqual((await pagosAI(SEMANA)).map(importe), [2280, 520]);
+  });
+
+  test("al cierre: una obra sin reparto configurado no genera administración", async () => {
+    await guardarAvanceSemanal(admin, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: C, cantidadEjecutada: 500 }] });
+    await cambiarEstatusAprobacionAvance(admin, C, SEMANA, "APROBADO");
+    await cerrarSemana(admin, PROYECTO, SEMANA);
+    assert.equal((await pagosAI()).length, 0);
+  });
+
+  test("configurar el reparto después de cerrar (arranque desde la semana 49) genera la administración preliminar", async () => {
+    await guardarAvanceSemanal(admin, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: C, cantidadEjecutada: 500 }] });
+    await cambiarEstatusAprobacionAvance(admin, C, SEMANA, "APROBADO");
+    await cerrarSemana(admin, PROYECTO, SEMANA);
+    await configurar([[ANDRES, "28.5"]]);
+    assert.deepEqual((await pagosAI(SEMANA)).map(importe), [2850]);
   });
 });
 

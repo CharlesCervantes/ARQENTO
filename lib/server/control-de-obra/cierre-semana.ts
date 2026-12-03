@@ -784,6 +784,13 @@ export async function cerrarSemana(
           semana
         );
 
+        // Administración interna (diciembre 2026): igual que los cortes de
+        // contratistas, al cerrar la semana se va al Reporte General para
+        // pagarse. Base preliminar (la General en borrador) hasta emitir; al
+        // volver a cerrar tras reabrir, se recalcula.
+        const { sincronizarAdministracionInternaSemanaTx } = await import("@/lib/server/reporte-general/administracion-interna");
+        await sincronizarAdministracionInternaSemanaTx(tx, { empresaId, usuarioId: usuario.id }, proyectoId, semanaId);
+
         return {
           yaEstabaCerrada: false,
           cortesGenerados,

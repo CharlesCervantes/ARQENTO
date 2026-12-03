@@ -120,6 +120,19 @@ export function AdministracionInternaCampos({ datos }: { datos: AdministracionIn
         ))}
       </div>
 
+      {/* Un porcentaje menor a 1 % casi siempre es una fracción mal capturada
+          (0.285 en lugar de 28.5; caso real, diciembre 2026). Solo avisa. */}
+      {participantes.some((p) => Number.isFinite(p.porcentaje) && p.porcentaje > 0 && p.porcentaje < 1) && (
+        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+          Hay un porcentaje menor a 1 %:{" "}
+          {participantes
+            .filter((p) => p.porcentaje > 0 && p.porcentaje < 1)
+            .map((p) => `${formatoPorcentaje(p.porcentaje)} (¿quisiste decir ${formatoPorcentaje(p.porcentaje * 100)}?)`)
+            .join(", ")}
+          . Escribe el porcentaje, no la fracción: 28.5 para 28.5 %.
+        </p>
+      )}
+
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"

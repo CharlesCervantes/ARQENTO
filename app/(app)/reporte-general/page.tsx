@@ -21,8 +21,12 @@ import { ResumenSemana } from "@/components/reporte-general/resumen-semana";
 import { NavegacionSemana } from "@/components/reporte-general/navegacion-semana";
 import { FiltrosProyectos } from "@/components/reporte-general/filtros-proyectos";
 import { TablaProyectosHeader } from "@/components/reporte-general/tabla-proyectos-header";
+import { GRID_PROYECTOS, ANCHO_MINIMO_TABLA } from "@/components/reporte-general/grid-proyectos";
+import { VistaPersonas } from "@/components/reporte-general/vista-personas";
+import { agruparObra, agruparPorPersona, coincideTexto, desgloseObra, filasPago, importeFila, sumarDesgloses } from "@/lib/reporte-general/grupos";
+import { cn } from "@/lib/cn";
+import { formatMoney } from "@/lib/dinero";
 import { ObraCard } from "@/components/reporte-general/obra-card";
-import { GastosEmpresaCard } from "@/components/reporte-general/gastos-empresa-card";
 import { Card } from "@/components/ui/card";
 import type { EstatusPago } from "@/lib/generated/prisma/enums";
 
@@ -59,6 +63,7 @@ export default async function ReporteGeneralPage(
   const estadoParam =
     typeof searchParams.estado === "string" ? searchParams.estado : "todos";
   const qParam = typeof searchParams.q === "string" ? searchParams.q : "";
+  const vistaParam = typeof searchParams.vista === "string" ? searchParams.vista : "obra";
 
   const semana = await obtenerOCrearSemana(
     usuario.empresa.id,
@@ -109,14 +114,20 @@ export default async function ReporteGeneralPage(
   // transversal, septiembre 2026).
   const todasLasObras = reporteCompleto.filter((o) => o.proyecto.tipo !== "OFICINA");
 
-  const totalEntreSemana = todasLasObras.reduce((t, o) => t + o.totalEntreSemana, 0);
-  const totalFinSemana = todasLasObras.reduce((t, o) => t + o.totalFinSemana, 0);
+  const totalProyectos = todasLasObras.reduce((t, o) => t + o.totalSemana, 0);
   const pendienteDePago = todasLasObras.reduce((t, o) => t + o.pendienteSemana, 0);
   const pendienteAnteriores = todasLasObras.reduce((t, o) => t + o.pendienteAnteriores, 0);
+  const desgloseTotal = sumarDesgloses(todasLasObras.map(desgloseObra));
+  const obrasConPagos = todasLasObras.filter((o) => o.totalSemana > 0);
+  const pagosSemana = todasLasObras.reduce(
+    (t, o) => t + filasPago(o).filter((f) => f.deSemana === null && f.estatusAprobacion === "APROBADO" && importeFila(f) > 0).length,
+    0
+  );
+  const conAnteriores = todasLasObras.filter((o) => o.pendienteAnteriores > 0);
+  const pagosAnteriores = conAnteriores.reduce((t, o) => t + agruparObra(o).anteriores.length, 0);
+  const detalleAnteriores = `${pagosAnteriores} pago${pagosAnteriores === 1 ? "" : "s"} · ${conAnteriores.map((o) => o.proyecto.nombre).join(", ")}`;
 
-  const totalProyectos = todasLasObras.reduce((t, o) => t + o.totalSemana, 0);
-  const totalGastosEmpresa = resumenGastosEmpresa?.total ?? 0;
-
+  const vista = vistaParam === "persona" ? "persona" : "obra";
   const estatusFiltro = ESTADO_A_ESTATUS[estadoParam];
   const obrasFiltradas = todasLasObras.filter((obra) => {
     if (qParam && !obraCoincideBusqueda(obra, qParam)) return false;
@@ -131,6 +142,15 @@ export default async function ReporteGeneralPage(
   const sinMovimientos = estatusFiltro
     ? []
     : obrasFiltradas.filter((o) => o.totalSemana === 0 && o.pendienteAnteriores === 0);
+  const desgloseVisible = sumarDesgloses(conMovimientos.map(desgloseObra));
+  const totalVisible = conMovimientos.reduce((t, o) => t + o.totalSemana, 0);
+  const pendienteVisible = conMovimientos.reduce((t, o) => t + o.pendienteSemana, 0);
+
+  // Vista por persona: con un filtro de estado, solo los pagos en ese estado.
+  const personas = agruparPorPersona(conMovimientos)
+    .map((p) => (estatusFiltro ? { ...p, pagos: p.pagos.filter((f) => f.estatusPago === estatusFiltro) } : p))
+    .filter((p) => p.pagos.length > 0)
+    .filter((p) => !qParam || coincideTexto(p.nombre, qParam) || p.pagos.some((f) => coincideTexto(f.obra.nombre, qParam)));
 
   const puedeLiquidar = puedeLiquidarPagos(usuario);
   const puedeVerRecibos = puedeVerRecibosFinancieros(usuario);
@@ -138,40 +158,34 @@ export default async function ReporteGeneralPage(
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-[var(--foreground)]">
-          Reporte General
-        </h1>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          Control y planeación semanal de pagos · {formatearRangoSemana(semana)}
-        </p>
-      </div>
-
-      {resumenGastosEmpresa && (
-        <GastosEmpresaCard
-          totalProyectos={totalProyectos}
-          resumen={resumenGastosEmpresa}
-          totalGeneral={totalProyectos + totalGastosEmpresa}
-        />
-      )}
-
-      <ResumenSemana
-        totalEntreSemana={totalEntreSemana}
-        totalFinSemana={totalFinSemana}
-        pendienteDePago={pendienteDePago}
-        pendienteAnteriores={pendienteAnteriores}
-      />
-
-      <div className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-[28px] leading-tight font-bold tracking-tight text-[var(--foreground)]">Reporte General</h1>
+          <p className="mt-1 text-sm text-[var(--muted)]">Pagos de la semana por obra: contratistas, administración y gastos</p>
+        </div>
         <NavegacionSemana
           etiquetaSemana={`Semana ${semana.numero}`}
+          rango={formatearRangoSemana(semana).replace(/^Semana \d+ · /, "")}
           fechaAnteriorParametro={fechaAParametro(fechaAnterior)}
           fechaSiguienteParametro={fechaAParametro(fechaSiguiente)}
           estado={estadoParam}
           q={qParam}
+          vista={vista}
         />
-        <FiltrosProyectos estadoActivo={estadoParam} fecha={fechaParam} q={qParam} />
       </div>
+
+      <ResumenSemana
+        total={totalProyectos}
+        pendiente={pendienteDePago}
+        desglose={desgloseTotal}
+        obras={obrasConPagos.length}
+        pagos={pagosSemana}
+        pendienteAnteriores={pendienteAnteriores}
+        detalleAnteriores={detalleAnteriores}
+        gastosEmpresa={resumenGastosEmpresa}
+      />
+
+      <FiltrosProyectos estadoActivo={estadoParam} vistaActiva={vista} fecha={fechaParam} q={qParam} />
 
       {todasLasObras.length === 0 ? (
         <Card className="p-6 text-sm text-[var(--muted)]">
@@ -181,20 +195,30 @@ export default async function ReporteGeneralPage(
         <Card className="p-6 text-sm text-[var(--muted)]">
           Ningún proyecto coincide con el filtro o la búsqueda actual.
         </Card>
+      ) : vista === "persona" ? (
+        <VistaPersonas personas={personas} puedeLiquidar={puedeLiquidar} />
       ) : (
         <div className="space-y-6">
           {conMovimientos.length > 0 && (
-            <section className="space-y-2">
-              <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-                Con movimientos esta semana
-              </h2>
-              <TablaProyectosHeader />
-              <div className="space-y-2">
-                {conMovimientos.map((obra, i) => (
-                  <ObraCard key={obra.proyecto.id} obra={obra} index={i} puedeLiquidar={puedeLiquidar} puedeVerRecibos={puedeVerRecibos} puedeGenerarRecibos={puedeGenerarRecibos} />
-                ))}
+            <Card className="overflow-hidden p-0">
+              <div className="overflow-x-auto">
+                <div className={ANCHO_MINIMO_TABLA}>
+                  <TablaProyectosHeader />
+                  {conMovimientos.map((obra, i) => (
+                    <ObraCard key={obra.proyecto.id} obra={obra} index={i} puedeLiquidar={puedeLiquidar} puedeVerRecibos={puedeVerRecibos} puedeGenerarRecibos={puedeGenerarRecibos} />
+                  ))}
+                  <div className={cn(GRID_PROYECTOS, "border-t border-[var(--border)] bg-black/[0.02] px-6 py-4 font-bold")}>
+                    <span className="text-sm text-[var(--foreground)]">Total semana {semana.numero}</span>
+                    <span className="text-right text-sm tabular-nums">{formatMoney(desgloseVisible.contratistas)}</span>
+                    <span className="text-right text-sm tabular-nums">{formatMoney(desgloseVisible.administracionInterna + desgloseVisible.administracionOtros)}</span>
+                    <span className="text-right text-sm tabular-nums">{formatMoney(desgloseVisible.gastos)}</span>
+                    <span className="text-right text-base tabular-nums">{formatMoney(totalVisible)}</span>
+                    <span className={cn("text-right text-sm tabular-nums", pendienteVisible > 0 && "text-red-700")}>{formatMoney(pendienteVisible)}</span>
+                    <span />
+                  </div>
+                </div>
               </div>
-            </section>
+            </Card>
           )}
 
           {sinMovimientos.length > 0 && (
@@ -204,18 +228,23 @@ export default async function ReporteGeneralPage(
                   viewBox="0 0 20 20"
                   className="h-3 w-3 shrink-0 transition-transform duration-200 ease-out group-open:rotate-90"
                   fill="currentColor"
+                  aria-hidden="true"
                 >
                   <path d="M7 4l6 6-6 6V4z" />
                 </svg>
                 Sin movimientos · {sinMovimientos.length} proyecto
                 {sinMovimientos.length === 1 ? "" : "s"}
               </summary>
-              <div className="mt-2 space-y-2">
-                <TablaProyectosHeader />
-                {sinMovimientos.map((obra, i) => (
-                  <ObraCard key={obra.proyecto.id} obra={obra} index={i} puedeLiquidar={puedeLiquidar} puedeVerRecibos={puedeVerRecibos} puedeGenerarRecibos={puedeGenerarRecibos} />
-                ))}
-              </div>
+              <Card className="mt-2 overflow-hidden p-0">
+                <div className="overflow-x-auto">
+                  <div className={ANCHO_MINIMO_TABLA}>
+                    <TablaProyectosHeader />
+                    {sinMovimientos.map((obra, i) => (
+                      <ObraCard key={obra.proyecto.id} obra={obra} index={i} puedeLiquidar={puedeLiquidar} puedeVerRecibos={puedeVerRecibos} puedeGenerarRecibos={puedeGenerarRecibos} />
+                    ))}
+                  </div>
+                </div>
+              </Card>
             </details>
           )}
         </div>

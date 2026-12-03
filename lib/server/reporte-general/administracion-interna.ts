@@ -175,10 +175,16 @@ if (existente) {
     where: { origen: "ADMINISTRACION_INTERNA", beneficiarioProyecto: { proyectoId }, semana: desde },
     select: { semanaId: true },
   });
+  // Semanas ya cerradas (base preliminar hasta emitir, diciembre 2026).
+  const cerradas = await tx.cierreSemanaProyecto.findMany({
+    where: { proyectoId, estatus: "CERRADA", historicoImportado: false, semana: desde },
+    select: { semanaId: true },
+  });
   const semanas = new Set([
     ...conEstimacion.map((c) => c.estimacionCliente.semanaId),
     ...conImportada.map((e) => e.semanaId),
     ...conMovimientos.map((m) => m.semanaId),
+    ...cerradas.map((c) => c.semanaId),
   ]);
   for (const semanaId of semanas) await sincronizarAdministracionInternaSemanaTx(tx, ctx, proyectoId, semanaId);
   return { cambio: true, semanasSincronizadas: semanas.size };
@@ -251,6 +257,20 @@ async function estimacionesGeneralDeSemanaTx(tx: Tx, proyectoId: string, semanaI
       );
       if (administracion === null) importadasSinBase++;
       else estimaciones.push({ id: e.id, tipo: "IMPORTADA", numero: e.numero, administracion });
+    }
+  }
+  // Semana ya cerrada sin General emitida ni importada (diciembre 2026): la
+  // administración se paga desde el cierre, con la General en borrador como
+  // base preliminar. Al emitir se confirma con lo emitido.
+  if (estimaciones.length === 0 && importadas.length === 0) {
+    const cierre = await tx.cierreSemanaProyecto.findUnique({
+      where: { proyectoId_semanaId: { proyectoId, semanaId } },
+      select: { estatus: true, historicoImportado: true },
+    });
+    if (cierre?.estatus === "CERRADA" && !cierre.historicoImportado) {
+      const { administracionPreliminarGeneralTx } = await import("@/lib/server/control-de-obra/estimacion-cliente");
+      const preliminar = await administracionPreliminarGeneralTx(tx, proyectoId, semanaId);
+      if (preliminar) estimaciones.push({ id: preliminar.capaId, tipo: "PRELIMINAR", numero: null, administracion: preliminar.administracion });
     }
   }
   return { estimaciones, importadasSinBase };
