@@ -438,6 +438,9 @@ model Usuario {
   retirosUtilidadRegistrados        RetiroUtilidad[]          @relation("RetiroUtilidadRegistrado")
   retirosUtilidadCancelados         RetiroUtilidad[]          @relation("RetiroUtilidadCancelado")
   saldosInicialesUtilidad           SaldoInicialUtilidad[]
+  // Préstamos entre obras (diciembre 2026).
+  movimientosPrestamoRegistrados    MovimientoPrestamo[]      @relation("MovimientoPrestamoRegistrado")
+  movimientosPrestamoCancelados     MovimientoPrestamo[]      @relation("MovimientoPrestamoCancelado")
 
   @@index([empresaId])
   @@map("usuarios")
@@ -754,6 +757,8 @@ model Proyecto {
   // Utilidades por obra (diciembre 2026).
   retirosUtilidad        RetiroUtilidad[]
   saldoInicialUtilidad   SaldoInicialUtilidad?
+  // Préstamos entre obras (diciembre 2026): la obra como parte.
+  partePrestamo          PartePrestamo?
 
   @@index([empresaId])
   @@index([supervisorUsuarioId])
@@ -961,6 +966,9 @@ model Semana {
   administracionInterna AdministracionInternaVersion[]
   recibosPersonal       ReciboPersonal[]
 
+  // Préstamos entre obras (diciembre 2026).
+  movimientosPrestamo MovimientoPrestamo[]
+
   @@unique([empresaId, numero, anio])
   @@map("semanas")
 }
@@ -1073,6 +1081,9 @@ model MovimientoSemanal {
   corte            CorteSemanal?
   reposicionGastos ReposicionGastos?
   ordenCompra      OrdenCompra?
+
+  // Préstamos entre obras (diciembre 2026): con dinero de quién se pagó.
+  prestamos PrestamoPagoReporte[]
 
   // Antes: @@unique([beneficiarioProyectoId, semanaId]), luego
   // @@unique([..., origen]) — un movimiento por beneficiario+semana+origen.
@@ -4378,4 +4389,111 @@ model SaldoInicialUtilidad {
   updatedAt        DateTime @updatedAt
 
   @@map("saldos_iniciales_utilidad")
+}
+
+// ---------------------------------------------------------------------------
+// Préstamos entre obras (diciembre 2026). Dinero de una obra o persona que se
+// usó para pagar algo de otra. No es gasto ni ingreso (el costo sigue siendo
+// de la obra que lo debe): solo dice quién le debe a quién. El saldo corre
+// continuo (sin hojas por periodo). Ver docs/negocio/10-prestamos-entre-obras.md.
+// ---------------------------------------------------------------------------
+
+enum TipoPartePrestamo {
+  OBRA // una obra de ARQENTO (proyectoId)
+  PERSONA // p. ej. Sergio
+  CLIENTE // p. ej. Sr. Arturo
+  OBRA_EXTERNA // obra que no se lleva en ARQENTO (Quinta, Rosas VA…)
+}
+
+// Quien presta o debe. Una obra de ARQENTO tiene a lo más una parte (se crea
+// al usarla por primera vez); las demás se dan de alta con nombre.
+model PartePrestamo {
+  id         String            @id @default(cuid())
+  empresaId  String
+  tipo       TipoPartePrestamo
+  // Solo partes que no son obra de ARQENTO; la obra usa el nombre del proyecto.
+  nombre     String?
+  proyecto   Proyecto?         @relation(fields: [proyectoId], references: [id])
+  proyectoId String?           @unique
+  activo     Boolean           @default(true)
+  createdAt  DateTime          @default(now())
+
+  comoAcreedor MovimientoPrestamo[] @relation("PrestamoAcreedor")
+  comoDeudor   MovimientoPrestamo[] @relation("PrestamoDeudor")
+
+  @@unique([empresaId, nombre])
+  @@index([empresaId])
+  @@map("partes_prestamo")
+}
+
+enum TipoMovimientoPrestamo {
+  PRESTAMO // el acreedor puso dinero por el deudor: la deuda sube
+  LIQUIDACION // el deudor le pagó al acreedor: la deuda baja
+}
+
+enum OrigenMovimientoPrestamo {
+  MANUAL
+  REPORTE_GENERAL // desde «Registrar préstamos de esta obra»
+  SALDO_INICIAL // saldo al arrancar el módulo
+}
+
+enum FormaLiquidacionPrestamo {
+  TRANSFERENCIA
+  EFECTIVO
+  COMPENSACION // se cruzó contra otra deuda, sin mover dinero
+}
+
+// Deuda deudor → acreedor = Σ PRESTAMO − Σ LIQUIDACION (vigentes). Nunca se
+// borra: se cancela con motivo.
+model MovimientoPrestamo {
+  id        String                   @id @default(cuid())
+  empresaId String
+  tipo      TipoMovimientoPrestamo
+  origen    OrigenMovimientoPrestamo @default(MANUAL)
+  fecha     DateTime                 @db.Date
+  monto     Decimal                  @db.Decimal(14, 2)
+  concepto  String
+
+  // PRESTAMO: quien puso el dinero. LIQUIDACION: quien recibe el pago.
+  acreedor   PartePrestamo @relation("PrestamoAcreedor", fields: [acreedorId], references: [id])
+  acreedorId String
+  // PRESTAMO: por quien se pagó (quien debe). LIQUIDACION: quien paga.
+  deudor     PartePrestamo @relation("PrestamoDeudor", fields: [deudorId], references: [id])
+  deudorId   String
+
+  formaLiquidacion FormaLiquidacionPrestamo?
+  // Semana del Reporte General (origen REPORTE_GENERAL; opcional en MANUAL).
+  semana           Semana?                   @relation(fields: [semanaId], references: [id])
+  semanaId         String?
+
+  estatus           EstatusRegistroContable @default(VIGENTE)
+  motivoCancelacion String?
+  canceladoPor      Usuario?                @relation("MovimientoPrestamoCancelado", fields: [canceladoPorId], references: [id])
+  canceladoPorId    String?
+  canceladoEn       DateTime?
+
+  registradoPor   Usuario  @relation("MovimientoPrestamoRegistrado", fields: [registradoPorId], references: [id])
+  registradoPorId String
+  createdAt       DateTime @default(now())
+
+  pagos PrestamoPagoReporte[]
+
+  @@index([empresaId, estatus])
+  @@index([deudorId, semanaId])
+  @@map("movimientos_prestamo")
+}
+
+// Qué pagos del Reporte General cubre un préstamo y con cuánto (un pago puede
+// repartirse entre varios: «$12,000 Guadalupe, $100 Sergio, $50 Villas»).
+model PrestamoPagoReporte {
+  id                   String             @id @default(cuid())
+  movimientoPrestamo   MovimientoPrestamo @relation(fields: [movimientoPrestamoId], references: [id])
+  movimientoPrestamoId String
+  movimientoSemanal    MovimientoSemanal  @relation(fields: [movimientoSemanalId], references: [id])
+  movimientoSemanalId  String
+  monto                Decimal            @db.Decimal(14, 2)
+
+  @@unique([movimientoPrestamoId, movimientoSemanalId])
+  @@index([movimientoSemanalId])
+  @@map("prestamos_pagos_reporte")
 }

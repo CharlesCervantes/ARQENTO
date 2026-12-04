@@ -78,6 +78,7 @@ const PERMISO_MODULO: Record<string, (usuario: UsuarioSesion) => boolean> = {
   comercializacion: puedeUsarComercializacion,
   personal_obra: puedeVerPersonalObra,
   utilidades: puedeVerUtilidades,
+  control_prestamos: puedeVerPrestamos,
 };
 
 // Único punto de construcción de "qué módulos ve este usuario en la nav" —
@@ -712,4 +713,17 @@ export function puedeVerUtilidades(usuario: UsuarioSesion): boolean {
 /** Registrar/cancelar retiros de utilidad y capturar el saldo inicial: los mismos que lo ven. */
 export function puedeGestionarUtilidades(usuario: UsuarioSesion): boolean {
   return puedeVerUtilidades(usuario);
+}
+
+// ---------------------------------------------------------------------------
+// Préstamos entre obras (diciembre 2026). Módulo de Dirección: existe solo si
+// Master lo habilita para la Empresa (clave control_prestamos), y adentro solo
+// Director y Administrador. Ver, capturar, liquidar y cancelar: los mismos.
+// ---------------------------------------------------------------------------
+
+export const MODULO_PRESTAMOS = "control_prestamos";
+
+export function puedeVerPrestamos(usuario: UsuarioSesion): boolean {
+  if (!usuario.empresa || !empresaTieneModulo(usuario, MODULO_PRESTAMOS)) return false;
+  return usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR";
 }

@@ -21,6 +21,7 @@ módulo relacionado.
 | `07-configuracion-empresa.md` | Página Configuración por empresa. Primera opción: corte semanal de gastos (cómo se asigna la semana de un gasto nuevo, puntos de registro y permisos) |
 | `08-personal-de-obra.md` | Personal de obra: directorio y expediente de trabajadores (INE, contrato, foto recortada), plantilla por obra, retiro, bajas IMSS pendientes y su confirmación, acceso por Empresa/obra/rol |
 | `09-utilidades.md` | Utilidades por obra (Dirección): utilidad real en base efectivo (cobrado sin IVA − pagado), disponible para el retiro del dueño, proyección, registro de pagos del cliente, retiros de utilidad y saldo inicial de obras migradas |
+| `10-prestamos-entre-obras.md` | Préstamos entre obras (Dirección): quién le debe a quién entre obras, Sergio, el cliente y obras fuera de ARQENTO; captura manual, liquidación (dinero o compensación), sugerencia para quedar a mano y registro por obra desde el Reporte General |
 | `comercializacion.md` | Módulo de Comercialización (v0.2): cotización de venta → OC de cliente, catálogo de productos y precios, función Vendedor, compras a proveedor, créditos con cuotas para cliente y proveedor, avisos internos, entregas y resultado. Incluye pendientes P1–P8 |
 
 ## Principios no negociables (aplican a todo el sistema)
