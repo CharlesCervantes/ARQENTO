@@ -174,18 +174,7 @@ export function GastosReposicionesView({
                         <summary className="cursor-pointer text-sm font-medium text-[var(--brand)] select-none">
                           Ver detalle ({g.detalle.length} línea{g.detalle.length === 1 ? "" : "s"})
                         </summary>
-                        <ul className="mt-1 space-y-0.5 text-xs text-[var(--muted)]">
-                          {g.detalle.map((l, i) => (
-                            <li key={i} className="flex justify-between gap-2">
-                              <span>
-                                {l.descripcion} — {l.cantidad} {l.unidad} × {formatMoney(l.precioUnitario)}
-                              </span>
-                              <span className="tabular-nums">
-                                {formatMoney(l.cantidad * l.precioUnitario)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
+                        <TablaDetalleGasto detalle={g.detalle} total={g.monto} />
                       </details>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
@@ -297,19 +286,38 @@ export function GastosReposicionesView({
                   </summary>
 
                   <div className="mt-3 border-t border-[var(--border)] pt-3">
-                    {r.gastos.map((g) => (
-                      <div key={g.id} className="flex items-center justify-between py-1 text-sm">
-                        <span className="text-[var(--foreground)]">
-                          {g.descripcion}{" "}
-                          <span className="text-xs text-[var(--muted)]">
-                            · {formatearFecha(new Date(g.fecha))}
+                    {r.gastos.map((g) =>
+                      g.detalle.length > 0 ? (
+                        // Con renglones, la descripción es solo la lista de
+                        // conceptos unida: se muestra el desglose en su lugar.
+                        <div key={g.id} className="py-1 text-sm">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-medium text-[var(--foreground)]">
+                              Gasto del {formatearFecha(new Date(g.fecha))}{" "}
+                              <span className="text-xs font-normal text-[var(--muted)]">
+                                · {g.detalle.length} renglón{g.detalle.length === 1 ? "" : "es"}
+                              </span>
+                            </span>
+                            <span className="tabular-nums font-medium text-[var(--foreground)]">
+                              {formatMoney(g.monto)}
+                            </span>
+                          </div>
+                          <TablaDetalleGasto detalle={g.detalle} total={g.monto} />
+                        </div>
+                      ) : (
+                        <div key={g.id} className="flex items-center justify-between py-1 text-sm">
+                          <span className="text-[var(--foreground)]">
+                            {g.descripcion}{" "}
+                            <span className="text-xs text-[var(--muted)]">
+                              · {formatearFecha(new Date(g.fecha))}
+                            </span>
                           </span>
-                        </span>
-                        <span className="tabular-nums text-[var(--foreground)]">
-                          {formatMoney(g.monto)}
-                        </span>
-                      </div>
-                    ))}
+                          <span className="tabular-nums text-[var(--foreground)]">
+                            {formatMoney(g.monto)}
+                          </span>
+                        </div>
+                      )
+                    )}
                   </div>
 
                   {/* R2: una reposición con inconsistencias históricas (clase B)
@@ -623,5 +631,54 @@ function ModalCancelarGasto({ proyectoId, gasto, onClose }: { proyectoId: string
       </Card>
     </div>,
     document.body
+  );
+}
+
+// Desglose renglón por renglón de un gasto capturado en varias líneas.
+function TablaDetalleGasto({
+  detalle,
+  total,
+}: {
+  detalle: { descripcion: string; unidad: string; cantidad: number; precioUnitario: number }[];
+  total: number;
+}) {
+  const cantidad = (n: number) => n.toLocaleString("es-MX", { maximumFractionDigits: 3 });
+  return (
+    <div className="mt-2 overflow-x-auto rounded-lg border border-[var(--border)]">
+      <table className="w-full min-w-[560px] text-sm">
+        <thead className="bg-black/[0.03] text-left text-xs text-[var(--muted)]">
+          <tr>
+            <th className="w-10 px-3 py-2 font-medium">#</th>
+            <th className="px-3 py-2 font-medium">Concepto</th>
+            <th className="px-3 py-2 text-right font-medium">Cantidad</th>
+            <th className="px-3 py-2 font-medium">Unidad</th>
+            <th className="px-3 py-2 text-right font-medium">P. unitario</th>
+            <th className="px-3 py-2 text-right font-medium">Importe</th>
+          </tr>
+        </thead>
+        <tbody>
+          {detalle.map((l, i) => (
+            <tr key={i} className="border-t border-[var(--border)]">
+              <td className="px-3 py-1.5 text-xs text-[var(--muted)] tabular-nums">{i + 1}</td>
+              <td className="px-3 py-1.5 text-[var(--foreground)]">{l.descripcion}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{cantidad(l.cantidad)}</td>
+              <td className="px-3 py-1.5 text-[var(--muted)]">{l.unidad}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{formatMoney(l.precioUnitario)}</td>
+              <td className="px-3 py-1.5 text-right font-medium tabular-nums">
+                {formatMoney(l.cantidad * l.precioUnitario)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t border-[var(--border)] bg-black/[0.03] font-semibold">
+            <td colSpan={5} className="px-3 py-2 text-right">
+              Total
+            </td>
+            <td className="px-3 py-2 text-right tabular-nums">{formatMoney(total)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }

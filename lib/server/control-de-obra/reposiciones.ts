@@ -236,7 +236,12 @@ export type FilaGastoReposicion = {
   descripcion: string;
   fecha: string;
   monto: number;
+  // Renglones del ticket (captura multilínea); vacío si se capturó como un
+  // solo monto.
+  detalle: LineaDetalleGasto[];
 };
+
+export type LineaDetalleGasto = { descripcion: string; unidad: string; cantidad: number; precioUnitario: number };
 
 export type FilaAbonoReposicion = {
   id: string;
@@ -285,7 +290,15 @@ export async function obtenerReposiciones(
     include: {
       beneficiario: { select: { nombre: true } },
       creadoPor: { select: { nombre: true } },
-      gastos: { select: { id: true, descripcion: true, fecha: true, monto: true } },
+      gastos: {
+        select: {
+          id: true,
+          descripcion: true,
+          fecha: true,
+          monto: true,
+          detalle: { select: { descripcion: true, unidad: true, cantidad: true, precioUnitario: true }, orderBy: { orden: "asc" } },
+        },
+      },
       movimientoSemanal: { select: { estatusPago: true, montoEntreSemana: true, montoFinSemana: true } },
       abonos: {
         include: { registradoPor: { select: { nombre: true } } },
@@ -322,6 +335,12 @@ export async function obtenerReposiciones(
         descripcion: g.descripcion,
         fecha: g.fecha.toISOString(),
         monto: Number(g.monto),
+        detalle: g.detalle.map((d) => ({
+          descripcion: d.descripcion,
+          unidad: d.unidad,
+          cantidad: Number(d.cantidad),
+          precioUnitario: Number(d.precioUnitario),
+        })),
       })),
       abonos: r.abonos.map((a) => ({
         id: a.id,
