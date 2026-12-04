@@ -136,7 +136,7 @@ export function crearBdReposiciones(inicial: {
     };
     const reposicionConRelaciones = (r: Reposicion) => ({
       ...r,
-      gastos: t.gastos.filter((g) => g.reposicionGastosId === r.id).map((g) => ({ ...g })),
+      gastos: t.gastos.filter((g) => g.reposicionGastosId === r.id).map((g) => ({ ...g, detalle: [] })),
       abonos: t.abonos.filter((a) => a.reposicionGastosId === r.id).map((a) => ({ ...a, registradoPor: { nombre: "Usuario Prueba" } })),
       movimientoSemanal: r.movimientoSemanalId ? { ...t.movimientos.find((m) => m.id === r.movimientoSemanalId)! } : null,
       beneficiario: { nombre: "Andrés" },
