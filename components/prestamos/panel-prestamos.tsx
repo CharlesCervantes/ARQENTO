@@ -335,15 +335,20 @@ function Dialogo({ titulo, descripcion, onClose, children }: { titulo: string; d
       ref={ref}
       onClose={onClose}
       aria-label={titulo}
-      className="inicio m-auto w-full max-w-lg rounded-[22px] bg-[var(--i-tarjeta)] p-6 text-[var(--i-tinta)] shadow-[var(--i-sombra)] backdrop:bg-black/40"
+      className={cn(
+        "inicio m-auto max-h-[92vh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-[24px] bg-[var(--i-tarjeta)] p-6 text-[var(--i-tinta)] shadow-[var(--i-sombra)] backdrop:bg-black/50 sm:p-9",
+        // Letra y campos más grandes que en el resto de la pantalla: aquí se captura con calma.
+        "[&_label]:text-base [&_legend]:text-base [&_select]:min-h-13 [&_select]:text-base [&_button]:text-base",
+        "[&_input:not([type=radio])]:min-h-13 [&_input:not([type=radio])]:text-base",
+      )}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-extrabold">{titulo}</h2>
-          <p className="mt-1 text-sm text-[var(--i-tinta-2)]">{descripcion}</p>
+          <h2 className="text-2xl font-extrabold">{titulo}</h2>
+          <p className="mt-1.5 text-base text-[var(--i-tinta-2)]">{descripcion}</p>
         </div>
         <button type="button" onClick={onClose} aria-label="Cerrar" className={cn("rounded-full p-2 hover:bg-[var(--i-suave)]", ANILLO_FOCO)}>
-          <X size={18} aria-hidden />
+          <X size={22} aria-hidden />
         </button>
       </div>
       {children}
@@ -372,15 +377,15 @@ function ModalPrestamo({ opciones, hoy, onClose }: { opciones: OpcionParte[]; ho
   };
   return (
     <Dialogo titulo="Nuevo préstamo" descripcion="El dinero de una parte que se usó para pagar algo de otra." onClose={onClose}>
-      <form ref={formulario} action={accion} className="mt-4 flex flex-col gap-3">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
+      <form ref={formulario} action={accion} className="mt-6 flex flex-col gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3">
           <SelectParte id="p-presta" name="presta" opciones={opciones} etiqueta="Presta (de quién es el dinero)" />
-          <button type="button" onClick={intercambiar} aria-label="Intercambiar" className={cn("mb-0.5 rounded-xl border border-[var(--i-linea)] p-3 hover:bg-[var(--i-suave)]", ANILLO_FOCO)}>
-            <ArrowLeftRight size={16} aria-hidden />
+          <button type="button" onClick={intercambiar} aria-label="Intercambiar" className={cn("mb-0.5 rounded-xl border border-[var(--i-linea)] p-3.5 hover:bg-[var(--i-suave)]", ANILLO_FOCO)}>
+            <ArrowLeftRight size={20} aria-hidden />
           </button>
           <SelectParte id="p-recibe" name="recibe" opciones={opciones} etiqueta="Recibe (quién lo debe)" />
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div>
             <label htmlFor="p-fecha" className={ETIQUETA}>
               Fecha
@@ -438,12 +443,12 @@ function ModalLiquidar({
       descripcion={saldo !== undefined && paga && recibe ? `${nombre(paga)} le debe ${dinero(saldo)} a ${nombre(recibe)}. Puede ser un pago parcial.` : "Quién le pagó a quién y cuánto."}
       onClose={onClose}
     >
-      <form action={accion} className="mt-4 flex flex-col gap-3">
-        <div className="grid grid-cols-2 gap-3">
+      <form action={accion} className="mt-6 flex flex-col gap-5">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <SelectParte id="l-paga" name="paga" opciones={opciones} defaultValue={paga} etiqueta="Paga (quien debía)" />
           <SelectParte id="l-recibe" name="recibe" opciones={opciones} defaultValue={recibe} etiqueta="Recibe" />
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div>
             <label htmlFor="l-fecha" className={ETIQUETA}>
               Fecha
@@ -457,15 +462,15 @@ function ModalLiquidar({
             <input id="l-monto" name="monto" type="number" step="0.01" min="0.01" required defaultValue={saldo} className={CAMPO} />
           </div>
         </div>
-        <fieldset className="flex flex-col gap-1.5">
+        <fieldset className="flex flex-col gap-3">
           <legend className={ETIQUETA}>Cómo se pagó</legend>
           {[
             ["TRANSFERENCIA", "Transferencia"],
             ["EFECTIVO", "Efectivo"],
             ["COMPENSACION", "Compensación (se cruzó contra otra deuda, sin mover dinero)"],
           ].map(([v, t], i) => (
-            <label key={v} className="flex items-center gap-2 text-sm">
-              <input type="radio" name="forma" value={v} defaultChecked={i === 0} required /> {t}
+            <label key={v} className="flex items-center gap-3">
+              <input type="radio" className="size-5" name="forma" value={v} defaultChecked={i === 0} required /> {t}
             </label>
           ))}
         </fieldset>
