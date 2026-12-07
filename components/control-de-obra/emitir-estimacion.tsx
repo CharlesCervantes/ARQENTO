@@ -25,6 +25,7 @@ export function EmitirEstimacion({
   emitidoEn,
   puedeEmitir,
   fondoDisponible,
+  emiteGeneral = false,
 }: {
   proyectoId: string;
   estimacionId: string;
@@ -36,8 +37,12 @@ export function EmitirEstimacion({
   emitidoEn: string | null;
   puedeEmitir: boolean;
   fondoDisponible: number;
+  // Solo Cliente Priv.: la General de la semana sigue en borrador y se
+  // emitirá junto con esta.
+  emiteGeneral?: boolean;
 }) {
   const [modalAbierto, setModalAbierto] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   return (
     <Card className="enter p-5">
@@ -63,6 +68,12 @@ export function EmitirEstimacion({
         </span>
       </div>
 
+      {aviso && (
+        <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          {aviso}
+        </p>
+      )}
+
       {estatus === "BORRADOR" && puedeEmitir && (
         <div className="mt-4">
           <Button disabled={total <= 0} onClick={() => setModalAbierto(true)}>
@@ -83,6 +94,8 @@ export function EmitirEstimacion({
           numero={numero}
           total={total}
           fondoDisponible={fondoDisponible}
+          emiteGeneral={emiteGeneral}
+          onEmitida={setAviso}
           onClose={() => setModalAbierto(false)}
         />
       )}
@@ -96,6 +109,8 @@ function ModalConfirmarEmision({
   numero,
   total,
   fondoDisponible,
+  emiteGeneral,
+  onEmitida,
   onClose,
 }: {
   proyectoId: string;
@@ -103,6 +118,8 @@ function ModalConfirmarEmision({
   numero: number | null;
   total: number;
   fondoDisponible: number;
+  emiteGeneral: boolean;
+  onEmitida: (aviso: string | null) => void;
   onClose: () => void;
 }) {
   const action = emitirEstimacionAction.bind(null, proyectoId, estimacionId);
@@ -113,7 +130,10 @@ function ModalConfirmarEmision({
   const [stateAnterior, setStateAnterior] = useState(state);
   if (state !== stateAnterior) {
     setStateAnterior(state);
-    if (state?.emitida) onClose();
+    if (state?.emitida) {
+      onEmitida(state.aviso ?? null);
+      onClose();
+    }
   }
 
   // Activada por default cuando hay fondo disponible — normalmente sí se
@@ -147,6 +167,11 @@ function ModalConfirmarEmision({
           posterior de precios ni una reapertura de la semana volverá a modificarla. Cualquier
           corrección después de emitida se maneja aparte.
         </p>
+        {emiteGeneral && (
+          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            También se emitirá la estimación <strong>General</strong> de esta semana, con su propio IVA.
+          </p>
+        )}
 
         {fondoDisponible > 0 && (
           <div className="mt-4 rounded-lg border border-[var(--border)] bg-black/[0.02] p-3.5">

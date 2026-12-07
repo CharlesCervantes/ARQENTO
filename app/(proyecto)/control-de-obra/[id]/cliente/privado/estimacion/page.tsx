@@ -15,6 +15,7 @@ import { obtenerResumenCierreSemana } from "@/lib/server/control-de-obra/cierre-
 import {
   obtenerEstimacionSemanalEnVivo,
   obtenerEstimacionCliente,
+  estatusEstimacionGeneral,
   agruparPorPartida,
   type FilaEstimacionCapa,
 } from "@/lib/server/control-de-obra/estimacion-cliente";
@@ -229,6 +230,10 @@ export default async function ClientePrivadoEstimacionPage({
                 emitidoEn={congelado.estimacion.emitidoEn}
                 puedeEmitir={puedeEmitirEstimacionCliente(usuario) && !resumenCierre.motivoBloqueo}
                 fondoDisponible={fondoDisponible}
+                emiteGeneral={
+                  congelado.estimacion.estatus === "BORRADOR" &&
+                  (await estatusEstimacionGeneral(usuario, id, semana.id)) === "BORRADOR"
+                }
               />
             </>
           ) : (

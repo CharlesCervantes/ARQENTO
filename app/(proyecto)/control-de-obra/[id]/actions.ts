@@ -807,7 +807,7 @@ export async function obtenerDetalleCorteAction(
 // Estimación Cliente
 // ---------------------------------------------------------------------------
 
-export type EmitirEstimacionFormState = { error?: string; emitida?: boolean } | undefined;
+export type EmitirEstimacionFormState = { error?: string; emitida?: boolean; aviso?: string } | undefined;
 
 export async function emitirEstimacionAction(
   proyectoId: string,
@@ -816,8 +816,14 @@ export async function emitirEstimacionAction(
   formData: FormData
 ): Promise<EmitirEstimacionFormState> {
   const usuario = await requireSession();
+  let aviso: string | undefined;
   try {
-    await emitirEstimacion(usuario, estimacionId, formData.get("aplicarFondo") === "on");
+    const { general } = await emitirEstimacion(usuario, estimacionId, formData.get("aplicarFondo") === "on");
+    if (general) {
+      aviso = general.emitida
+        ? `También se emitió la estimación General${general.numero !== null ? ` ${general.numero}` : ""} de esta semana.`
+        : general.motivo;
+    }
   } catch (error) {
     return { error: mensajeError(error) };
   }
@@ -825,7 +831,8 @@ export async function emitirEstimacionAction(
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/control-contractual`);
   revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/control-contractual`);
-  return { emitida: true };
+  revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/estimacion`);
+  return { emitida: true, aviso };
 }
 
 export type EstimadoPrivadoFormState = { error?: string; guardado?: boolean } | undefined;

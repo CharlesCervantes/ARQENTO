@@ -1490,6 +1490,139 @@ export async function administracionPreliminarGeneralTx(
   return { capaId: capaRow.id, administracion };
 }
 
+// Congela una capa en BORRADOR: valoriza en vivo, guarda el snapshot y la
+// marca EMITIDA con su folio. null si la capa no tiene importe (no escribe
+// nada). El llamador ya tomó los locks y validó el bloqueo de estimaciones.
+type CapaParaEmitir = Prisma.EstimacionClienteCapaGetPayload<{
+  include: { estimacionCliente: { include: { detalle: true; semana: { select: { id: true; fechaInicio: true } } } } };
+}>;
+
+async function emitirCapaTx(
+  tx: Prisma.TransactionClient,
+  ctx: { empresaId: string; usuarioId: string },
+  capaRow: CapaParaEmitir
+) {
+  const { empresaId } = ctx;
+  const proyectoId = capaRow.estimacionCliente.proyectoId;
+  const { esquemaContractual, porcentajesDefault } = await obtenerContextoProyecto(tx, proyectoId);
+  const detalleFisico = capaRow.estimacionCliente.detalle.map(detalleFisicoDesdeConcepto);
+  const { filas, totales, gastos } = await valorizarCapaEnVivo(tx, {
+    capa: capaRow.capa,
+    capaId: capaRow.id,
+    proyectoId,
+    semana: capaRow.estimacionCliente.semana,
+    detalleFisico,
+    esquemaContractual,
+    porcentajesDefault,
+    aplicaIVA: capaRow.aplicaIVA,
+    porcentajeIVA: numOrNull(capaRow.porcentajeIVA),
+  });
+
+  if (totales.total <= 0) return null;
+
+  const campoContador = capaRow.capa === "OPERATIVO" ? "ultimoNumeroEstimacionOperativo" : "ultimoNumeroEstimacionPrivado";
+  const proyecto = await tx.proyecto.update({
+    where: { id: proyectoId },
+    data: { [campoContador]: { increment: 1 } },
+  });
+  const numero = proyecto[campoContador];
+
+  if (filas.length > 0) {
+    await tx.estimacionClienteCapaConcepto.createMany({
+      data: filas.map((f) => ({
+        estimacionClienteCapaId: capaRow.id,
+        conceptoId: f.conceptoId,
+        precioUnitarioBase: f.precioUnitarioBase,
+        porcentajeAplicado: f.porcentajeAplicado,
+        precioUnitario: f.precioUnitario,
+        importeContratado: f.importeContratado,
+        importeEstaSemana: f.importeEstaSemana,
+        importeAcumulado: f.importeAcumulado,
+        importePorEjercer: f.importePorEjercer,
+        partidaNombre: f.partidaNombre,
+        descripcionConcepto: f.descripcionConcepto,
+        unidad: f.unidad,
+        cantidadContratada: f.cantidadContratada,
+        cantidadAnterior: f.cantidadAnterior,
+        cantidadEstaSemana: f.cantidadEstaSemana,
+        cantidadAcumulada: f.cantidadAcumulada,
+        cantidadPorEjercer: f.cantidadPorEjercer,
+        avancePorcentaje: f.avancePorcentaje,
+      })),
+    });
+  }
+
+  for (const g of gastos) {
+    const creado = await tx.estimacionClienteGasto.create({
+      data: {
+        estimacionClienteId: capaRow.estimacionCliente.id,
+        estimacionClienteCapaId: capaRow.id,
+        gastoObraId: g.gastoObraId,
+        fecha: new Date(g.fecha),
+        descripcion: g.descripcion,
+        categoria: g.categoria,
+        monto: g.monto,
+      },
+    });
+    if (g.detalle.length > 0) {
+      await tx.estimacionClienteGastoDetalle.createMany({
+        data: g.detalle.map((d, i) => ({
+          estimacionClienteGastoId: creado.id,
+          descripcion: d.descripcion,
+          unidad: d.unidad,
+          cantidad: d.cantidad,
+          precioUnitario: d.precioUnitario,
+          orden: i,
+        })),
+      });
+    }
+  }
+
+  const actualizada = await tx.estimacionClienteCapa.update({
+    where: { id: capaRow.id },
+    data: {
+      estatus: "EMITIDA",
+      numero,
+      emitidoPorId: ctx.usuarioId,
+      emitidoEn: new Date(),
+      subtotal: totales.subtotal,
+      montoAdministracionTrabajos: totales.montoAdministracionTrabajos,
+      subtotalGastosCobrables: totales.subtotalGastosCobrables,
+      porcentajeAdministracionGastos: totales.porcentajeAdministracionGastos,
+      montoAdministracionGastos: totales.montoAdministracionGastos,
+      montoIVA: totales.montoIVA,
+      total: totales.total,
+    },
+  });
+
+  await registrarAuditoriaTx(tx, {
+    empresaId,
+    usuarioId: ctx.usuarioId,
+    entidad: "EstimacionClienteCapa",
+    entidadId: actualizada.id,
+    accion: "CAMBIAR_ESTATUS",
+    valorAnterior: { estatus: "BORRADOR" },
+    valorNuevo: { estatus: "EMITIDA", numero, total: totales.total },
+  });
+
+  return actualizada;
+}
+
+// Estatus de la estimación General de una semana (para avisar en Cliente
+// Priv. que emitir la Privada también la emite). null si no existe.
+export async function estatusEstimacionGeneral(
+  usuario: UsuarioSesion,
+  proyectoId: string,
+  semanaId: string
+): Promise<"BORRADOR" | "EMITIDA" | null> {
+  const empresaId = requerirEmpresa(usuario);
+  const capa = await db.estimacionClienteCapa.findFirst({
+    where: { capa: "OPERATIVO", estimacionCliente: { empresaId, proyectoId, semanaId } },
+    select: { estatus: true },
+  });
+  return capa?.estatus ?? null;
+}
+
 export async function emitirEstimacion(
   usuario: UsuarioSesion,
   estimacionClienteCapaId: string,
@@ -1513,133 +1646,55 @@ export async function emitirEstimacion(
     await tx.$queryRaw`SELECT id FROM proyectos WHERE id = ${referencia.estimacionCliente.proyectoId} FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM estimacion_cliente_capas WHERE id = ${estimacionClienteCapaId} FOR UPDATE`;
 
-    const capaRow = await tx.estimacionClienteCapa.findFirst({
-      where: { id: estimacionClienteCapaId },
-      include: {
-        estimacionCliente: { include: { detalle: true, semana: { select: { id: true, fechaInicio: true } } } },
-      },
-    });
+    const incluir = {
+      estimacionCliente: { include: { detalle: true, semana: { select: { id: true, fechaInicio: true } } } },
+    } as const;
+    const capaRow = await tx.estimacionClienteCapa.findFirst({ where: { id: estimacionClienteCapaId }, include: incluir });
     if (!capaRow) throw new RegistroNoEncontradoError("La estimación");
     if (capaRow.estatus === "EMITIDA") throw new ValidacionError("Esta estimación ya fue emitida.");
 
     const proyectoId = capaRow.estimacionCliente.proyectoId;
     await exigirEstimacionesPermitidas(tx, proyectoId);
-    const { esquemaContractual, porcentajesDefault } = await obtenerContextoProyecto(tx, proyectoId);
-    const detalleFisico = capaRow.estimacionCliente.detalle.map(detalleFisicoDesdeConcepto);
-    const { filas, totales, gastos } = await valorizarCapaEnVivo(tx, {
-      capa: capaRow.capa,
-      capaId: capaRow.id,
-      proyectoId,
-      semana: capaRow.estimacionCliente.semana,
-      detalleFisico,
-      esquemaContractual,
-      porcentajesDefault,
-      aplicaIVA: capaRow.aplicaIVA,
-      porcentajeIVA: numOrNull(capaRow.porcentajeIVA),
-    });
-
-    if (totales.total <= 0) {
-      throw new ValidacionError("No se puede emitir una estimación sin importe.");
-    }
-
-    const campoContador = capaRow.capa === "OPERATIVO" ? "ultimoNumeroEstimacionOperativo" : "ultimoNumeroEstimacionPrivado";
-    const proyecto = await tx.proyecto.update({
-      where: { id: proyectoId },
-      data: { [campoContador]: { increment: 1 } },
-    });
-    const numero = proyecto[campoContador];
-
-    if (filas.length > 0) {
-      await tx.estimacionClienteCapaConcepto.createMany({
-        data: filas.map((f) => ({
-          estimacionClienteCapaId: capaRow.id,
-          conceptoId: f.conceptoId,
-          precioUnitarioBase: f.precioUnitarioBase,
-          porcentajeAplicado: f.porcentajeAplicado,
-          precioUnitario: f.precioUnitario,
-          importeContratado: f.importeContratado,
-          importeEstaSemana: f.importeEstaSemana,
-          importeAcumulado: f.importeAcumulado,
-          importePorEjercer: f.importePorEjercer,
-          partidaNombre: f.partidaNombre,
-          descripcionConcepto: f.descripcionConcepto,
-          unidad: f.unidad,
-          cantidadContratada: f.cantidadContratada,
-          cantidadAnterior: f.cantidadAnterior,
-          cantidadEstaSemana: f.cantidadEstaSemana,
-          cantidadAcumulada: f.cantidadAcumulada,
-          cantidadPorEjercer: f.cantidadPorEjercer,
-          avancePorcentaje: f.avancePorcentaje,
-        })),
-      });
-    }
-
-    for (const g of gastos) {
-      const creado = await tx.estimacionClienteGasto.create({
-        data: {
-          estimacionClienteId: capaRow.estimacionCliente.id,
-          estimacionClienteCapaId: capaRow.id,
-          gastoObraId: g.gastoObraId,
-          fecha: new Date(g.fecha),
-          descripcion: g.descripcion,
-          categoria: g.categoria,
-          monto: g.monto,
-        },
-      });
-      if (g.detalle.length > 0) {
-        await tx.estimacionClienteGastoDetalle.createMany({
-          data: g.detalle.map((d, i) => ({
-            estimacionClienteGastoId: creado.id,
-            descripcion: d.descripcion,
-            unidad: d.unidad,
-            cantidad: d.cantidad,
-            precioUnitario: d.precioUnitario,
-            orden: i,
-          })),
-        });
-      }
-    }
-
-    const actualizada = await tx.estimacionClienteCapa.update({
-      where: { id: capaRow.id },
-      data: {
-        estatus: "EMITIDA",
-        numero,
-        emitidoPorId: usuario.id,
-        emitidoEn: new Date(),
-        subtotal: totales.subtotal,
-        montoAdministracionTrabajos: totales.montoAdministracionTrabajos,
-        subtotalGastosCobrables: totales.subtotalGastosCobrables,
-        porcentajeAdministracionGastos: totales.porcentajeAdministracionGastos,
-        montoAdministracionGastos: totales.montoAdministracionGastos,
-        montoIVA: totales.montoIVA,
-        total: totales.total,
-      },
-    });
-
-    await registrarAuditoriaTx(tx, {
-      empresaId,
-      usuarioId: usuario.id,
-      entidad: "EstimacionClienteCapa",
-      entidadId: actualizada.id,
-      accion: "CAMBIAR_ESTATUS",
-      valorAnterior: { estatus: "BORRADOR" },
-      valorNuevo: { estatus: "EMITIDA", numero, total: totales.total },
-    });
+    const ctx = { empresaId, usuarioId: usuario.id };
+    const actualizada = await emitirCapaTx(tx, ctx, capaRow);
+    if (!actualizada) throw new ValidacionError("No se puede emitir una estimación sin importe.");
 
     if (aplicarFondo) {
       const { aplicarFondoAEstimacionTx } = await import("./financiero-cliente");
       await aplicarFondoAEstimacionTx(tx, { empresaId, proyectoId, usuarioId: usuario.id }, actualizada.id);
     }
 
+    // Emitir la Privada emite también la General de la misma semana si sigue
+    // en borrador (diciembre 2026), con su propio IVA y sin aplicar fondo (el
+    // cobro real ya es de la Privada). Al revés no: emitir la General nunca
+    // emite la Privada. Si la General no tiene importe, la Privada se emite
+    // sola y se avisa.
+    let general: { emitida: true; numero: number | null } | { emitida: false; motivo: string } | null = null;
+    if (capaRow.capa === "PRIVADO") {
+      const hermana = await tx.estimacionClienteCapa.findFirst({
+        where: { estimacionClienteId: capaRow.estimacionClienteId, capa: "OPERATIVO" },
+        select: { id: true, estatus: true },
+      });
+      if (hermana?.estatus === "BORRADOR") {
+        await tx.$queryRaw`SELECT id FROM estimacion_cliente_capas WHERE id = ${hermana.id} FOR UPDATE`;
+        const capaGeneral = await tx.estimacionClienteCapa.findFirstOrThrow({ where: { id: hermana.id }, include: incluir });
+        const emitidaGeneral = capaGeneral.estatus === "BORRADOR" ? await emitirCapaTx(tx, ctx, capaGeneral) : null;
+        general = emitidaGeneral
+          ? { emitida: true, numero: emitidaGeneral.numero }
+          : { emitida: false, motivo: "La estimación General de esta semana no tiene importe; no se emitió." };
+      } else if (!hermana) {
+        general = { emitida: false, motivo: "Esta semana no tiene estimación General." };
+      }
+    }
+
     // Administración interna (diciembre 2026): emitir la estimación General
     // confirma su importe de administración; en la misma transacción se
     // generan los pagos de la semana en Reporte General.
-    if (capaRow.capa === "OPERATIVO") {
+    if (capaRow.capa === "OPERATIVO" || general?.emitida) {
       const { sincronizarAdministracionInternaSemanaTx } = await import("@/lib/server/reporte-general/administracion-interna");
-      await sincronizarAdministracionInternaSemanaTx(tx, { empresaId, usuarioId: usuario.id }, proyectoId, capaRow.estimacionCliente.semanaId);
+      await sincronizarAdministracionInternaSemanaTx(tx, ctx, proyectoId, capaRow.estimacionCliente.semanaId);
     }
 
-    return actualizada;
+    return { ...actualizada, general };
   });
 }
