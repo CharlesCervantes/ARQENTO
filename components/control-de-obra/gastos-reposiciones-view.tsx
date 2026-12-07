@@ -68,12 +68,14 @@ export function GastosReposicionesView({
   usuarioId,
   verPrivado,
   corte,
+  puedeFueraDeCorte = false,
   semana,
 }: {
   proyectoId: string;
   semanaId: string;
   // Corte semanal de gastos (null = sin configurar) y la semana que se ve.
   corte: CorteGastos | null;
+  puedeFueraDeCorte?: boolean;
   semana: { numero: number; anio: number };
   gastos: FilaGasto[];
   reposiciones: FilaReposicion[];
@@ -381,6 +383,7 @@ export function GastosReposicionesView({
           verPrivado={verPrivado}
           pagadorFijo={pagadorFijo}
           corte={corte}
+          puedeFueraDeCorte={puedeFueraDeCorte}
           semanaDestino={semana}
           onGuardado={(aviso) => setConfirmacion(aviso ?? null)}
           onClose={() => {

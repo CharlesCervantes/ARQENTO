@@ -1,4 +1,4 @@
-import { capturaSoloGastosPropios, puedeVerInformacionPrivada } from "@/lib/server/permisos";
+import { puedeRegistrarGastoFueraDeCorte, capturaSoloGastosPropios, puedeVerInformacionPrivada } from "@/lib/server/permisos";
 import { requireSession } from "@/lib/server/auth/dal";
 import { empresaTieneModulo } from "@/lib/server/permisos";
 import {
@@ -97,6 +97,7 @@ export default async function GastosGlobalPage(props: PageProps<"/gastos">) {
         beneficiarioVinculado={beneficiarioVinculado}
         pagadorFijo={capturaSoloGastosPropios(usuario)}
         corte={corte.corte}
+        puedeFueraDeCorte={puedeRegistrarGastoFueraDeCorte(usuario)}
       />
     </div>
   );

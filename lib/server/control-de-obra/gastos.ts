@@ -3,7 +3,7 @@ import * as z from "zod";
 import { db } from "@/lib/server/db";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { registrarAuditoria, registrarAuditoriaTx } from "@/lib/server/auditoria";
-import {
+import { puedeRegistrarGastoFueraDeCorte,
   capturaSoloGastosPropios,
   puedeCapturarGastos,
   puedeAprobarGastos,
@@ -228,9 +228,12 @@ export async function crearGasto(
   proyectoId: string,
   semanaId: string,
   datosCrudos: unknown,
-  opciones: { ahora?: Date } = {}
+  // fueraDeCorte: casilla de Administrador/Director (ver
+  // aplicarCorteAlRegistrarGasto).
+  opciones: { ahora?: Date; fueraDeCorte?: boolean } = {}
 ) {
   if (!puedeCapturarGastos(usuario)) throw new SinPermisoError();
+  if (opciones.fueraDeCorte && !puedeRegistrarGastoFueraDeCorte(usuario)) throw new SinPermisoError();
   const empresaId = requerirEmpresa(usuario);
   // Un Supervisor captura en Gastos de Empresa (que no es una obra asignable:
   // ahí solo ve lo que él captura) y en cualquier obra activa o pausada,
@@ -253,7 +256,9 @@ export async function crearGasto(
   if (!semanaSolicitada) throw new RegistroNoEncontradoError("La semana");
   // Corte semanal de gastos (Configuración, noviembre 2026): mismo criterio
   // para todos los roles y aunque la semana actual siga abierta.
-  const asignacion = await aplicarCorteAlRegistrarGasto(empresaId, semanaSolicitada, opciones.ahora ?? new Date());
+  const asignacion = await aplicarCorteAlRegistrarGasto(empresaId, semanaSolicitada, opciones.ahora ?? new Date(), {
+    fueraDeCorte: opciones.fueraDeCorte,
+  });
 
   const pagadorBeneficiarioId = await resolverPagadorBeneficiarioId(usuario, empresaId, datos);
   const tieneDetalle = (datos.detalle?.length ?? 0) > 0;
@@ -317,11 +322,15 @@ export async function crearGasto(
         semanaAsignada: { numero: asignacion.semana.numero, anio: asignacion.semana.anio },
         motivo: "Registrado después del corte semanal de gastos",
       }),
+      ...(asignacion.fueraDeCorte && {
+        semanaAsignada: { numero: asignacion.semana.numero, anio: asignacion.semana.anio },
+        motivo: "Registrado fuera de corte (Administrador/Director)",
+      }),
     },
   });
 
   return Object.assign(gasto, {
-    corte: { movidoPorCorte: asignacion.movidoPorCorte, semanaAsignada: describirSemanaGuardada(asignacion.semana) },
+    corte: { movidoPorCorte: asignacion.movidoPorCorte, fueraDeCorte: asignacion.fueraDeCorte, semanaAsignada: describirSemanaGuardada(asignacion.semana) },
   });
 }
 
