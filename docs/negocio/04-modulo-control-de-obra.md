@@ -1817,6 +1817,16 @@ Se usa cuando operar duplicaría cargos resueltos fuera de ARQENTO. Primera obra
 
 Capturar y aprobar avance físico, y asignar contratistas, sigue permitido.
 
+## 49.12.1 Emitir la Privada emite también la General (diciembre 2026)
+
+Decisión del usuario (7-dic-2026):
+
+- Al emitir la estimación **Privada** de una semana, en la misma operación se emite la **General** de esa semana si sigue en borrador. Queda con su propio folio y su propio IVA (el que tenga configurado su borrador), y no se le aplica fondo: el cobro real ya es de la Privada.
+- Al emitir la **General**, la Privada **no** se emite.
+- Si la General no tiene importe o no existe, la Privada se emite sola y la pantalla avisa por qué no se emitió la General.
+- Emitir la General de esta forma genera, igual que a mano, los pagos de administración interna de la semana en el Reporte General.
+- No es retroactiva: las semanas con la Privada ya emitida y la General en borrador (Asador S47, Ciénega S48 y S49, Lomas del sur S49, Mississippi S49) se quedan así; su General se emite a mano si se necesita.
+
 ## 49.13 Gasto cobrable solo en Privado (noviembre 2026)
 
 Un gasto u orden de compra puede ser «Cobrable solo en Privado»: entra a la estimación privada con su administración y nunca a la General. Solo la elige quien ve información privada. Para el Supervisor el gasto no existe: tampoco su orden de compra, PDF, archivos, requisición o reposición, salvo lo que él capturó, solicitó o pagó (lo ve como no cobrable). Administrador o Director con Vista privada apagada lo ven como no cobrable, porque es un pago real de la empresa; si lo editan se conserva. Las órdenes de compra ahora también dejan elegir el tratamiento, que pasa al gasto que generan. «Cobrable en estimación» sigue entrando a las dos capas.
