@@ -83,11 +83,13 @@ export async function crearGastoGlobalAction(
       ticketNombre = subido.nombre;
     }
 
-    const gasto = await crearGasto(usuario, proyectoId, semana.id, {
-      ...datosGastoDesdeFormData(formData),
-      ticketRef,
-      ticketNombre,
-    });
+    const gasto = await crearGasto(
+      usuario,
+      proyectoId,
+      semana.id,
+      { ...datosGastoDesdeFormData(formData), ticketRef, ticketNombre },
+      { fueraDeCorte: formData.get("fueraDeCorte") === "on" }
+    );
     revalidatePath("/gastos");
     revalidatePath("/reporte-general");
     return { guardado: true, aviso: avisoGastoRegistrado(gasto.corte) };

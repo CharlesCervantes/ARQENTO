@@ -39,6 +39,7 @@ export function GastosGlobalView({
   verPrivado,
   pagadorFijo,
   corte,
+  puedeFueraDeCorte = false,
 }: {
   gastos: FilaGastoGlobal[];
   proyectosDisponibles: { id: string; nombre: string }[];
@@ -47,6 +48,7 @@ export function GastosGlobalView({
   verPrivado: boolean;
   pagadorFijo: boolean;
   corte: CorteGastos | null;
+  puedeFueraDeCorte?: boolean;
 }) {
   const [modalNuevoGasto, setModalNuevoGasto] = useState(false);
   const [gastoEditando, setGastoEditando] = useState<FilaGastoGlobal | null>(null);
@@ -120,6 +122,7 @@ export function GastosGlobalView({
           gasto={gastoEditando}
           verPrivado={verPrivado}
           corte={corte}
+          puedeFueraDeCorte={puedeFueraDeCorte}
           onGuardado={(aviso) => setConfirmacion(aviso ?? null)}
           onClose={() => {
             setModalNuevoGasto(false);

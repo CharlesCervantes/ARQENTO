@@ -137,3 +137,53 @@ describe("Configuración y permisos", () => {
     assert.deepEqual([r2.movidoPorCorte, r2.semana.numero], [true, 42]);
   });
 });
+
+// Excepción de Administrador/Director (diciembre 2026): con la casilla «fuera
+// de corte» se registra en la semana actual después del corte, o en la semana
+// pasada hasta el corte de esta. Sin casilla, la regla de siempre.
+describe("Fuera de corte (Administrador/Director)", () => {
+  const fuera = { fueraDeCorte: true };
+  const s42 = () => db.semana.create({ data: { empresaId: EMPRESA, numero: 42, anio: 2026, fechaInicio: new Date(2026, 9, 12), fechaFin: new Date(2026, 9, 17) } });
+
+  test("viernes después del corte: con la casilla queda en la semana actual y queda en bitácora", async () => {
+    await configurarJueves16();
+    const g = await crearGasto(admin, PROYECTO, SEMANA, datosGasto(), { ahora: mty(9, 10, 0), ...fuera });
+    assert.equal((await semanaDe(g.id)).numero, 41);
+    assert.equal(g.corte.fueraDeCorte, true);
+    assert.equal(g.corte.movidoPorCorte, false);
+    const bitacora = await db.registroAuditoria.findFirstOrThrow({ where: { entidad: "GastoObra", entidadId: g.id, accion: "CREAR" } });
+    assert.match(JSON.stringify(bitacora.valorNuevo), /fuera de corte/);
+    // Sin casilla, igual que siempre: a la siguiente.
+    const sin = await crearGasto(admin, PROYECTO, SEMANA, datosGasto(), { ahora: mty(9, 10, 0) });
+    assert.equal((await semanaDe(sin.id)).numero, 42);
+  });
+
+  test("lunes siguiente, antes del corte: la semana pasada admite el gasto (desde esa semana o desde la actual)", async () => {
+    await configurarJueves16();
+    const actual = await s42();
+    const desdePasada = await crearGasto(admin, PROYECTO, SEMANA, datosGasto(), { ahora: mty(12, 9, 0), ...fuera });
+    assert.equal((await semanaDe(desdePasada.id)).numero, 41);
+    const desdeActual = await crearGasto(admin, PROYECTO, actual.id, datosGasto(), { ahora: mty(13, 18, 0), ...fuera });
+    assert.equal((await semanaDe(desdeActual.id)).numero, 41);
+    // Sin casilla, la semana pasada se sigue rechazando.
+    await assert.rejects(crearGasto(admin, PROYECTO, SEMANA, datosGasto(), { ahora: mty(12, 9, 0) }), ValidacionError);
+  });
+
+  test("pasado el corte de esta semana, la semana pasada queda cerrada para todos", async () => {
+    await configurarJueves16();
+    await s42();
+    await assert.rejects(
+      crearGasto(admin, PROYECTO, SEMANA, datosGasto(), { ahora: mty(15, 16, 1), ...fuera }),
+      (e: Error) => e instanceof ValidacionError && /semana 41 ya pasó su corte/.test(e.message)
+    );
+  });
+
+  test("el Supervisor no puede usar la excepción (lo valida el servidor)", async () => {
+    await configurarJueves16();
+    await db.beneficiario.update({ where: { id: BENEFICIARIO }, data: { usuarioId: supervisor.id } });
+    await assert.rejects(
+      crearGasto(supervisor, PROYECTO, SEMANA, datosGasto({ quienPagoModo: "YO" }), { ahora: mty(9, 10, 0), ...fuera }),
+      SinPermisoError
+    );
+  });
+});

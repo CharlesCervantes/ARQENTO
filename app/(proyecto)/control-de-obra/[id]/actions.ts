@@ -1197,11 +1197,13 @@ export async function crearGastoAction(
       ticketRef = subido.ref;
       ticketNombre = subido.nombre;
     }
-    const gasto = await crearGasto(usuario, proyectoId, semanaId, {
-      ...datosGastoDesdeFormData(formData),
-      ticketRef,
-      ticketNombre,
-    });
+    const gasto = await crearGasto(
+      usuario,
+      proyectoId,
+      semanaId,
+      { ...datosGastoDesdeFormData(formData), ticketRef, ticketNombre },
+      { fueraDeCorte: formData.get("fueraDeCorte") === "on" }
+    );
     revalidatePath(rutaReposiciones(proyectoId));
     return { guardado: true, aviso: avisoGastoRegistrado(gasto.corte) };
   } catch (error) {

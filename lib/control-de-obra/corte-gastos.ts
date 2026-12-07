@@ -143,6 +143,15 @@ export function asignacionPorCorte(instante: Date, corte: CorteGastos): Asignaci
   return { semanaActual, despuesDelCorte, semanaAsignable };
 }
 
+// Excepción de Administrador/Director (diciembre 2026): la única semana a la
+// que pueden registrar un gasto que el corte ya no admite. Después del corte,
+// la semana actual (en vez de la siguiente); antes del corte (lunes, martes…),
+// la semana pasada, que queda cerrada para todos al llegar el corte de esta.
+export function semanaFueraDeCorte(instante: Date, corte: CorteGastos): SemanaCalendario {
+  const a = asignacionPorCorte(instante, corte);
+  return a.despuesDelCorte ? a.semanaActual : semanaDeFecha(sumarDias(a.semanaActual.inicio, -7));
+}
+
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
 // "Semana 49 · 30 nov – 5 dic 2026"
@@ -154,7 +163,8 @@ export function describirSemana(s: Pick<SemanaCalendario, "numero" | "inicio" | 
 
 // Confirmación al terminar de registrar: siempre dice en qué semana quedó el
 // gasto; si fue por el corte, lo explica.
-export function avisoGastoRegistrado(corte: { movidoPorCorte: boolean; semanaAsignada: string }): string {
+export function avisoGastoRegistrado(corte: { movidoPorCorte: boolean; fueraDeCorte?: boolean; semanaAsignada: string }): string {
+  if (corte.fueraDeCorte) return `Gasto registrado fuera de corte en la ${corte.semanaAsignada}.`;
   return corte.movidoPorCorte
     ? `Registrado después del corte: el gasto quedó pendiente de aprobación en la ${corte.semanaAsignada}.`
     : `Gasto registrado en la ${corte.semanaAsignada}.`;

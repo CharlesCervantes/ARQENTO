@@ -67,6 +67,7 @@ export function FormularioGasto({
   pagadorFijo = false,
   corte = null,
   semanaDestino,
+  puedeFueraDeCorte = false,
   onGuardado,
   onClose,
 }: {
@@ -89,6 +90,8 @@ export function FormularioGasto({
   // la que se pide registrar (Proyecto → Gastos); solo para el aviso previo.
   corte?: CorteGastos | null;
   semanaDestino?: { numero: number; anio: number };
+  // Administrador/Director: casilla «fuera de corte» en el aviso.
+  puedeFueraDeCorte?: boolean;
   // Confirmación de la semana asignada que devuelve el servidor al crear.
   onGuardado?: (aviso: string | undefined) => void;
   onClose: () => void;
@@ -546,7 +549,7 @@ export function FormularioGasto({
 
           {/* Corte semanal: antes de guardar, en el último paso de un alta. */}
           {!gasto && esUltimoPaso && (
-            <AvisoCorteGastos corte={corte} semanaDestino={semanaDestino} variante="detalle" />
+            <AvisoCorteGastos corte={corte} semanaDestino={semanaDestino} variante="detalle" puedeFueraDeCorte={puedeFueraDeCorte} />
           )}
 
           <div className="flex items-center gap-3 pt-1">

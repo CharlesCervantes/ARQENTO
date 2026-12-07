@@ -405,6 +405,15 @@ export function capturaSoloGastosPropios(usuario: UsuarioSesion): boolean {
   return usuario.rol === "SUPERVISOR";
 }
 
+/**
+ * Registrar un gasto fuera del corte semanal (diciembre 2026): en la semana
+ * actual después del corte, o en la semana pasada antes del corte de esta.
+ * Solo Administrador y Director; el Supervisor siempre respeta el corte.
+ */
+export function puedeRegistrarGastoFueraDeCorte(usuario: UsuarioSesion): boolean {
+  return Boolean(usuario.empresa) && (usuario.rol === "ADMINISTRADOR" || usuario.rol === "DIRECTOR");
+}
+
 export function puedeAprobarGastos(usuario: UsuarioSesion): boolean {
   return puedeCerrarSemana(usuario);
 }

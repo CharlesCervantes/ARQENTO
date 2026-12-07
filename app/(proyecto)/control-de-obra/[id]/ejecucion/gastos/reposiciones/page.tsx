@@ -1,4 +1,4 @@
-import { capturaSoloGastosPropios, puedeVerInformacionPrivada } from "@/lib/server/permisos";
+import { puedeRegistrarGastoFueraDeCorte, capturaSoloGastosPropios, puedeVerInformacionPrivada } from "@/lib/server/permisos";
 import { requireSession } from "@/lib/server/auth/dal";
 import {
   puedeCapturarGastos,
@@ -103,6 +103,7 @@ export default async function ReposicionesPage({
         semanaId={semana.id}
         semana={{ numero: semana.numero, anio: semana.anio }}
         corte={corte.corte}
+        puedeFueraDeCorte={puedeRegistrarGastoFueraDeCorte(usuario)}
         gastos={gastos}
         reposiciones={reposiciones}
         beneficiarios={beneficiarios}

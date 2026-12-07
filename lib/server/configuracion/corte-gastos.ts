@@ -11,6 +11,7 @@ import {
   corteDesdeEmpresa,
   describirCorte,
   describirSemana,
+  semanaFueraDeCorte,
   semanaISO,
   textoAHora,
   zonaEfectiva,
@@ -94,6 +95,8 @@ export type ResultadoCorteRegistro = {
   // El gasto se pidió para la semana actual, ya pasó su corte y se asignó a
   // la siguiente.
   movidoPorCorte: boolean;
+  // Registrado por Administrador/Director con la casilla «fuera de corte».
+  fueraDeCorte?: boolean;
   semana: { numero: number; anio: number; fechaInicio: Date; fechaFin: Date };
 };
 
@@ -109,7 +112,12 @@ export type ResultadoCorteRegistro = {
 export async function aplicarCorteAlRegistrarGasto(
   empresaId: string,
   semanaSolicitada: { id: string; numero: number; anio: number; fechaInicio: Date; fechaFin: Date },
-  ahora: Date
+  ahora: Date,
+  // Casilla «fuera de corte» (el permiso lo valida crearGasto). Pedida desde
+  // la semana actual (módulo Gastos) o desde la propia semana de excepción
+  // (Proyecto → Gastos), el gasto va a la semana de excepción; desde otra
+  // semana no cambia nada y aplica la regla normal.
+  opciones: { fueraDeCorte?: boolean } = {}
 ): Promise<ResultadoCorteRegistro> {
   const corte = corteDesdeEmpresa(await leerEmpresa(empresaId));
   if (!corte) return { semanaId: semanaSolicitada.id, movidoPorCorte: false, semana: semanaSolicitada };
@@ -117,6 +125,16 @@ export async function aplicarCorteAlRegistrarGasto(
   const a = asignacionPorCorte(ahora, corte);
   const pedida = ordenSemana(semanaSolicitada);
   const actual = ordenSemana(a.semanaActual);
+  if (opciones.fueraDeCorte) {
+    const excepcion = semanaFueraDeCorte(ahora, corte);
+    if (pedida === ordenSemana(excepcion)) {
+      return { semanaId: semanaSolicitada.id, movidoPorCorte: false, fueraDeCorte: true, semana: semanaSolicitada };
+    }
+    if (pedida === actual) {
+      const destino = await obtenerOCrearSemana(empresaId, referenciaLocal(excepcion));
+      return { semanaId: destino.id, movidoPorCorte: false, fueraDeCorte: true, semana: destino };
+    }
+  }
   if (pedida < actual) {
     throw new ValidacionError(
       `La semana ${semanaSolicitada.numero} ya pasó su corte de gastos (${describirCorte(corte)}). ` +

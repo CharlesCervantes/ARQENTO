@@ -8,6 +8,7 @@ import {
   describirCorte,
   describirSemana,
   horaATexto,
+  semanaFueraDeCorte,
   semanaDeFecha,
   semanaISO,
   textoAHora,
@@ -94,5 +95,20 @@ describe("formatos y configuración", () => {
     assert.deepEqual(corteDesdeEmpresa({ corteGastosDia: 4, corteGastosMinuto: 960, zonaHoraria: null }), JUEVES_16);
     assert.equal(zonaEfectiva("Zona/Inexistente"), "America/Monterrey");
     assert.equal(zonaEfectiva("America/Mexico_City"), "America/Mexico_City");
+  });
+});
+
+describe("semanaFueraDeCorte (excepción de Administrador/Director)", () => {
+  test("después del corte, la semana actual; antes del corte, la semana pasada (también cruzando el año)", () => {
+    assert.equal(semanaFueraDeCorte(mty(10, 9, 9, 0), JUEVES_16).numero, 41); // viernes S41
+    assert.equal(semanaFueraDeCorte(mty(10, 12, 9, 0), JUEVES_16).numero, 41); // lunes S42
+    assert.equal(semanaFueraDeCorte(mty(10, 15, 16, 0), JUEVES_16).numero, 41); // jueves S42 en el minuto del corte
+    assert.equal(semanaFueraDeCorte(mty(10, 15, 16, 1), JUEVES_16).numero, 42); // pasado el corte de S42
+    const enero = semanaFueraDeCorte(new Date(Date.UTC(2027, 0, 5, 15)), JUEVES_16); // martes S1 de 2027
+    assert.deepEqual([enero.numero, enero.anio], [53, 2026]);
+  });
+
+  test("el aviso de confirmación dice que fue fuera de corte", () => {
+    assert.equal(avisoGastoRegistrado({ movidoPorCorte: false, fueraDeCorte: true, semanaAsignada: "Semana 41" }), "Gasto registrado fuera de corte en la Semana 41.");
   });
 });

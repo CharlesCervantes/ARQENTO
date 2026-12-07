@@ -36,6 +36,17 @@ La regla vive en el servidor: `aplicarCorteAlRegistrarGasto`, llamada desde `cre
 
 Cambiar el horario aplica a registros nuevos; los gastos ya capturados conservan su semana.
 
+### Excepción de Administrador y Director (diciembre 2026)
+
+Decisión del usuario (7-dic-2026). Para obras que cierran su estimación hasta el sábado, con gastos que salen el jueves o el viernes:
+
+- Administrador y Director ven en el último paso del registro la casilla **«fuera de corte»**. Viene desmarcada; sin marcarla, aplica la regla normal.
+- **Después del corte**, la casilla registra el gasto en la **semana actual**, en vez de la siguiente.
+- **Antes del corte** (lunes, martes…), la casilla registra el gasto en la **semana pasada**. Al llegar el corte de la semana actual, la semana pasada queda cerrada para todos.
+- El Supervisor nunca usa la excepción. El servidor lo valida, no solo la pantalla.
+- La bitácora del gasto guarda «Registrado fuera de corte (Administrador/Director)» y la semana asignada.
+- Efectos: si la estimación de esa semana sigue en borrador, el gasto cobrable entra en ella al aprobarse. Si ya se emitió, entra en la siguiente estimación en borrador. Si lo pagó una persona y su reposición de esa semana ya se pagó, se crea otra reposición pendiente.
+
 ### Puntos de registro
 | Punto | ¿Aplica el corte? |
 |---|---|
