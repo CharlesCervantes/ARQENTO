@@ -1827,6 +1827,16 @@ Decisión del usuario (7-dic-2026):
 - Emitir la General de esta forma genera, igual que a mano, los pagos de administración interna de la semana en el Reporte General.
 - No es retroactiva: las semanas con la Privada ya emitida y la General en borrador (Asador S47, Ciénega S48 y S49, Lomas del sur S49, Mississippi S49) se quedan así; su General se emite a mano si se necesita.
 
+## 49.12.2 Las estimaciones se emiten en orden de semana (diciembre 2026)
+
+Decisión del usuario (8-dic-2026). El folio se asigna al emitir, así que emitir una semana posterior antes que una anterior dejaba los números al revés (caso ASADOR GUADALUPE: la General de la semana 49 se emitió primero y quedó como Estimación 1, y la de la 47 como Estimación 2).
+
+- No se puede emitir una semana mientras una semana **anterior de la misma capa** (General o Privada) siga en borrador **con importe**. El aviso dice cuál emitir primero. Los folios ya emitidos nunca se renumeran solos.
+- Un borrador anterior **sin importe** no bloquea, porque nunca se puede emitir.
+- Al emitir la Privada, si la General de esa semana va detrás de una General anterior sin emitir, la General no se emite sola (la Privada sí), y la pantalla dice cuál falta. La ventana de emitir ya no anuncia «También se emitirá la General» en ese caso.
+- Al 8-dic-2026 solo CIÉNEGA tiene una General anterior en borrador (semana 48, antes que la 49), así que su General 48 se emite antes que las siguientes.
+- Corrección de datos (8-dic-2026, autorizada por el usuario): en ASADOR GUADALUPE la General de la semana 47 pasó a Estimación 1 y la de la 49 a Estimación 2. Ninguna tenía pagos aplicados. Queda en bitácora. Respaldo previo: `prd-2026-12-08-antes-folios-asador.dump`.
+
 ## 49.13 Gasto cobrable solo en Privado (noviembre 2026)
 
 Un gasto u orden de compra puede ser «Cobrable solo en Privado»: entra a la estimación privada con su administración y nunca a la General. Solo la elige quien ve información privada. Para el Supervisor el gasto no existe: tampoco su orden de compra, PDF, archivos, requisición o reposición, salvo lo que él capturó, solicitó o pagó (lo ve como no cobrable). Administrador o Director con Vista privada apagada lo ven como no cobrable, porque es un pago real de la empresa; si lo editan se conserva. Las órdenes de compra ahora también dejan elegir el tratamiento, que pasa al gasto que generan. «Cobrable en estimación» sigue entrando a las dos capas.
