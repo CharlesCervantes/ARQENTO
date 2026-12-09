@@ -194,6 +194,8 @@ export function partidasConConceptosOperativo(
           aprobacion: true,
           creadoPorId: true,
           creadoPor: { select: { nombre: true } },
+          // Contratista propuesto por el Supervisor mientras está por aprobar.
+          contratoPropuesto: { select: { id: true, beneficiarioProyecto: { select: { beneficiario: { select: { nombre: true } } } } } },
           createdAt: true,
           descripcion: true,
           unidad: true,

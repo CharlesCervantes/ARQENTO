@@ -1286,6 +1286,12 @@ model Concepto {
   resueltoEn    DateTime?
   motivoRechazo String?
 
+  // Contratista que propone el Supervisor al agregar el concepto (diciembre
+  // 2026). Solo mientras está por aprobar: al aprobarse se vuelve la
+  // asignación real (ContratoConcepto) y se limpia; al rechazarse se limpia.
+  contratoPropuesto   ContratoContratista? @relation("ConceptoContratoPropuesto", fields: [contratoPropuestoId], references: [id], onDelete: SetNull)
+  contratoPropuestoId String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1318,6 +1324,8 @@ model ContratoContratista {
 
   conceptos   ContratoConcepto[]
   movimientos MovimientoSemanal[]
+  // Conceptos por aprobar del Supervisor que lo proponen (diciembre 2026).
+  conceptosPropuestos Concepto[] @relation("ConceptoContratoPropuesto")
 
   @@index([beneficiarioProyectoId])
   @@map("contratos_contratista")

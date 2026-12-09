@@ -32,6 +32,9 @@ import { EtiquetaSoloPrivado } from "./etiqueta-solo-privado";
 import { CeldaPUPrivado } from "./celda-pu-privado";
 import { AccionesNuevo, EtiquetaNuevo, EtiquetaPorAprobar } from "./acciones-nuevo";
 import { ImportePrivadoSemana } from "./importe-privado-semana";
+import { ContratistaDelConcepto } from "./contratista-del-concepto";
+import { esPartidaMateriales } from "@/lib/control-de-obra/partida-materiales";
+import type { OpcionContrato } from "@/lib/server/control-de-obra/conceptos-nuevos";
 
 type Partidas = Awaited<ReturnType<typeof obtenerAvanceSemanal>>;
 type ConceptoConAvance = Partidas[number]["conceptos"][number];
@@ -78,6 +81,10 @@ export type ContratoEnAvance = {
   puedeResolverNuevos: boolean;
   // Conceptos creados esta semana (etiqueta «Nuevo» para Admin/Director).
   nuevosEstaSemana: string[];
+  // Lista de contratistas de la obra debajo de «Sin contratista» (Admin,
+  // Director y Supervisor; diciembre 2026).
+  contratosObra: OpcionContrato[];
+  puedeAsignarContratista: boolean;
 };
 
 const SIN_CONTRATO: ContratoEnAvance = {
@@ -90,6 +97,8 @@ const SIN_CONTRATO: ContratoEnAvance = {
   usuarioId: "",
   puedeResolverNuevos: false,
   nuevosEstaSemana: [],
+  contratosObra: [],
+  puedeAsignarContratista: false,
 };
 
 export function FormAvanceSemanal({
@@ -310,6 +319,7 @@ function PartidaAvance({
                   proyectoId={proyectoId}
                   tipo="PARTIDA"
                   id={partida.id}
+                  nombre={partida.nombre}
                   puedeResolver={contrato.puedeResolverNuevos}
                   esCreador={partida.creadoPorId === contrato.usuarioId}
                 />
@@ -394,6 +404,7 @@ function PartidaAvance({
                       soloLectura={soloLectura}
                       contrato={contrato}
                       filaPrivada={esFilaPrivada(concepto)}
+                      esMateriales={esPartidaMateriales(partida.nombre)}
                     />
                   ))}
                 </tbody>
@@ -450,11 +461,14 @@ function FilaConcepto({
   soloLectura,
   contrato,
   filaPrivada,
+  esMateriales,
 }: {
   proyectoId: string;
   semanaId: string;
   concepto: ConceptoConAvance;
   contrato: ContratoEnAvance;
+  // Partida de materiales y gastos: sus conceptos no llevan contratista.
+  esMateriales: boolean;
   // Avance de obra Priv., concepto general: la fila captura la cantidad
   // PRIVADA de la semana (solo cambia lo que se estima en Cliente Priv.).
   filaPrivada: boolean;
@@ -568,6 +582,9 @@ function FilaConcepto({
               proyectoId={proyectoId}
               tipo="CONCEPTO"
               id={concepto.id}
+              nombre={concepto.descripcion}
+              contratista={concepto.contratoPropuesto?.beneficiarioProyecto.beneficiario.nombre ?? null}
+              avanceSemana={concepto.estaSemana > 0 ? `${formatCantidad(concepto.estaSemana)} ${concepto.unidad}` : null}
               puedeResolver={contrato.puedeResolverNuevos}
               esCreador={esCreador}
               conAvancePendiente={concepto.estatusAprobacion === "PENDIENTE" && concepto.estaSemana > 0}
@@ -611,9 +628,22 @@ function FilaConcepto({
           <span className="block text-[11px]">{concepto.nombreContratista}</span>
         ) : (
           // Con P.U. y sin asignar, o solo para cobrar (solo privado sin P.U.
-          // de contratista, diciembre 2026).
+          // de contratista, diciembre 2026). Con P.U. se asigna ahí mismo.
           concepto.precioUnitarioContratistaContratado === null &&
-          (precioContratista !== null || concepto.soloPrivado) && <span className="block text-[11px]">Sin contratista</span>
+          (precioContratista !== null || concepto.soloPrivado) && (
+            <ContratistaDelConcepto
+              proyectoId={proyectoId}
+              conceptoId={concepto.id}
+              porAprobar={porAprobar}
+              propuesto={
+                concepto.contratoPropuesto
+                  ? { id: concepto.contratoPropuesto.id, nombre: concepto.contratoPropuesto.beneficiarioProyecto.beneficiario.nombre }
+                  : null
+              }
+              opciones={contrato.contratosObra}
+              editable={contrato.puedeAsignarContratista && precioContratista !== null && !esMateriales}
+            />
+          )
         )}
       </Td>
       {modoPrivado && (

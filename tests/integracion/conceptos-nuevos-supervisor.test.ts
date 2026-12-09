@@ -14,6 +14,8 @@ import {
   rechazarConceptoNuevo,
   retirarConceptoNuevo,
   rechazarPartidaNueva,
+  elegirContratistaConcepto,
+  contratosDeLaObra,
 } from "@/lib/server/control-de-obra/conceptos-nuevos";
 import {
   obtenerContratistasProyecto,
@@ -181,5 +183,92 @@ describe("Conceptos nuevos del Supervisor", () => {
     assert.ok(acciones.includes("Supervisor Prueba:PROPONER"), acciones.join(", "));
     assert.ok(acciones.includes("Admin Prueba:APROBAR_PROPUESTA"), acciones.join(", "));
     assert.ok(!acciones.some((a) => a.endsWith(":CREAR")), "ya no dice que el que aprobó lo creó");
+  });
+});
+
+// Contratista del concepto nuevo (diciembre 2026): el Supervisor lo elige al
+// agregar el concepto (opcional, de los contratistas de la obra); queda
+// propuesto mientras está por aprobar, se asigna al aprobar y se quita al
+// rechazar. La lista debajo de «Sin contratista» lo cambia o lo asigna.
+describe("Contratista del concepto nuevo", () => {
+  const asignacionDe = (conceptoId: string) => db.contratoConcepto.findUnique({ where: { conceptoId } });
+  const contratoYesero = () => crearContratoContratista(admin, PROYECTO, { nombreNuevoContratista: "Yesero ficticio", descripcion: "Prueba" });
+  const nuevoCon = (contratoContratistaId: string | null, precio: number | null = 200) =>
+    crearConceptoSupervisor(
+      supervisor,
+      partidaId,
+      { descripcion: "Resane extra", unidad: "M2", cantidadContratada: 5, precioUnitarioContratista: precio },
+      { contratoContratistaId }
+    );
+
+  test("lo propone el Supervisor; no cuenta hasta aprobar y al aprobar queda asignado con el P.U. vigente", async () => {
+    const k = await contratoYesero();
+    assert.deepEqual((await contratosDeLaObra(supervisor, PROYECTO)).map((o) => o.etiqueta), ["Yesero ficticio"]);
+    const c = await nuevoCon(k.id);
+    assert.equal(c.contratoPropuestoId, k.id);
+    assert.equal(await asignacionDe(c.id), null, "por aprobar no se asigna");
+    const enAvance = (await conceptosDe(admin)).find((x) => x.id === c.id)!;
+    assert.equal(enAvance.contratoPropuesto?.beneficiarioProyecto.beneficiario.nombre, "Yesero ficticio", "Admin ve de qué contratista es");
+    assert.equal(enAvance.nombreContratista, null);
+
+    // Admin corrige el P.U. antes de aprobar: se asigna con el corregido.
+    await db.concepto.update({ where: { id: c.id }, data: { precioUnitarioContratista: 250 } });
+    await aprobarConceptoNuevo(admin, c.id);
+    const asignacion = await asignacionDe(c.id);
+    assert.ok(asignacion);
+    assert.equal(asignacion.contratoContratistaId, k.id);
+    assert.deepEqual([Number(asignacion.cantidad), Number(asignacion.precioUnitarioContratista)], [5, 250]);
+    const aprobado = await db.concepto.findUniqueOrThrow({ where: { id: c.id } });
+    assert.deepEqual([aprobado.aprobacion, aprobado.contratoPropuestoId], ["APROBADO", null]);
+    assert.equal((await conceptosDe(admin)).find((x) => x.id === c.id)!.nombreContratista, "Yesero ficticio");
+    const bitacora = await db.registroAuditoria.count({ where: { entidad: "ContratoConcepto", entidadId: asignacion.id, accion: "CREAR" } });
+    assert.equal(bitacora, 1);
+  });
+
+  test("aprobar concepto y avance en un paso también lo asigna", async () => {
+    const k = await contratoYesero();
+    const c = await nuevoCon(k.id);
+    await guardarAvanceSemanal(supervisor, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: c.id, cantidadEjecutada: 2 }] });
+    await cambiarEstatusAprobacionAvance(admin, c.id, SEMANA, "APROBADO");
+    assert.equal((await asignacionDe(c.id))?.contratoContratistaId, k.id);
+  });
+
+  test("rechazar quita el concepto y la asignación propuesta, con historia", async () => {
+    const k = await contratoYesero();
+    const c = await nuevoCon(k.id);
+    await rechazarConceptoNuevo(admin, c.id, "No se ejecutará");
+    const r = await db.concepto.findUniqueOrThrow({ where: { id: c.id } });
+    assert.deepEqual([r.aprobacion, r.estatus, r.contratoPropuestoId], ["RECHAZADO", "CANCELADO", null]);
+    assert.equal(await asignacionDe(c.id), null);
+    assert.ok(!(await conceptosDe(admin)).some((x) => x.id === c.id), "ya no aparece en Avance de obra");
+    const audit = await db.registroAuditoria.findFirstOrThrow({ where: { entidad: "Concepto", entidadId: c.id, accion: "RECHAZAR" } });
+    assert.equal((audit.valorAnterior as { contratoPropuestoId: string }).contratoPropuestoId, k.id);
+  });
+
+  test("es opcional; no se propone sin P.U., de otra obra ni en MATERIALES", async () => {
+    const k = await contratoYesero();
+    const sin = await nuevoCon(null);
+    assert.equal(sin.contratoPropuestoId, null);
+    await assert.rejects(nuevoCon(k.id, null), /P\.U\./);
+    await assert.rejects(nuevoCon("contrato-que-no-existe"), /no tiene contrato en esta obra/);
+    const materiales = await db.partida.create({ data: { proyectoId: PROYECTO, nombre: "OTROS // MATERIALES" } });
+    await assert.rejects(
+      crearConceptoSupervisor(supervisor, materiales.id, { descripcion: "Cemento", unidad: "BTO", cantidadContratada: 5, precioUnitarioContratista: 200 }, { contratoContratistaId: k.id }),
+      /materiales/
+    );
+  });
+
+  test("lista debajo de «Sin contratista»: propone o quita en uno por aprobar, asigna de inmediato en uno aprobado", async () => {
+    const k = await contratoYesero();
+    const c = await nuevoCon(null);
+    await elegirContratistaConcepto(supervisor2, c.id, k.id);
+    assert.equal((await db.concepto.findUniqueOrThrow({ where: { id: c.id } })).contratoPropuestoId, k.id);
+    assert.equal(await asignacionDe(c.id), null);
+    await elegirContratistaConcepto(admin, c.id, null);
+    assert.equal((await db.concepto.findUniqueOrThrow({ where: { id: c.id } })).contratoPropuestoId, null);
+
+    await elegirContratistaConcepto(supervisor, NORMAL, k.id);
+    assert.equal((await asignacionDe(NORMAL))?.contratoContratistaId, k.id, "el aprobado queda asignado");
+    await assert.rejects(elegirContratistaConcepto(admin, NORMAL, k.id), /ya está asignado/);
   });
 });
