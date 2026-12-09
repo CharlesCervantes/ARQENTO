@@ -93,6 +93,27 @@ agregó) y les puede capturar avance de la semana.
 - Las propuestas del formato anterior que quedaban pendientes se siguen
   resolviendo con sus botones de siempre; ya no se crean nuevas.
 
+#### Contratista del concepto nuevo (diciembre 2026)
+
+- **Al agregar el concepto**, el Supervisor puede elegir contratista
+  (opcional) entre los que tienen contrato activo en esa obra. Si un
+  contratista tiene más de un contrato en la obra, se elige el contrato. Solo
+  se puede si el concepto tiene P.U. y no es de la partida de materiales.
+- **Mientras está por aprobar** el contratista queda *propuesto*
+  (`Concepto.contratoPropuestoId`): Admin y Director lo ven debajo del P.U.
+  («NOMBRE · propuesto»), pero no cuenta en el contrato del contratista.
+- **Al aprobar** (con «Aprobar concepto» o «Aprobar concepto y avance») se
+  crea la asignación real, con la cantidad y el P.U. vigentes al aprobar (si
+  se corrigieron antes, con los corregidos), y queda en la bitácora.
+- **Al rechazar** se quita el concepto y su contratista propuesto. El botón
+  «Rechazar» abre una ventana de confirmación que dice qué se quita y pide el
+  motivo (también al rechazar una partida nueva).
+- **Lista debajo de «Sin contratista»** en Avance de obra y Avance de obra
+  Priv. (Administrador, Director y Supervisor): en un concepto aprobado,
+  elegir lo asigna de inmediato (mismas reglas que en Contratistas); en uno
+  por aprobar, propone, cambia o quita el contratista propuesto. Cambiar una
+  asignación ya hecha sigue siendo desde Contratistas.
+
 ### Conceptos y partidas solo privados (diciembre 2026)
 
 Un concepto (`Concepto.soloPrivado`) o una partida (`Partida.soloPrivado`)

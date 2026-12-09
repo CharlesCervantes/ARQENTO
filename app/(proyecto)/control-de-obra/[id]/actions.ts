@@ -27,6 +27,7 @@ import { puedeProponerContrato } from "@/lib/server/permisos";
 import {
   crearPartidaSupervisor,
   crearConceptoSupervisor,
+  elegirContratistaConcepto,
   aprobarConceptoNuevo,
   rechazarConceptoNuevo,
   retirarConceptoNuevo,
@@ -165,7 +166,9 @@ export async function crearConceptoAction(
   try {
     const datos = datosConceptoDeFormulario(formData);
     // El Supervisor agrega directo; queda por aprobar (diciembre 2026).
-    if (puedeProponerContrato(usuario)) await crearConceptoSupervisor(usuario, partidaId, datos);
+    // Con contratista opcional, de los que tienen contrato en la obra.
+    if (puedeProponerContrato(usuario))
+      await crearConceptoSupervisor(usuario, partidaId, datos, { contratoContratistaId: formData.get("contratoContratistaId") });
     else
       await crearConcepto(usuario, partidaId, datos, {
         soloPrivado: destinoSoloPrivado(formData),
@@ -199,6 +202,23 @@ export async function resolverNuevoAction(
       else if (decision === "RECHAZAR") await rechazarPartidaNueva(usuario, id, motivo);
       else await retirarPartidaNueva(usuario, id);
     }
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
+  return {};
+}
+
+// Lista debajo de «Sin contratista» en Avance de obra (diciembre 2026): asigna
+// un concepto aprobado o cambia el contratista propuesto de uno por aprobar.
+export async function elegirContratistaConceptoAction(
+  proyectoId: string,
+  conceptoId: string,
+  contratoId: string | null
+): Promise<{ error?: string }> {
+  const usuario = await requireSession();
+  try {
+    await elegirContratistaConcepto(usuario, conceptoId, contratoId);
   } catch (error) {
     return { error: mensajeError(error) };
   }

@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CampoDinero } from "@/components/ui/campo-dinero";
 import { crearConceptoAction, proponerConceptoEnPropuestaAction, type FormState } from "@/app/(proyecto)/control-de-obra/[id]/actions";
 import type { EsquemaContractual } from "@/lib/generated/prisma/enums";
+import type { OpcionContrato } from "@/lib/server/control-de-obra/conceptos-nuevos";
 
 // Campos operativos — descripción, unidad, cantidad, P.U., y P.U. materiales
 // cuando aplica (Precio Alzado). El resto de lo privado (Indirectos,
@@ -20,6 +21,7 @@ export function FormNuevoConcepto({
   proponer = false,
   enPropuesta = false,
   soloPrivado = false,
+  contratos = [],
 }: {
   // Con `enPropuesta`, es el id de una partida todavía por aprobar.
   partidaId: string;
@@ -28,6 +30,9 @@ export function FormNuevoConcepto({
   proponer?: boolean;
   enPropuesta?: boolean;
   soloPrivado?: boolean;
+  // Supervisor (diciembre 2026): contratista opcional, de los que tienen
+  // contrato en la obra. Se asigna al aprobarse el concepto.
+  contratos?: OpcionContrato[];
 }) {
   const action = (enPropuesta ? proponerConceptoEnPropuestaAction : crearConceptoAction).bind(null, partidaId, proyectoId);
   const [state, formAction, pending] = useActionState<FormState, FormData>(
@@ -73,6 +78,27 @@ export function FormNuevoConcepto({
         )}
         {esSoloPrivado && <CampoDinero name="precioUnitarioContratistaPrivado" placeholder="P.U. privado (al cliente, sin administración)" />}
       </div>
+      {proponer && contratos.length > 0 && (
+        <div>
+          <label className="mb-1 block text-sm font-medium text-[var(--foreground)]">
+            Contratista <span className="font-normal text-[var(--muted)]">(opcional)</span>
+          </label>
+          <select
+            name="contratoContratistaId"
+            defaultValue=""
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15 focus:outline-none"
+          >
+            <option value="">Sin contratista por ahora</option>
+            {contratos.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.etiqueta}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-[var(--muted)]">Necesita P.U. Queda asignado cuando el Administrador o Director apruebe el concepto.</p>
+        </div>
+      )}
+
       {esSoloPrivado && (
         <p className="text-xs text-[var(--muted)]">
           Deja el P.U. contratista vacío o en 0 si el concepto es solo para cobrar: queda «Sin contratista» y no

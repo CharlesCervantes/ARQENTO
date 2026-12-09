@@ -16,8 +16,10 @@ import { obtenerResumenCierreSemana } from "@/lib/server/control-de-obra/cierre-
 import { obtenerProyecto } from "@/lib/server/control-de-obra/proyectos";
 import { obtenerPropuestas } from "@/lib/server/control-de-obra/propuestas-contrato";
 import { obtenerResumenContratoAvance } from "@/lib/server/control-de-obra/resumen-contrato-avance";
+import { contratosDeLaObra } from "@/lib/server/control-de-obra/conceptos-nuevos";
 import {
   puedeAdministrarProyectos,
+  puedeAsignarConceptos,
   puedeCerrarSemana,
   puedeEliminarEstructuraContractual,
   puedeProponerContrato,
@@ -66,18 +68,21 @@ export default async function AvanceObraPage({
   const puedeEliminar = puedeEliminarEstructuraContractual(usuario);
   const puedeProponer = puedeProponerContrato(usuario);
   const puedeResolver = puedeResolverPropuestas(usuario);
+  const puedeAsignarContratista = puedeAsignarConceptos(usuario);
 
   // Semana compartida con toda la empresa (la misma entidad que Reporte
   // General) — no se crea un ciclo semanal independiente para este módulo.
   const semana = await obtenerOCrearSemana(usuario.empresa.id, parametroAFecha(fechaParam));
   const automatica = actualizacionAutomatica();
-  const [partidas, resumenCierre, version, proyecto, propuestas, resumenContrato] = await Promise.all([
+  const [partidas, resumenCierre, version, proyecto, propuestas, resumenContrato, contratosObra] = await Promise.all([
     obtenerAvanceSemanal(usuario, id, semana),
     obtenerResumenCierreSemana(usuario, id, semana.id),
     automatica ? obtenerVersionAvanceSemana(usuario, id, semana.id) : Promise.resolve(null),
     obtenerProyecto(usuario, id),
     obtenerPropuestas(usuario, id),
     obtenerResumenContratoAvance(usuario, id, "operativo"),
+    // Contratistas de la obra: al agregar un concepto y debajo de «Sin contratista».
+    puedeAsignarContratista ? contratosDeLaObra(usuario, id) : Promise.resolve([]),
   ]);
   const semanaCerrada = resumenCierre.estatus === "CERRADA";
 
@@ -133,6 +138,7 @@ export default async function AvanceObraPage({
                 proyectoId={id}
                 esquemaContractual={proyecto.esquemaContractual}
                 proponer={puedeProponer}
+                contratos={puedeProponer ? contratosObra : []}
               />
             </div>
           </details>
@@ -156,6 +162,8 @@ export default async function AvanceObraPage({
     usuarioId: usuario.id,
     puedeResolverNuevos: puedeResolver,
     nuevosEstaSemana,
+    contratosObra,
+    puedeAsignarContratista,
     puedeEditarConcepto: puedeAdministrar,
     puedeEliminar,
     extrasPorPartida,

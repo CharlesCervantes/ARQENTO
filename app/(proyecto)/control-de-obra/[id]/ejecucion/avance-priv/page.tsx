@@ -9,6 +9,7 @@ import { obtenerCapaPrivadaAvance } from "@/lib/server/control-de-obra/avance-pr
 import { obtenerEstimacionCliente } from "@/lib/server/control-de-obra/estimacion-cliente";
 import {
   puedeAdministrarProyectos,
+  puedeAsignarConceptos,
   puedeCapturarEstimadoPrivado,
   puedeEliminarEstructuraContractual,
   puedeVerContratoGeneralPrivado,
@@ -17,6 +18,7 @@ import {
   puedeReabrirSemana,
   puedeVerRecibosFinancieros,
 } from "@/lib/server/permisos";
+import { contratosDeLaObra } from "@/lib/server/control-de-obra/conceptos-nuevos";
 import { CierreSemanaAbierta } from "@/components/control-de-obra/cierre-semana-abierta";
 import { CierreSemanaCerrada } from "@/components/control-de-obra/cierre-semana-cerrada";
 import { NavegacionSemana } from "@/components/control-de-obra/navegacion-semana";
@@ -56,14 +58,16 @@ export default async function AvanceObraPrivPage({
 
   const puedeAdministrar = puedeAdministrarProyectos(usuario);
   const puedeEliminar = puedeEliminarEstructuraContractual(usuario);
+  const puedeAsignarContratista = puedeAsignarConceptos(usuario);
 
   const semana = await obtenerOCrearSemana(usuario.empresa.id, parametroAFecha(fechaParam));
-  const [partidas, resumenCierre, proyecto, capaPrivada, resumenContrato] = await Promise.all([
+  const [partidas, resumenCierre, proyecto, capaPrivada, resumenContrato, contratosObra] = await Promise.all([
     obtenerAvanceSemanal(usuario, id, semana, { incluirSoloPrivado: true }),
     obtenerResumenCierreSemana(usuario, id, semana.id),
     obtenerProyecto(usuario, id),
     obtenerCapaPrivadaAvance(usuario, id, semana),
     obtenerResumenContratoAvance(usuario, id, "privado"),
+    puedeAsignarContratista ? contratosDeLaObra(usuario, id) : Promise.resolve([]),
   ]);
   const semanaCerrada = resumenCierre.estatus === "CERRADA";
   const partidasVisibles = semanaCerrada ? filtrarPartidasConMovimiento(partidas) : partidas;
@@ -103,6 +107,8 @@ export default async function AvanceObraPrivPage({
     usuarioId: usuario.id,
     puedeResolverNuevos: puedeResolverPropuestas(usuario),
     nuevosEstaSemana: [],
+    contratosObra,
+    puedeAsignarContratista,
     puedeEditarConcepto: puedeAdministrar,
     puedeEliminar,
     extrasPorPartida,
