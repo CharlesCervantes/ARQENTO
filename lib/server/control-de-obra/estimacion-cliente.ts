@@ -1610,17 +1610,62 @@ async function emitirCapaTx(
 
 // Estatus de la estimación General de una semana (para avisar en Cliente
 // Priv. que emitir la Privada también la emite). null si no existe.
+// Las estimaciones van en orden de semana (diciembre 2026): el folio se
+// asigna al emitir, así que una semana no se emite mientras una semana
+// ANTERIOR de la misma capa siga en borrador con importe (si no, la posterior
+// tomaría el folio menor, como pasó en ASADOR GUADALUPE). Un borrador sin
+// importe no bloquea: nunca se puede emitir. Devuelve el número de la
+// primera semana pendiente, o null.
+async function semanaAnteriorSinEmitir(
+  tx: Cliente,
+  capa: CapaEstimacion,
+  proyectoId: string,
+  fechaInicio: Date
+): Promise<number | null> {
+  const anteriores = await tx.estimacionClienteCapa.findMany({
+    where: { capa, estatus: "BORRADOR", estimacionCliente: { proyectoId, semana: { fechaInicio: { lt: fechaInicio } } } },
+    include: { estimacionCliente: { include: { detalle: true, semana: { select: { id: true, fechaInicio: true, numero: true } } } } },
+    orderBy: { estimacionCliente: { semana: { fechaInicio: "asc" } } },
+  });
+  if (anteriores.length === 0) return null;
+  const { esquemaContractual, porcentajesDefault } = await obtenerContextoProyecto(tx, proyectoId);
+  for (const c of anteriores) {
+    const { totales } = await valorizarCapaEnVivo(tx, {
+      capa: c.capa,
+      capaId: c.id,
+      proyectoId,
+      semana: c.estimacionCliente.semana,
+      detalleFisico: c.estimacionCliente.detalle.map(detalleFisicoDesdeConcepto),
+      esquemaContractual,
+      porcentajesDefault,
+      aplicaIVA: c.aplicaIVA,
+      porcentajeIVA: numOrNull(c.porcentajeIVA),
+    });
+    if (totales.total > 0) return c.estimacionCliente.semana.numero;
+  }
+  return null;
+}
+
 export async function estatusEstimacionGeneral(
   usuario: UsuarioSesion,
   proyectoId: string,
   semanaId: string
-): Promise<"BORRADOR" | "EMITIDA" | null> {
+): Promise<"BORRADOR" | "EMITIDA" | "EN_ESPERA" | null> {
   const empresaId = requerirEmpresa(usuario);
   const capa = await db.estimacionClienteCapa.findFirst({
     where: { capa: "OPERATIVO", estimacionCliente: { empresaId, proyectoId, semanaId } },
-    select: { estatus: true },
+    select: { estatus: true, estimacionCliente: { select: { semana: { select: { fechaInicio: true } } } } },
   });
-  return capa?.estatus ?? null;
+  if (!capa) return null;
+  // En borrador pero detrás de una General anterior sin emitir: no se emitiría
+  // junto con la Privada (orden de semana).
+  if (capa.estatus === "BORRADOR") {
+    const pendiente = await db.$transaction((tx) =>
+      semanaAnteriorSinEmitir(tx, "OPERATIVO", proyectoId, capa.estimacionCliente.semana.fechaInicio)
+    );
+    if (pendiente !== null) return "EN_ESPERA";
+  }
+  return capa.estatus;
 }
 
 export async function emitirEstimacion(
@@ -1655,6 +1700,13 @@ export async function emitirEstimacion(
 
     const proyectoId = capaRow.estimacionCliente.proyectoId;
     await exigirEstimacionesPermitidas(tx, proyectoId);
+    const pendiente = await semanaAnteriorSinEmitir(tx, capaRow.capa, proyectoId, capaRow.estimacionCliente.semana.fechaInicio);
+    if (pendiente !== null) {
+      const nombre = capaRow.capa === "PRIVADO" ? "Privada" : "General";
+      throw new ValidacionError(
+        `Primero emite la estimación ${nombre} de la semana ${pendiente}: las estimaciones van en orden de semana para que su número siga ese orden.`
+      );
+    }
     const ctx = { empresaId, usuarioId: usuario.id };
     const actualizada = await emitirCapaTx(tx, ctx, capaRow);
     if (!actualizada) throw new ValidacionError("No se puede emitir una estimación sin importe.");
@@ -1675,7 +1727,18 @@ export async function emitirEstimacion(
         where: { estimacionClienteId: capaRow.estimacionClienteId, capa: "OPERATIVO" },
         select: { id: true, estatus: true },
       });
-      if (hermana?.estatus === "BORRADOR") {
+      // Mismo orden de semana para la General: si una General anterior sigue
+      // sin emitir, esta no se emite sola; la Privada sí.
+      const generalPendiente =
+        hermana?.estatus === "BORRADOR"
+          ? await semanaAnteriorSinEmitir(tx, "OPERATIVO", proyectoId, capaRow.estimacionCliente.semana.fechaInicio)
+          : null;
+      if (generalPendiente !== null) {
+        general = {
+          emitida: false,
+          motivo: `La estimación General de esta semana no se emitió: primero hay que emitir la General de la semana ${generalPendiente}.`,
+        };
+      } else if (hermana?.estatus === "BORRADOR") {
         await tx.$queryRaw`SELECT id FROM estimacion_cliente_capas WHERE id = ${hermana.id} FOR UPDATE`;
         const capaGeneral = await tx.estimacionClienteCapa.findFirstOrThrow({ where: { id: hermana.id }, include: incluir });
         const emitidaGeneral = capaGeneral.estatus === "BORRADOR" ? await emitirCapaTx(tx, ctx, capaGeneral) : null;
