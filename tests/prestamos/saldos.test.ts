@@ -2,7 +2,15 @@
 // movimientos de la hoja «P.I. S-44 - 46» como caso.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { agruparAsignaciones, posiciones, saldosPorPar, sugerirPagos, type MovimientoSaldo } from "@/lib/prestamos/saldos";
+import {
+  agruparAsignaciones,
+  estadoPrestamos,
+  posiciones,
+  saldosPorPar,
+  sugerirPagos,
+  type MovimientoParaEstado,
+  type MovimientoSaldo,
+} from "@/lib/prestamos/saldos";
 
 const p = (acreedorId: string, deudorId: string, monto: number): MovimientoSaldo => ({ tipo: "PRESTAMO", acreedorId, deudorId, monto });
 const l = (acreedorId: string, deudorId: string, monto: number): MovimientoSaldo => ({ tipo: "LIQUIDACION", acreedorId, deudorId, monto });
@@ -90,5 +98,67 @@ describe("asignar pagos del Reporte General", () => {
   test("no se presta más de lo pagado ni pagos ajenos", () => {
     assert.throws(() => agruparAsignaciones([{ movimientoSemanalId: "ruben", acreedorId: "villas", monto: 72000.01 }], pagado), /mayor a lo pagado/);
     assert.throws(() => agruparAsignaciones([{ movimientoSemanalId: "otro", acreedorId: "villas", monto: 1 }], pagado), /no está en esta obra/);
+  });
+});
+
+describe("pagado y pendiente de cada préstamo", () => {
+  const pr = (id: string, acreedorId: string, deudorId: string, monto: number, fecha: string): MovimientoParaEstado => ({ id, tipo: "PRESTAMO", acreedorId, deudorId, monto, fecha });
+  const lq = (id: string, acreedorId: string, deudorId: string, monto: number, fecha: string, prestamoLiquidadoId?: string): MovimientoParaEstado => ({
+    id,
+    tipo: "LIQUIDACION",
+    acreedorId,
+    deudorId,
+    monto,
+    fecha,
+    prestamoLiquidadoId,
+  });
+
+  test("una liquidación del par cubre primero los préstamos más antiguos", () => {
+    const e = estadoPrestamos([pr("p1", "villas", "mezq", 100, "2026-11-01"), pr("p2", "villas", "mezq", 50, "2026-11-10"), lq("l1", "villas", "mezq", 120, "2026-12-01")]);
+    assert.deepEqual(e.get("p1"), { pagado: 100, pendiente: 0 });
+    assert.deepEqual(e.get("p2"), { pagado: 20, pendiente: 30 });
+  });
+
+  test("una liquidación ligada abona a su préstamo aunque haya otros más antiguos", () => {
+    const e = estadoPrestamos([pr("p1", "villas", "mezq", 100, "2026-11-01"), pr("p2", "villas", "mezq", 50, "2026-11-10"), lq("l1", "villas", "mezq", 50, "2026-12-01", "p2")]);
+    assert.deepEqual(e.get("p1"), { pagado: 0, pendiente: 100 });
+    assert.deepEqual(e.get("p2"), { pagado: 50, pendiente: 0 });
+  });
+
+  test("los préstamos en sentido contrario se compensan; los pendientes suman el saldo del par", () => {
+    const movs = [
+      pr("p1", "mezq", "villas", 159828.11, "2026-11-13"),
+      pr("p2", "villas", "mezq", 82540, "2026-11-13"),
+      pr("p3", "villas", "mezq", 22000, "2026-11-20"),
+      lq("l1", "villas", "mezq", 10000, "2026-11-25", "p3"),
+    ];
+    const e = estadoPrestamos(movs);
+    assert.deepEqual(e.get("p2"), { pagado: 82540, pendiente: 0 });
+    assert.deepEqual(e.get("p3"), { pagado: 22000, pendiente: 0 });
+    const saldo = saldosPorPar(movs)[0];
+    assert.equal(saldo.deudorId, "villas");
+    assert.equal(e.get("p1")!.pendiente, saldo.saldo);
+  });
+
+  test("varios préstamos parcialmente compensados: la suma de pendientes es el saldo", () => {
+    const movs = [
+      pr("p1", "a", "b", 100, "2026-11-01"),
+      pr("p2", "a", "b", 200, "2026-11-02"),
+      pr("p3", "a", "b", 300, "2026-11-03"),
+      pr("q1", "b", "a", 250, "2026-11-04"),
+      lq("l1", "a", "b", 50, "2026-11-05"),
+    ];
+    const e = estadoPrestamos(movs);
+    assert.deepEqual([e.get("p1"), e.get("p2"), e.get("p3"), e.get("q1")], [
+      { pagado: 100, pendiente: 0 },
+      { pagado: 200, pendiente: 0 },
+      { pagado: 0, pendiente: 300 },
+      { pagado: 250, pendiente: 0 },
+    ]);
+    assert.equal(saldosPorPar(movs)[0].saldo, 300);
+  });
+
+  test("sin liquidaciones, todo está pendiente", () => {
+    assert.deepEqual(estadoPrestamos([pr("p1", "a", "b", 10.5, "2026-12-01")]).get("p1"), { pagado: 0, pendiente: 10.5 });
   });
 });

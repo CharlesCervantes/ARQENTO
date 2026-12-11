@@ -6,7 +6,7 @@ import { registrarAuditoriaTx } from "@/lib/server/auditoria";
 import { puedeVerPrestamos } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
 import { SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
-import { agruparAsignaciones, posiciones, saldosPorPar, sugerirPagos } from "@/lib/prestamos/saldos";
+import { agruparAsignaciones, estadoPrestamos, posiciones, saldosPorPar, sugerirPagos } from "@/lib/prestamos/saldos";
 
 // ---------------------------------------------------------------------------
 // Préstamos entre obras (diciembre 2026). Una parte es una obra de ARQENTO
@@ -126,6 +126,11 @@ export type FilaMovimientoPrestamo = {
   formaLiquidacion: string | null;
   semana: number | null;
   pagos: number;
+  /** PRESTAMO vigente: lo pagado y lo que falta (ver estadoPrestamos). */
+  pagado: number | null;
+  pendiente: number | null;
+  /** LIQUIDACION ligada a un préstamo: el concepto de ese préstamo. */
+  abonaA: string | null;
   estatus: "VIGENTE" | "CANCELADO";
   motivoCancelacion: string | null;
   registradoPor: string;
@@ -150,6 +155,8 @@ export async function obtenerPanelPrestamos(usuario: UsuarioSesion) {
         estatus: true,
         motivoCancelacion: true,
         registradoPor: { select: { nombre: true } },
+        prestamoLiquidadoId: true,
+        createdAt: true,
         _count: { select: { pagos: true } },
       },
       orderBy: [{ fecha: "desc" }, { createdAt: "desc" }],
@@ -165,6 +172,8 @@ export async function obtenerPanelPrestamos(usuario: UsuarioSesion) {
   };
   const vigentes = movimientos.filter((m) => m.estatus === "VIGENTE").map((m) => ({ ...m, monto: Number(m.monto) }));
   const pares = saldosPorPar(vigentes);
+  const estado = estadoPrestamos(vigentes.map((m) => ({ ...m, fecha: fechaIso(m.fecha), orden: m.createdAt.getTime() })));
+  const conceptoDe = new Map(movimientos.map((m) => [m.id, m.concepto]));
   const pos = posiciones(pares);
   const tipoDe = (id: string) => parte.get(id)?.tipo ?? "OBRA";
   return {
@@ -195,6 +204,9 @@ export async function obtenerPanelPrestamos(usuario: UsuarioSesion) {
         formaLiquidacion: m.formaLiquidacion,
         semana: m.semana?.numero ?? null,
         pagos: m._count.pagos,
+        pagado: estado.get(m.id)?.pagado ?? null,
+        pendiente: estado.get(m.id)?.pendiente ?? null,
+        abonaA: m.prestamoLiquidadoId ? (conceptoDe.get(m.prestamoLiquidadoId) ?? null) : null,
         estatus: m.estatus,
         motivoCancelacion: m.motivoCancelacion,
         registradoPor: m.registradoPor.nombre,
@@ -226,11 +238,17 @@ const PrestamoSchema = z.object({
 });
 
 const LiquidacionSchema = z.object({
-  paga: z.string().min(1, "Elige quién paga."),
-  recibe: z.string().min(1, "Elige quién recibe."),
+  paga: z.string().default(""),
+  recibe: z.string().default(""),
   fecha,
   monto,
   forma: z.enum(["TRANSFERENCIA", "EFECTIVO", "COMPENSACION"], { message: "Elige cómo se pagó." }),
+  // Opcional: el préstamo al que abona. Si viene, quién paga y quién recibe salen de él.
+  prestamoId: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((v) => v || null),
   nota: z
     .string()
     .trim()
@@ -254,6 +272,7 @@ async function crearMovimientoTx(
     formaLiquidacion?: "TRANSFERENCIA" | "EFECTIVO" | "COMPENSACION";
     semanaId?: string;
     pagos?: { movimientoSemanalId: string; monto: number }[];
+    prestamoLiquidadoId?: string;
   }
 ) {
   if (datos.acreedorId === datos.deudorId) throw new ValidacionError("Quien presta y quien recibe deben ser distintos.");
@@ -269,6 +288,7 @@ async function crearMovimientoTx(
       deudorId: datos.deudorId,
       formaLiquidacion: datos.formaLiquidacion ?? null,
       semanaId: datos.semanaId ?? null,
+      prestamoLiquidadoId: datos.prestamoLiquidadoId ?? null,
       registradoPorId: usuario.id,
       pagos: datos.pagos?.length ? { create: datos.pagos } : undefined,
     },
@@ -305,27 +325,75 @@ export async function registrarLiquidacion(usuario: UsuarioSesion, datosCrudos: 
   const empresaId = requerirAcceso(usuario);
   const d = LiquidacionSchema.parse(datosCrudos);
   const FORMA = { TRANSFERENCIA: "Transferencia", EFECTIVO: "Efectivo", COMPENSACION: "Compensación" };
-  return db.$transaction(async (tx) =>
-    crearMovimientoTx(tx, usuario, empresaId, {
+  const concepto = d.nota ? `Liquidación (${FORMA[d.forma]}) · ${d.nota}` : `Liquidación (${FORMA[d.forma]})`;
+  return db.$transaction(async (tx) => {
+    if (!d.prestamoId) {
+      if (!d.paga) throw new ValidacionError("Elige quién paga.");
+      if (!d.recibe) throw new ValidacionError("Elige quién recibe.");
+      return crearMovimientoTx(tx, usuario, empresaId, {
+        tipo: "LIQUIDACION",
+        origen: "MANUAL",
+        deudorId: await resolverParte(tx, empresaId, d.paga),
+        acreedorId: await resolverParte(tx, empresaId, d.recibe),
+        fecha: d.fecha,
+        monto: d.monto,
+        concepto,
+        formaLiquidacion: d.forma,
+      });
+    }
+    // Abono a un préstamo: no más de lo que le falta.
+    const prestamo = await tx.movimientoPrestamo.findFirst({
+      where: { id: d.prestamoId, empresaId, tipo: "PRESTAMO", estatus: "VIGENTE" },
+      select: { id: true, acreedorId: true, deudorId: true },
+    });
+    if (!prestamo) throw new ValidacionError("El préstamo no existe o está cancelado.");
+    const pendiente = (await pendienteDelPrestamoTx(tx, empresaId, prestamo)) ?? 0;
+    if (pendiente <= 0) throw new ValidacionError("Ese préstamo ya está liquidado.");
+    if (Math.round(d.monto * 100) > Math.round(pendiente * 100)) {
+      throw new ValidacionError(`A ese préstamo solo le faltan ${pendiente.toLocaleString("es-MX", { minimumFractionDigits: 2 })}.`);
+    }
+    return crearMovimientoTx(tx, usuario, empresaId, {
       tipo: "LIQUIDACION",
       origen: "MANUAL",
-      deudorId: await resolverParte(tx, empresaId, d.paga),
-      acreedorId: await resolverParte(tx, empresaId, d.recibe),
+      deudorId: prestamo.deudorId,
+      acreedorId: prestamo.acreedorId,
       fecha: d.fecha,
       monto: d.monto,
-      concepto: d.nota ? `Liquidación (${FORMA[d.forma]}) · ${d.nota}` : `Liquidación (${FORMA[d.forma]})`,
+      concepto,
       formaLiquidacion: d.forma,
-    })
-  );
+      prestamoLiquidadoId: prestamo.id,
+    });
+  });
+}
+
+/** Lo que le falta a un préstamo, con los movimientos vigentes de su par. */
+async function pendienteDelPrestamoTx(tx: Tx, empresaId: string, prestamo: { id: string; acreedorId: string; deudorId: string }) {
+  const delPar = await tx.movimientoPrestamo.findMany({
+    where: {
+      empresaId,
+      estatus: "VIGENTE",
+      OR: [
+        { acreedorId: prestamo.acreedorId, deudorId: prestamo.deudorId },
+        { acreedorId: prestamo.deudorId, deudorId: prestamo.acreedorId },
+      ],
+    },
+    select: { id: true, tipo: true, acreedorId: true, deudorId: true, monto: true, fecha: true, createdAt: true, prestamoLiquidadoId: true },
+  });
+  const estado = estadoPrestamos(delPar.map((m) => ({ ...m, monto: Number(m.monto), fecha: fechaIso(m.fecha), orden: m.createdAt.getTime() })));
+  return estado.get(prestamo.id)?.pendiente;
 }
 
 export async function cancelarMovimientoPrestamo(usuario: UsuarioSesion, movimientoId: string, motivoCrudo: unknown) {
   const empresaId = requerirAcceso(usuario);
   const motivo = z.string().trim().min(3, "Escribe el motivo de la cancelación.").max(300).parse(motivoCrudo);
   return db.$transaction(async (tx) => {
-    const mov = await tx.movimientoPrestamo.findFirst({ where: { id: movimientoId, empresaId }, select: { id: true, estatus: true } });
+    const mov = await tx.movimientoPrestamo.findFirst({
+      where: { id: movimientoId, empresaId },
+      select: { id: true, estatus: true, _count: { select: { liquidaciones: { where: { estatus: "VIGENTE" } } } } },
+    });
     if (!mov) throw new ValidacionError("El movimiento no existe.");
     if (mov.estatus === "CANCELADO") throw new ValidacionError("El movimiento ya está cancelado.");
+    if (mov._count.liquidaciones > 0) throw new ValidacionError("Este préstamo tiene liquidaciones: cancélalas primero.");
     await cancelarTx(tx, usuario, empresaId, mov.id, motivo);
   });
 }
@@ -467,9 +535,27 @@ export async function guardarPrestamosObraSemana(usuario: UsuarioSesion, proyect
         .sort()
         .join(",");
     if (firma(anteriores) === firma(grupos)) return { cambios: false, prestamos: grupos.length };
+    // Liquidaciones ligadas a los préstamos que se reemplazan: pasan al préstamo
+    // nuevo del mismo acreedor. Si ya no hay o no alcanza, no se guarda.
+    const abonos = await tx.movimientoPrestamo.findMany({
+      where: { empresaId, estatus: "VIGENTE", prestamoLiquidadoId: { in: anteriores.map((a) => a.id) } },
+      select: { id: true, monto: true, prestamoLiquidadoId: true },
+    });
+    const acreedorDe = new Map(anteriores.map((a) => [a.id, a.acreedorId]));
+    const abonado = new Map<string, number>();
+    for (const x of abonos) {
+      const acreedor = acreedorDe.get(x.prestamoLiquidadoId!)!;
+      abonado.set(acreedor, (abonado.get(acreedor) ?? 0) + Math.round(Number(x.monto) * 100));
+    }
+    for (const [acreedor, c] of abonado) {
+      const g = grupos.find((x) => x.acreedorId === acreedor);
+      if (!g || Math.round(g.monto * 100) < c) {
+        throw new ValidacionError("Un préstamo de esta obra ya tiene liquidaciones por más de lo que quedaría: cancélalas primero en Préstamos entre obras.");
+      }
+    }
     for (const a of anteriores) await cancelarTx(tx, usuario, empresaId, a.id, "Reemplazado al editar los préstamos de la obra en el Reporte General.");
     for (const g of grupos) {
-      await crearMovimientoTx(tx, usuario, empresaId, {
+      const nuevo = await crearMovimientoTx(tx, usuario, empresaId, {
         tipo: "PRESTAMO",
         origen: "REPORTE_GENERAL",
         acreedorId: g.acreedorId,
@@ -480,6 +566,18 @@ export async function guardarPrestamosObraSemana(usuario: UsuarioSesion, proyect
         semanaId,
         pagos: g.pagos,
       });
+      for (const x of abonos.filter((a) => acreedorDe.get(a.prestamoLiquidadoId!) === g.acreedorId)) {
+        await tx.movimientoPrestamo.update({ where: { id: x.id }, data: { prestamoLiquidadoId: nuevo.id } });
+        await registrarAuditoriaTx(tx, {
+          empresaId,
+          usuarioId: usuario.id,
+          entidad: "MovimientoPrestamo",
+          entidadId: x.id,
+          accion: "EDITAR",
+          valorAnterior: { prestamoLiquidadoId: x.prestamoLiquidadoId },
+          valorNuevo: { prestamoLiquidadoId: nuevo.id, motivo: "El préstamo se reemplazó desde el Reporte General." },
+        });
+      }
     }
     return { cambios: true, prestamos: grupos.length };
   });

@@ -127,6 +127,58 @@ describe("Préstamos entre obras", () => {
     await assert.rejects(p.guardarPrestamosObraSemana(admin, PROYECTO, SEMANA, [{ movimientoSemanalId: pagoA, valorParte: obra(PROYECTO), monto: 1 }]), /sí misma/);
   });
 
+  test("liquidar un préstamo en particular, parcial; no se cancela un préstamo con liquidaciones", async () => {
+    await p.registrarPrestamo(admin, { presta: obra(VILLAS), recibe: obra(PROYECTO), fecha: "2026-11-01", monto: 1000, concepto: "Material viejo" });
+    await p.registrarPrestamo(admin, { presta: obra(VILLAS), recibe: obra(PROYECTO), fecha: "2026-11-20", monto: 400, concepto: "Material nuevo" });
+    let panel = await p.obtenerPanelPrestamos(admin);
+    const nuevo = panel.movimientos.find((m) => m.concepto === "Material nuevo")!;
+    assert.deepEqual([nuevo.pagado, nuevo.pendiente], [0, 400]);
+
+    // Abono al más reciente, aunque haya uno más antiguo: paga y recibe salen del préstamo.
+    await p.registrarLiquidacion(admin, { prestamoId: nuevo.id, fecha: "2026-12-01", monto: 150, forma: "TRANSFERENCIA" });
+    await assert.rejects(p.registrarLiquidacion(admin, { prestamoId: nuevo.id, fecha: "2026-12-01", monto: 250.01, forma: "EFECTIVO" }), /solo le faltan/);
+    panel = await p.obtenerPanelPrestamos(admin);
+    const fila = (c: string) => panel.movimientos.find((m) => m.concepto === c)!;
+    assert.deepEqual([fila("Material nuevo").pagado, fila("Material nuevo").pendiente], [150, 250]);
+    assert.deepEqual([fila("Material viejo").pagado, fila("Material viejo").pendiente], [0, 1000]);
+    assert.equal(panel.pares[0].saldo, 1250);
+    const abono = panel.movimientos.find((m) => m.tipo === "LIQUIDACION")!;
+    assert.equal(abono.abonaA, "Material nuevo");
+    assert.equal(abono.pendiente, null);
+
+    // Una liquidación del par (sin préstamo) cubre primero el más antiguo.
+    await p.registrarLiquidacion(admin, { paga: obra(PROYECTO), recibe: obra(VILLAS), fecha: "2026-12-02", monto: 1000, forma: "EFECTIVO" });
+    panel = await p.obtenerPanelPrestamos(admin);
+    assert.deepEqual([fila("Material viejo").pendiente, fila("Material nuevo").pendiente], [0, 250]);
+    await assert.rejects(p.registrarLiquidacion(admin, { prestamoId: fila("Material viejo").id, fecha: "2026-12-02", monto: 1, forma: "EFECTIVO" }), /ya está liquidado/);
+
+    await assert.rejects(p.cancelarMovimientoPrestamo(admin, nuevo.id, "Prueba"), /cancélalas primero/);
+    await p.cancelarMovimientoPrestamo(admin, abono.id, "Era de otro préstamo");
+    await p.cancelarMovimientoPrestamo(admin, nuevo.id, "Duplicado");
+  });
+
+  test("Reporte General: al reemplazar un préstamo, sus liquidaciones pasan al nuevo", async () => {
+    await p.guardarPrestamosObraSemana(admin, PROYECTO, SEMANA, [{ movimientoSemanalId: pagoA, valorParte: obra(VILLAS), monto: 12150 }]);
+    const prestamo = (await db.movimientoPrestamo.findFirstOrThrow({ where: { estatus: "VIGENTE" } })).id;
+    await p.registrarLiquidacion(admin, { prestamoId: prestamo, fecha: "2026-12-05", monto: 5000, forma: "TRANSFERENCIA" });
+
+    // Agregar otro pago: el préstamo de Villas se reemplaza y el abono lo sigue.
+    await p.guardarPrestamosObraSemana(admin, PROYECTO, SEMANA, [
+      { movimientoSemanalId: pagoA, valorParte: obra(VILLAS), monto: 12150 },
+      { movimientoSemanalId: pagoB, valorParte: obra(VILLAS), monto: 1100 },
+    ]);
+    const nuevo = await db.movimientoPrestamo.findFirstOrThrow({ where: { estatus: "VIGENTE", tipo: "PRESTAMO" } });
+    const abono = await db.movimientoPrestamo.findFirstOrThrow({ where: { tipo: "LIQUIDACION" } });
+    assert.equal(abono.prestamoLiquidadoId, nuevo.id);
+    assert.ok(await db.registroAuditoria.findFirst({ where: { entidadId: abono.id, accion: "EDITAR" } }));
+
+    // Dejar a Villas con menos de lo ya abonado: no se guarda.
+    await assert.rejects(
+      p.guardarPrestamosObraSemana(admin, PROYECTO, SEMANA, [{ movimientoSemanalId: pagoB, valorParte: obra(VILLAS), monto: 1100 }]),
+      /cancélalas primero/
+    );
+  });
+
   test("avisa de préstamos capturados a mano para la misma obra y semana", async () => {
     await p.registrarPrestamo(admin, { presta: obra(VILLAS), recibe: obra(PROYECTO), fecha: "2026-10-10", monto: 500, concepto: "Carga inicial S41" });
     await db.movimientoPrestamo.updateMany({ data: { semanaId: SEMANA } });

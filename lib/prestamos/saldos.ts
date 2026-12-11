@@ -84,6 +84,72 @@ export function sugerirPagos(pos: Map<string, number>): PagoSugerido[] {
   return pagos;
 }
 
+// Pagado y pendiente de cada préstamo -----------------------------------------
+
+export type MovimientoParaEstado = MovimientoSaldo & {
+  id: string;
+  fecha: string; // AAAA-MM-DD
+  orden?: number; // desempate dentro de la misma fecha (createdAt)
+  /** Solo LIQUIDACION: el préstamo al que abona. */
+  prestamoLiquidadoId?: string | null;
+};
+
+export type EstadoPrestamo = { pagado: number; pendiente: number };
+
+/**
+ * Cuánto lleva pagado y cuánto debe cada préstamo vigente. Cuadra con el saldo
+ * del par: la suma de los pendientes de un par es su saldo (salvo que se haya
+ * pagado de más y el sentido se invierta).
+ *
+ * 1. Una liquidación ligada a un préstamo abona a ese préstamo.
+ * 2. Lo demás se compensa dentro del par (liquidaciones sin préstamo y
+ *    préstamos en sentido contrario) y cubre primero los préstamos más
+ *    antiguos: lo que queda debiendo son los más recientes.
+ */
+export function estadoPrestamos(movimientos: MovimientoParaEstado[]): Map<string, EstadoPrestamo> {
+  const prestamos = movimientos.filter((m) => m.tipo === "PRESTAMO");
+  const ids = new Set(prestamos.map((p) => p.id));
+  const ligado = new Map<string, number>();
+  for (const m of movimientos) {
+    if (m.tipo === "LIQUIDACION" && m.prestamoLiquidadoId && ids.has(m.prestamoLiquidadoId)) {
+      ligado.set(m.prestamoLiquidadoId, (ligado.get(m.prestamoLiquidadoId) ?? 0) + centavos(m.monto));
+    }
+  }
+  // Lo que le queda a cada préstamo tras lo ligado (un abono de más pasa al par).
+  const restante = new Map(prestamos.map((p) => [p.id, centavos(p.monto) - (ligado.get(p.id) ?? 0)]));
+
+  // Neto por par ordenado (a < b): positivo = b le debe a a.
+  const orden = (x: string, y: string) => (x < y ? `${x}|${y}` : `${y}|${x}`);
+  const neto = new Map<string, number>();
+  for (const p of prestamos) {
+    const k = orden(p.acreedorId, p.deudorId);
+    neto.set(k, (neto.get(k) ?? 0) + (p.acreedorId < p.deudorId ? 1 : -1) * restante.get(p.id)!);
+  }
+  for (const m of movimientos) {
+    if (m.tipo !== "LIQUIDACION" || (m.prestamoLiquidadoId && ids.has(m.prestamoLiquidadoId))) continue;
+    const k = orden(m.acreedorId, m.deudorId);
+    neto.set(k, (neto.get(k) ?? 0) - (m.acreedorId < m.deudorId ? 1 : -1) * centavos(m.monto));
+  }
+
+  const estado = new Map<string, EstadoPrestamo>();
+  const recientesPrimero = (x: MovimientoParaEstado, y: MovimientoParaEstado) =>
+    y.fecha.localeCompare(x.fecha) || (y.orden ?? 0) - (x.orden ?? 0) || (x.id < y.id ? 1 : -1);
+  const porRepartir = new Map(neto);
+  for (const p of [...prestamos].sort(recientesPrimero)) {
+    const k = orden(p.acreedorId, p.deudorId);
+    const n = porRepartir.get(k) ?? 0;
+    // Solo debe el sentido del neto; a los más recientes les toca primero.
+    const sentido = p.acreedorId < p.deudorId ? 1 : -1;
+    let pendiente = 0;
+    if (n * sentido > 0) {
+      pendiente = Math.min(Math.max(0, restante.get(p.id)!), Math.abs(n));
+      porRepartir.set(k, n - sentido * pendiente);
+    }
+    estado.set(p.id, { pagado: (centavos(p.monto) - pendiente) / 100, pendiente: pendiente / 100 });
+  }
+  return estado;
+}
+
 // Reporte General -----------------------------------------------------------
 
 export type AsignacionPago = { movimientoSemanalId: string; acreedorId: string; monto: number };
