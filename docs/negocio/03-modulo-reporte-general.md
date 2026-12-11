@@ -167,6 +167,15 @@ El modal **Liquidar pago** pide **Monto pagado**, precargado con el saldo pendie
   - **Acumulado aprobado:** importe de los cortes aprobados, pagados o no. Es lo que se resta al contrato vigente para el **Saldo**; el cálculo del saldo no cambió.
   - **Pagado acumulado:** dinero efectivamente pagado por sus cortes, incluidos los abonos (saldos trasladados ya liquidados) y lo pagado de más. Un saldo trasladado cuenta solo cuando se liquida, y lo pagado del corte original se cuenta una sola vez. Los cortes liquidados antes de este cambio cuentan por su importe registrado. Lo pendiente, lo cerrado sin pagar y los fondos puente no cuentan.
 - Los movimientos liquidados antes de este cambio no tienen monto registrado: se toman por su importe.
+- **Recibo del contratista con pago parcial (confirmado el 11-dic-2026):**
+  - El recibo sigue siendo la estimación completa: «Total de esta estimación» y la leyenda no cambian.
+  - Debajo se muestra lo realmente pagado, en negritas: «Pagado en esta liquidación». También se muestra qué pasó con la diferencia: «Saldo pendiente (se paga en la semana N)», «Diferencia no pagada (saldo cerrado)» o «Pagado de más».
+  - Si se pagó exacto o todavía no se paga, el recibo se ve igual que antes.
+  - El pago se lee en vivo del movimiento, así que un recibo generado antes de liquidar ya muestra lo pagado al descargarlo otra vez.
+  - **Recibo del saldo:** la fila «Saldo trasladado» de un corte de contratista tiene su propio recibo (Generar / Descargar), con folio nuevo y la misma estimación.
+    - Muestra «Pagado anteriormente» y «Pago del saldo (semana N)», o «Saldo por pagar» si todavía no se liquida.
+    - No reemplaza al recibo del corte, que sigue siendo el que aparece en Contratistas y en «Descargar todos los recibos de la semana».
+    - Un saldo que no viene de un corte (orden de compra, reposición) no lleva recibo de contratista.
 
 ### 2.6.2 Administración interna por obra (diciembre 2026)
 

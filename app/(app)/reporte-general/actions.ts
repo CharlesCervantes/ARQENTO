@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/server/auth/dal";
 import { liquidarMovimiento } from "@/lib/server/reporte-general/liquidar";
 import { resolverCoincidenciaAdministracionInterna } from "@/lib/server/reporte-general/administracion-interna";
-import { generarRecibo } from "@/lib/server/control-de-obra/recibos";
+import { generarRecibo, generarReciboSaldo } from "@/lib/server/control-de-obra/recibos";
 import { generarReciboPersonal } from "@/lib/server/reporte-general/recibos-personal";
 import { SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
@@ -69,6 +69,24 @@ export async function generarReciboReporteAction(
   const usuario = await requireSession();
   try {
     await generarRecibo(usuario, corteSemanalId);
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidatePath("/reporte-general");
+  revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/contratistas`);
+  return undefined;
+}
+
+// Recibo del pago de un saldo trasladado de un corte (diciembre 2026).
+export async function generarReciboSaldoReporteAction(
+  movimientoSaldoId: string,
+  proyectoId: string,
+  _state: GenerarReciboReporteState,
+  _formData: FormData
+): Promise<GenerarReciboReporteState> {
+  const usuario = await requireSession();
+  try {
+    await generarReciboSaldo(usuario, movimientoSaldoId);
   } catch (error) {
     return { error: mensajeError(error) };
   }

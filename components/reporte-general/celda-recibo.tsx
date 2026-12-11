@@ -3,15 +3,18 @@
 import { useActionState } from "react";
 import {
   generarReciboReporteAction,
+  generarReciboSaldoReporteAction,
   type GenerarReciboReporteState,
 } from "@/app/(app)/reporte-general/actions";
 
 // Columna «Recibo» de Contratistas: descarga el recibo vigente del corte o,
 // si el corte todavía no tiene recibo, lo genera (mismo flujo que
-// Contratistas → Expediente). Solo aplica a movimientos que vienen de un corte.
+// Contratistas → Expediente). Solo aplica a movimientos que vienen de un corte
+// o a un saldo trasladado de uno (recibo del pago del saldo, diciembre 2026).
 export function CeldaRecibo({
   proyectoId,
   corteId,
+  movimientoSaldoId = null,
   reciboId,
   reciboFirmado,
   puedeVerRecibos,
@@ -19,13 +22,15 @@ export function CeldaRecibo({
 }: {
   proyectoId: string;
   corteId: string | null;
+  // Saldo trasladado de un corte: su recibo es el del pago del saldo.
+  movimientoSaldoId?: string | null;
   reciboId: string | null;
   reciboFirmado: boolean;
   puedeVerRecibos: boolean;
   // Supervisor: descarga, pero no genera folios.
   puedeGenerarRecibos: boolean;
 }) {
-  if (!puedeVerRecibos || !corteId) {
+  if (!puedeVerRecibos || (!corteId && !movimientoSaldoId)) {
     return <span className="text-[var(--muted)]">—</span>;
   }
   if (reciboId) {
@@ -41,11 +46,13 @@ export function CeldaRecibo({
     );
   }
   if (!puedeGenerarRecibos) return <span className="text-xs text-[var(--muted)]">Sin recibo</span>;
-  return <GenerarRecibo proyectoId={proyectoId} corteId={corteId} />;
+  return <GenerarRecibo proyectoId={proyectoId} corteId={corteId} movimientoSaldoId={movimientoSaldoId} />;
 }
 
-function GenerarRecibo({ proyectoId, corteId }: { proyectoId: string; corteId: string }) {
-  const action = generarReciboReporteAction.bind(null, corteId, proyectoId);
+function GenerarRecibo({ proyectoId, corteId, movimientoSaldoId }: { proyectoId: string; corteId: string | null; movimientoSaldoId: string | null }) {
+  const action = movimientoSaldoId
+    ? generarReciboSaldoReporteAction.bind(null, movimientoSaldoId, proyectoId)
+    : generarReciboReporteAction.bind(null, corteId!, proyectoId);
   const [state, formAction, pending] = useActionState<GenerarReciboReporteState, FormData>(
     action,
     undefined

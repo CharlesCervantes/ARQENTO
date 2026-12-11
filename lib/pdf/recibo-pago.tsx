@@ -76,6 +76,15 @@ const styles = StyleSheet.create({
   },
   totalEtiqueta: { fontSize: 11, fontWeight: 700, marginRight: 12 },
   totalValor: { fontSize: 13, fontWeight: 700 },
+  // Bloque de pago (diciembre 2026): lo realmente pagado con este recibo.
+  pagoBloque: { marginTop: 10, marginLeft: "auto", width: 300, padding: 8, backgroundColor: "#f3f4f6" },
+  pagoFila: { flexDirection: "row", justifyContent: "space-between", marginBottom: 3 },
+  pagoEtiqueta: { fontSize: 9.5, color: "#374151" },
+  pagoValor: { fontSize: 9.5 },
+  pagoPrincipalEtiqueta: { fontSize: 11, fontWeight: 700 },
+  pagoPrincipalValor: { fontSize: 12, fontWeight: 700 },
+  pagoNota: { fontSize: 8, color: "#6b7280", marginTop: 2 },
+  marcaSaldo: { fontSize: 9, fontWeight: 700, color: "#b45309", textAlign: "right", marginTop: 2 },
   leyendaTitulo: { marginTop: 20, fontSize: 9, fontWeight: 700, color: "#374151" },
   leyenda: { marginTop: 6, fontSize: 8.5, color: "#4b5563", lineHeight: 1.4 },
   firmas: { flexDirection: "row", marginTop: 48, gap: 24 },
@@ -130,6 +139,40 @@ function CeldaResumen({ etiqueta, valor }: { etiqueta: string; valor: string }) 
   );
 }
 
+function FilaPago({ etiqueta, valor, principal }: { etiqueta: string; valor: number; principal?: boolean }) {
+  return (
+    <View style={styles.pagoFila}>
+      <Text style={principal ? styles.pagoPrincipalEtiqueta : styles.pagoEtiqueta}>{etiqueta}</Text>
+      <Text style={principal ? styles.pagoPrincipalValor : styles.pagoValor}>{formatMoney(valor)}</Text>
+    </View>
+  );
+}
+
+// Lo realmente pagado con este recibo cuando no coincide con la estimación,
+// o el recibo del pago de un saldo (diciembre 2026).
+function BloquePago({ pago }: { pago: NonNullable<DatosPdfRecibo["pago"]> }) {
+  const semana = `semana ${pago.semanaPago.numero}`;
+  return (
+    <View style={styles.pagoBloque}>
+      {pago.pagadoAntes > 0 && <FilaPago etiqueta="Pagado anteriormente" valor={pago.pagadoAntes} />}
+      <FilaPago
+        etiqueta={pago.liquidado ? (pago.esSaldo ? `Pago del saldo (${semana})` : "Pagado en esta liquidación") : `Saldo por pagar (${semana})`}
+        valor={pago.esteRecibo}
+        principal
+      />
+      {pago.tipoDiferencia === "PENDIENTE_SIGUIENTE_SEMANA" && (
+        <FilaPago
+          etiqueta={`Saldo pendiente${pago.semanaSiguiente ? ` (se paga en la semana ${pago.semanaSiguiente.numero})` : ""}`}
+          valor={pago.diferencia}
+        />
+      )}
+      {pago.tipoDiferencia === "CERRADO_SIN_PAGAR" && <FilaPago etiqueta="Diferencia no pagada (saldo cerrado)" valor={pago.diferencia} />}
+      {pago.tipoDiferencia === "PAGADO_DE_MAS" && <FilaPago etiqueta="Pagado de más" valor={pago.diferencia} />}
+      <Text style={styles.pagoNota}>El contratista recibe con este documento el importe marcado en negritas.</Text>
+    </View>
+  );
+}
+
 function PaginaRecibo({ recibo }: { recibo: DatosPdfRecibo }) {
   const { configuracion, resumenContractual } = recibo;
   return (
@@ -150,6 +193,11 @@ function PaginaRecibo({ recibo }: { recibo: DatosPdfRecibo }) {
           <Text style={styles.numeroEstimacion}>Estimación No. {recibo.numeroEstimacion ?? "—"}</Text>
           <Text style={styles.folio}>Folio {recibo.folio}</Text>
           <Text style={styles.fecha}>{formatFecha(recibo.fechaCorte)}</Text>
+          {recibo.pago?.esSaldo && (
+            <Text style={styles.marcaSaldo}>
+              Pago de saldo · Semana {recibo.pago.semanaPago.numero}-{recibo.pago.semanaPago.anio}
+            </Text>
+          )}
         </View>
       </View>
 
@@ -226,9 +274,14 @@ function PaginaRecibo({ recibo }: { recibo: DatosPdfRecibo }) {
         </View>
       )}
 
-      <View style={styles.filaTotal}>
-        <Text style={styles.totalEtiqueta}>Total de esta estimación</Text>
-        <Text style={styles.totalValor}>{formatMoney(recibo.total)}</Text>
+      {/* El total y lo pagado se mantienen juntos en la misma hoja. */}
+      <View wrap={false}>
+        <View style={styles.filaTotal}>
+          <Text style={styles.totalEtiqueta}>Total de esta estimación</Text>
+          <Text style={styles.totalValor}>{formatMoney(recibo.total)}</Text>
+        </View>
+
+        {recibo.pago && <BloquePago pago={recibo.pago} />}
       </View>
 
       {configuracion.mostrarLeyenda && configuracion.leyenda && (
