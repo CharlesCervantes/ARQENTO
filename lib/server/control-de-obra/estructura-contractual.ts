@@ -264,12 +264,14 @@ export function partidasConConceptos(proyectoId: string) {
 // notas, sueldo, etc.) es peso de red que nadie usa.
 function contratosConConceptos(proyectoId: string, { incluirSoloPrivado }: { incluirSoloPrivado: boolean }) {
   return db.contratoContratista.findMany({
-    where: { beneficiarioProyecto: { proyectoId } },
+    // Un contrato solo privado no existe para quien no tiene permiso privado.
+    where: { beneficiarioProyecto: { proyectoId }, ...(incluirSoloPrivado ? {} : { soloPrivado: false }) },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,
       numeroContrato: true,
       descripcion: true,
+      soloPrivado: true,
       beneficiarioProyecto: {
         select: { id: true, beneficiario: { select: { nombre: true } } },
       },
@@ -1186,6 +1188,7 @@ const DatosContratoSchema = z
     numeroContrato: z.string().trim().optional().nullable(),
     descripcion: z.string().trim().optional().nullable(),
     fecha: z.coerce.date().optional().nullable(),
+    soloPrivado: z.boolean().default(false),
   })
   .refine((datos) => Boolean(datos.beneficiarioId) !== Boolean(datos.nombreNuevoContratista), {
     message:
@@ -1256,6 +1259,8 @@ export async function crearContratoContratista(
   const empresaId = requerirGestorContratistas(usuario);
   await obtenerProyecto(usuario, proyectoId);
   const datos = DatosContratoSchema.parse(datosCrudos);
+  // Solo Administrador y Director marcan un contrato como solo privado.
+  if (datos.soloPrivado && !puedeVerContratoGeneralPrivado(usuario)) throw new SinPermisoError();
 
   const beneficiarioProyecto = await obtenerOCrearParticipacionContratista(empresaId, proyectoId, {
     ...datos,
@@ -1268,6 +1273,7 @@ export async function crearContratoContratista(
       numeroContrato: datos.numeroContrato,
       descripcion: datos.descripcion,
       fecha: datos.fecha,
+      soloPrivado: datos.soloPrivado,
     },
   });
 
@@ -1317,6 +1323,42 @@ export async function editarContratoContratista(
   });
 
   return contrato;
+}
+
+// Marca o quita «Solo privado» de un contrato (Administrador y Director).
+// Para marcarlo, todos sus conceptos asignados deben ser solo privados.
+export async function marcarContratoSoloPrivado(usuario: UsuarioSesion, id: string, soloPrivado: boolean) {
+  const empresaId = requerirGestorContratistas(usuario);
+  if (!puedeVerContratoGeneralPrivado(usuario)) throw new SinPermisoError();
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM contratos_contratista WHERE id = ${id} FOR UPDATE`;
+    const anterior = await tx.contratoContratista.findFirst({
+      where: { id, beneficiarioProyecto: { proyecto: { AND: [{ empresaId }, filtroObrasVisibles(usuario)] } } },
+      select: { id: true, soloPrivado: true, conceptos: { where: { concepto: { soloPrivado: false } }, select: { concepto: { select: { descripcion: true } } } } },
+    });
+    if (!anterior) throw new RegistroNoEncontradoError("El contrato");
+    if (anterior.soloPrivado === soloPrivado) return anterior;
+    if (soloPrivado && anterior.conceptos.length > 0) {
+      const n = anterior.conceptos.length;
+      throw new ValidacionError(
+        `No se puede marcar como solo privado: tiene ${n} concepto${n === 1 ? "" : "s"} del contrato general (${anterior.conceptos
+          .slice(0, 2)
+          .map((c) => `«${c.concepto.descripcion.replace(/\s+/g, " ").slice(0, 60)}»`)
+          .join(", ")}${n > 2 ? "…" : ""}).`
+      );
+    }
+    const contrato = await tx.contratoContratista.update({ where: { id }, data: { soloPrivado } });
+    await registrarAuditoriaTx(tx, {
+      empresaId,
+      usuarioId: usuario.id,
+      entidad: "ContratoContratista",
+      entidadId: id,
+      accion: "EDITAR",
+      valorAnterior: { soloPrivado: anterior.soloPrivado },
+      valorNuevo: { soloPrivado },
+    });
+    return contrato;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1375,6 +1417,11 @@ export async function asignarConcepto(
     throw new ValidacionError(
       `"${concepto.descripcion}" es de la partida ${concepto.partida.nombre} (materiales y gastos); no se asigna a contratistas.`
     );
+  }
+
+  // Un contrato solo privado solo lleva conceptos solo privados.
+  if (contrato.soloPrivado && !concepto.soloPrivado) {
+    throw new ValidacionError(`Este contrato es solo privado: "${concepto.descripcion}" es del contrato general y no se le puede asignar.`);
   }
 
   if (concepto.precioUnitarioContratista === null) {

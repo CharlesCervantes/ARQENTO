@@ -155,6 +155,31 @@ no debe aparecer en el general.
 - El concepto «solo para cobrar» calcula su **Monto** en Avance de obra Priv.
   con su P.U. privado.
 
+### Contratos de contratista solo privados (diciembre 2026)
+
+Caso que lo originó: IRIS AIMEE en MISSISSIPPI. Su contrato solo tenía un
+concepto solo privado, pero el contratista aparecía en Avance de obra general.
+
+- **Alta:** en Contratistas → «+ Agregar contratista», el Administrador y el
+  Director ven la palomita **«Solo privado»** (`ContratoContratista.soloPrivado`).
+  El Supervisor no la ve.
+- Se puede marcar o quitar después desde la tarjeta del contratista
+  («Marcar como solo privado» / «Quitar "solo privado"»), con bitácora. Para
+  marcarlo, todos sus conceptos asignados deben ser solo privados.
+- Un contrato solo privado **solo lleva conceptos solo privados**. Un contrato
+  normal sigue aceptando de los dos tipos.
+- **Avance de obra (general):** nunca lo ofrece al asignar contratista ni al
+  agregar un concepto, ni siquiera al Administrador. Se asigna desde Avance de
+  obra Priv., donde aparece como «(solo privado)» y solo para conceptos solo
+  privados.
+- **Contratistas y resumen del cierre de semana:** solo lo ve quien tiene
+  permiso privado. El Supervisor no ve su tarjeta ni su corte.
+- El contratista sigue en el catálogo de contratistas de la empresa (lista
+  «Contratista existente» al dar de alta uno), porque puede tener contratos
+  normales en otras obras.
+- El Reporte General solo lo ven el Director y el Administrador, así que ahí
+  no cambia nada.
+
 ## Ciclo operativo semanal (lunes a sábado)
 
 Tareas asignadas por día a Charles y Andrés (ver calendario de actividades documentado

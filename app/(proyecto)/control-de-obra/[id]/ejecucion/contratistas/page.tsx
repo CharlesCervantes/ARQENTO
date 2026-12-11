@@ -1,5 +1,5 @@
 import { requireSession } from "@/lib/server/auth/dal";
-import { puedeAsignarConceptos, puedeGestionarContratistas, puedeGestionarRecibos, puedeVerRecibosFinancieros } from "@/lib/server/permisos";
+import { puedeAsignarConceptos, puedeGestionarContratistas, puedeGestionarRecibos, puedeVerContratoGeneralPrivado, puedeVerRecibosFinancieros } from "@/lib/server/permisos";
 import {
   obtenerContratistasProyecto,
   listarContratistasDisponibles,
@@ -54,6 +54,7 @@ export default async function ContratistasPage({
         puedeGestionarRecibos={puedeGestionarRecibos(usuario)}
         resumenFinancieroPorBeneficiario={resumenFinancieroPorBeneficiario}
         historialPorBeneficiario={historialPorBeneficiario}
+        puedeMarcarPrivado={puedeAdministrar && puedeVerContratoGeneralPrivado(usuario)}
       />
     </div>
   );

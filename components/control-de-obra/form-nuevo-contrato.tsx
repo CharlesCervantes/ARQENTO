@@ -9,9 +9,12 @@ import { crearContratoAction, type FormState } from "@/app/(proyecto)/control-de
 export function FormNuevoContrato({
   proyectoId,
   contratistas,
+  puedeMarcarPrivado = false,
 }: {
   proyectoId: string;
   contratistas: { id: string; nombre: string; contratista: { descripcion: string | null } | null }[];
+  // Administrador y Director: «Solo privado» (diciembre 2026).
+  puedeMarcarPrivado?: boolean;
 }) {
   const action = crearContratoAction.bind(null, proyectoId);
   const [state, formAction, pending] = useActionState<FormState, FormData>(
@@ -66,6 +69,18 @@ export function FormNuevoContrato({
           onChange={(e) => setDescripcion(e.target.value)}
         />
       </div>
+
+      {puedeMarcarPrivado && (
+        <label className="flex items-start gap-2.5 text-sm text-[var(--foreground)]">
+          <input type="checkbox" name="soloPrivado" className="mt-0.5 size-4 accent-[var(--brand)]" />
+          <span>
+            <span className="font-medium">Solo privado</span>
+            <span className="block text-xs text-[var(--muted)]">
+              Solo para conceptos solo privados. No aparece en Avance de obra general ni lo ve el Supervisor.
+            </span>
+          </span>
+        </label>
+      )}
 
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={pending}>

@@ -1319,6 +1319,10 @@ model ContratoContratista {
   numeroContrato         String?
   descripcion            String?
   fecha                  DateTime?
+  // Contrato solo privado (diciembre 2026): solo lleva conceptos solo
+  // privados. No aparece en Avance de obra (general) ni para quien no tiene
+  // permiso privado. Lo marcan Administrador y Director.
+  soloPrivado            Boolean              @default(false)
   createdAt              DateTime             @default(now())
   updatedAt              DateTime             @updatedAt
 
