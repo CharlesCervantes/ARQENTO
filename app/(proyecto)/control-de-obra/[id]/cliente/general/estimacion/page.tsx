@@ -67,7 +67,7 @@ export default async function ClienteGeneralEstimacionPage({
   const semana = await obtenerOCrearSemana(usuario.empresa.id, parametroAFecha(fechaParam));
 
   const [resumenCierre, controlContractual, congeladoCandidato, enVivoCandidato] = await Promise.all([
-    obtenerResumenCierreSemana(usuario, id, semana.id),
+    obtenerResumenCierreSemana(usuario, id, semana.id, { vistaGeneral: true }),
     obtenerControlContractual(usuario, id, "operativo"),
     obtenerEstimacionCliente(usuario, id, semana.id, "OPERATIVO"),
     obtenerEstimacionSemanalEnVivo(usuario, id, semana),

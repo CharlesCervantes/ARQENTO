@@ -76,7 +76,7 @@ export default async function AvanceObraPage({
   const automatica = actualizacionAutomatica();
   const [partidas, resumenCierre, version, proyecto, propuestas, resumenContrato, contratosObra] = await Promise.all([
     obtenerAvanceSemanal(usuario, id, semana),
-    obtenerResumenCierreSemana(usuario, id, semana.id),
+    obtenerResumenCierreSemana(usuario, id, semana.id, { vistaGeneral: true }),
     automatica ? obtenerVersionAvanceSemana(usuario, id, semana.id) : Promise.resolve(null),
     obtenerProyecto(usuario, id),
     obtenerPropuestas(usuario, id),
