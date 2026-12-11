@@ -1040,6 +1040,7 @@ model MovimientoSemanal {
   movimientoOrigenSaldo   MovimientoSemanal?  @relation("TrasladoSaldo", fields: [movimientoOrigenSaldoId], references: [id], onDelete: SetNull)
   movimientoOrigenSaldoId String?
   saldosTrasladados       MovimientoSemanal[] @relation("TrasladoSaldo")
+  recibosSaldo            ReciboPago[]        @relation("ReciboSaldo")
 
   // Solo en ADMINISTRACION_INTERNA: de dónde sale el importe. Base = Σ
   // administración (trabajos + gastos) de las estimaciones General emitidas
@@ -1593,6 +1594,13 @@ model ReciboPago {
   numeroFolio Int
   folio       String
 
+  // Recibo del pago de un saldo trasladado (diciembre 2026): null = recibo
+  // del corte (el de siempre); con valor = recibo del movimiento
+  // SALDO_TRASLADADO que paga el resto de la estimación de `corteSemanal`.
+  // Todo lo que busca «el recibo vigente del corte» filtra por null.
+  movimientoSaldo   MovimientoSemanal? @relation("ReciboSaldo", fields: [movimientoSaldoId], references: [id], onDelete: Restrict)
+  movimientoSaldoId String?
+
   estatus EstatusReciboPago @default(VIGENTE)
 
   // Snapshot de la configuración de recibo de Empresa AL MOMENTO de generar
@@ -1615,6 +1623,7 @@ model ReciboPago {
 
   @@unique([empresaId, folio])
   @@index([corteSemanalId])
+  @@index([movimientoSaldoId])
   @@map("recibos_pago")
 }
 

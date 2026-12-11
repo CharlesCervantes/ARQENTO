@@ -475,6 +475,7 @@ export function ObraCard({
                             <CeldaRecibo
                               proyectoId={obra.proyecto.id}
                               corteId={fila.corteId}
+                              movimientoSaldoId={fila.reciboDeSaldo ? fila.movimientoId : null}
                               reciboId={fila.reciboId}
                               reciboFirmado={fila.reciboFirmado}
                               puedeVerRecibos={puedeVerRecibos}

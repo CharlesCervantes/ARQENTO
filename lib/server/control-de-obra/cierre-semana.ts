@@ -367,7 +367,7 @@ async function precargarCortesExistentes(tx: Cliente, proyectoId: string, semana
     include: {
       movimientoSemanal: true,
       detalle: true,
-      recibos: { where: { estatus: "VIGENTE" } },
+      recibos: { where: { estatus: "VIGENTE", movimientoSaldoId: null } },
     },
   });
 }

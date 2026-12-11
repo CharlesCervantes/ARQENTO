@@ -96,6 +96,9 @@ export type FilaContratista = CamposPago & {
   corteId: string | null;
   reciboId: string | null;
   reciboFirmado: boolean;
+  // Saldo trasladado de un corte de contratista (diciembre 2026): lleva su
+  // propio recibo; reciboId/reciboFirmado son entonces los del saldo.
+  reciboDeSaldo: boolean;
   montoContrato: number;
   aditivasAutorizadas: number;
   montoContractualVigente: number;
@@ -211,14 +214,16 @@ export async function obtenerReporteSemana(
                 saldosTrasladados: { select: { semana: { select: { numero: true, anio: true } } }, orderBy: { createdAt: "asc" } },
                 pagoManualCoincidente: { select: { montoEntreSemana: true, montoFinSemana: true, estatusPago: true, fechaPago: true } },
                 movimientoOrigenSaldo: {
-                  select: { montoEntreSemana: true, montoFinSemana: true, semana: { select: { numero: true, anio: true } } },
+                  select: { montoEntreSemana: true, montoFinSemana: true, semana: { select: { numero: true, anio: true } }, origen: true, corte: { select: { estatus: true } } },
                 },
+                // Recibo del pago de este saldo (diciembre 2026).
+                recibosSaldo: { where: { estatus: "VIGENTE" }, select: { id: true, archivoEvidenciaRef: true } },
                 corte: {
                   select: {
                     id: true,
                     estatus: true,
                     recibos: {
-                      where: { estatus: "VIGENTE" },
+                      where: { estatus: "VIGENTE", movimientoSaldoId: null },
                       select: { id: true, archivoEvidenciaRef: true },
                     },
                   },
@@ -362,7 +367,13 @@ export async function obtenerReporteSemana(
           const acumuladoAprobado = (pagadoPorParticipacion.get(bp.id) ?? 0) + (historicoPorParticipacion.get(bp.id) ?? 0);
           // Solo un corte vigente (no anulado) tiene recibo que descargar o generar.
           const corte = movimiento?.corte?.estatus === "GENERADO" ? movimiento.corte : null;
-          const recibo = corte?.recibos[0] ?? null;
+          // Saldo trasladado: su recibo es el del pago del saldo, si viene de
+          // un corte vigente (o de otro saldo; el servidor sube por la cadena).
+          const origenSaldo = movimiento?.origen === "SALDO_TRASLADADO" ? movimiento.movimientoOrigenSaldo : null;
+          const reciboDeSaldo = Boolean(
+            origenSaldo && (origenSaldo.origen === "SALDO_TRASLADADO" || (origenSaldo.origen === "CORTE_CONTRATISTA" && origenSaldo.corte?.estatus === "GENERADO"))
+          );
+          const recibo = reciboDeSaldo ? (movimiento?.recibosSaldo[0] ?? null) : (corte?.recibos[0] ?? null);
 
           contratistas.push({
             id: bp.id,
@@ -376,6 +387,7 @@ export async function obtenerReporteSemana(
             corteId: corte?.id ?? null,
             reciboId: recibo?.id ?? null,
             reciboFirmado: Boolean(recibo?.archivoEvidenciaRef),
+            reciboDeSaldo,
             montoContrato,
             aditivasAutorizadas,
             montoContractualVigente,

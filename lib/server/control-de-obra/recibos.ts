@@ -11,6 +11,7 @@ import { SinPermisoError, ValidacionError, obtenerProyecto } from "./proyectos";
 import { RegistroNoEncontradoError, sumarContratoVigentePorBeneficiario } from "./estructura-contractual";
 import { obtenerArchivo } from "@/lib/server/archivos";
 import { importeHistoricoPorBeneficiario, sumaHistoricaImportadaPorConcepto } from "./avance-calculo";
+import { pagoDelRecibo, type EslabonPago, type PagoRecibo } from "@/lib/control-de-obra/pago-recibo";
 
 // Mismo patrón que cierre-semana.ts/financiero-cliente.ts: las funciones de
 // cálculo contractual aceptan un cliente Prisma genérico (db fuera de
@@ -356,7 +357,7 @@ export async function obtenerHistorialCortes(
         semana: { select: { numero: true, anio: true } },
         movimientoSemanal: { select: { estatusPago: true } },
         recibos: {
-          where: { estatus: "VIGENTE" },
+          where: { estatus: "VIGENTE", movimientoSaldoId: null },
           select: { id: true, folio: true, archivoEvidenciaRef: true, configuracionSnapshot: true },
         },
       },
@@ -417,7 +418,7 @@ export async function obtenerHistorialCortesPorProyecto(
         semana: { select: { numero: true, anio: true, fechaInicio: true } },
         movimientoSemanal: { select: { estatusPago: true } },
         recibos: {
-          where: { estatus: "VIGENTE" },
+          where: { estatus: "VIGENTE", movimientoSaldoId: null },
           select: { id: true, folio: true, archivoEvidenciaRef: true, configuracionSnapshot: true },
         },
       },
@@ -582,7 +583,7 @@ export async function obtenerDetalleCorte(
       generadoPor: { select: { nombre: true } },
       movimientoSemanal: { select: { estatusPago: true } },
       recibos: {
-        where: { estatus: "VIGENTE" },
+        where: { estatus: "VIGENTE", movimientoSaldoId: null },
         select: {
           id: true,
           folio: true,
@@ -675,6 +676,123 @@ export type ReciboGenerado = {
   esRegeneracion: boolean;
 };
 
+type CorteParaRecibo = {
+  id: string;
+  beneficiarioProyectoId: string;
+  beneficiarioProyecto: { beneficiario: { contratista: { descripcion: string | null } | null } };
+  proyecto: { numeroContrato: string | null; supervisorUsuario: { nombre: string } | null };
+};
+
+// Folio nuevo + snapshot congelado del recibo — compartido por el recibo del
+// corte y el del pago de un saldo (diciembre 2026). `vigente` es el recibo
+// que reemplaza (pasa a SUPERSEDIDO), si lo hay.
+async function crearReciboTx(
+  tx: Prisma.TransactionClient,
+  usuario: UsuarioSesion,
+  empresaId: string,
+  corte: CorteParaRecibo,
+  vigente: { id: string; folio: string; archivoEvidenciaRef: string | null } | null,
+  movimientoSaldoId: string | null
+): Promise<ReciboGenerado> {
+  if (vigente?.archivoEvidenciaRef) {
+    throw new ValidacionError(
+      "Ya existe un recibo firmado para este corte. No se puede regenerar — cualquier corrección se maneja aparte."
+    );
+  }
+
+  if (vigente) {
+    await tx.reciboPago.update({
+      where: { id: vigente.id },
+      data: { estatus: "SUPERSEDIDO" },
+    });
+  }
+
+  // Contador atómico: Postgres bloquea esta fila hasta que la transacción
+  // termina — dos generaciones simultáneas de la misma empresa nunca
+  // pueden sacar el mismo folio (ver prisma/schema.prisma, Empresa).
+  const empresa = await tx.empresa.update({
+    where: { id: empresaId },
+    data: { ultimoFolioRecibo: { increment: 1 } },
+    select: {
+      ultimoFolioRecibo: true,
+      nombre: true,
+      razonSocial: true,
+      logoRef: true,
+      reciboTitulo: true,
+      reciboLeyenda: true,
+      reciboRazonSocial: true,
+      reciboMostrarDetalle: true,
+      reciboMostrarPU: true,
+      reciboMostrarLeyenda: true,
+      reciboTituloLeyenda: true,
+    },
+  });
+  const folio = `REC-${String(empresa.ultimoFolioRecibo).padStart(6, "0")}`;
+
+  // Resumen contractual + número de estimación + especialidad + supervisor
+  // — se calculan una sola vez, AQUÍ, y quedan congelados para siempre en
+  // configuracionSnapshot (mismo criterio que título/leyenda/logo de
+  // arriba): reasignar el Supervisor del proyecto, editar el contrato o
+  // capturar más semanas después nunca altera un documento ya generado.
+  const [montoContrato, cortesOrdenados, historico] = await Promise.all([
+    montoContratoDeBeneficiario(tx, corte.beneficiarioProyectoId),
+    obtenerCortesContractualesOrdenados(tx, corte.beneficiarioProyectoId),
+    historicoDeBeneficiario(tx, corte.beneficiarioProyectoId),
+  ]);
+  const resumenContractual = calcularResumenContractual(montoContrato, cortesOrdenados, corte.id, historico);
+  const numeroEstimacion = numeroEstimacionDerivado(cortesOrdenados, corte.id) ?? "—";
+
+  const configuracionSnapshot = {
+    titulo: empresa.reciboTitulo,
+    leyenda: empresa.reciboLeyenda,
+    razonSocial: empresa.reciboRazonSocial ?? empresa.razonSocial ?? empresa.nombre,
+    mostrarDetalle: empresa.reciboMostrarDetalle,
+    mostrarPU: empresa.reciboMostrarPU,
+    mostrarLeyenda: empresa.reciboMostrarLeyenda,
+    tituloLeyenda: empresa.reciboTituloLeyenda,
+    // Logo AL MOMENTO de generar — el documento histórico se ve igual
+    // aunque el logo de la Empresa cambie después (branding congelado,
+    // Portal Master). La clave sigue llamándose `logoUrl` por compatibilidad
+    // con snapshots ya guardados; el valor es una referencia de
+    // almacenamiento (lib/server/archivos.ts), no una URL usable directo —
+    // se resuelve recién al armar los datos del PDF (obtenerDatosPdfRecibo).
+    logoUrl: empresa.logoRef,
+    numeroEstimacion,
+    resumenContractual,
+    especialidadContratista: corte.beneficiarioProyecto.beneficiario.contratista?.descripcion ?? null,
+    proyectoNumeroContrato: corte.proyecto.numeroContrato,
+    // null si el proyecto no tiene Supervisor asignado — el PDF deja la
+    // línea de firma sin nombre impreso en ese caso (nunca se sustituye por
+    // cerradoPor/generadoPor, ver Proyecto.supervisorUsuarioId).
+    supervisorNombre: corte.proyecto.supervisorUsuario?.nombre ?? null,
+  };
+
+  const recibo = await tx.reciboPago.create({
+    data: {
+      empresaId,
+      corteSemanalId: corte.id,
+      movimientoSaldoId,
+      numeroFolio: empresa.ultimoFolioRecibo,
+      folio,
+      estatus: "VIGENTE",
+      configuracionSnapshot,
+      generadoPorId: usuario.id,
+    },
+  });
+
+  await registrarAuditoriaTx(tx, {
+    empresaId,
+    usuarioId: usuario.id,
+    entidad: "ReciboPago",
+    entidadId: recibo.id,
+    accion: vigente ? "EDITAR" : "CREAR",
+    valorAnterior: vigente ? { folio: vigente.folio, estatus: "VIGENTE" } : null,
+    valorNuevo: { folio: recibo.folio, estatus: "VIGENTE", corteSemanalId: corte.id, ...(movimientoSaldoId ? { movimientoSaldoId } : {}) },
+  });
+
+  return { id: recibo.id, folio: recibo.folio, esRegeneracion: Boolean(vigente) };
+}
+
 export async function generarRecibo(
   usuario: UsuarioSesion,
   corteSemanalId: string
@@ -685,7 +803,7 @@ export async function generarRecibo(
     const corte = await tx.corteSemanal.findFirst({
       where: { id: corteSemanalId, empresaId, proyecto: filtroObrasVisibles(usuario) },
       include: {
-        recibos: { where: { estatus: "VIGENTE" } },
+        recibos: { where: { estatus: "VIGENTE", movimientoSaldoId: null } },
         beneficiarioProyecto: {
           include: { beneficiario: { select: { contratista: { select: { descripcion: true } } } } },
         },
@@ -699,103 +817,93 @@ export async function generarRecibo(
       );
     }
 
-    const vigente = corte.recibos[0] ?? null;
-    if (vigente?.archivoEvidenciaRef) {
-      throw new ValidacionError(
-        "Ya existe un recibo firmado para este corte. No se puede regenerar — cualquier corrección se maneja aparte."
-      );
-    }
+    return crearReciboTx(tx, usuario, empresaId, corte, corte.recibos[0] ?? null, null);
+  });
+}
 
-    if (vigente) {
-      await tx.reciboPago.update({
-        where: { id: vigente.id },
-        data: { estatus: "SUPERSEDIDO" },
+// Cadena de pagos de la estimación de un corte (diciembre 2026): el
+// movimiento del corte y, en orden, cada saldo trasladado que lo continúa.
+const SELECT_ESLABON = {
+  id: true,
+  montoEntreSemana: true,
+  montoFinSemana: true,
+  estatusPago: true,
+  montoPagado: true,
+  resultadoLiquidacion: true,
+  semana: { select: { numero: true, anio: true } },
+} as const;
+
+async function cadenaPagosDeCorte(cliente: Cliente, movimientoCorteId: string | null): Promise<{ ids: string[]; cadena: EslabonPago[] }> {
+  const ids: string[] = [];
+  const cadena: EslabonPago[] = [];
+  let actualId = movimientoCorteId;
+  for (let i = 0; actualId && i < 100; i++) {
+    const m = await cliente.movimientoSemanal.findUnique({ where: { id: actualId }, select: SELECT_ESLABON });
+    if (!m) break;
+    ids.push(m.id);
+    cadena.push({
+      semanaNumero: m.semana.numero,
+      semanaAnio: m.semana.anio,
+      importe: Number(m.montoEntreSemana) + Number(m.montoFinSemana),
+      liquidado: m.estatusPago === "LIQUIDADO",
+      montoPagado: m.montoPagado == null ? null : Number(m.montoPagado),
+      resultado: m.resultadoLiquidacion,
+    });
+    const siguiente = await cliente.movimientoSemanal.findFirst({
+      where: { movimientoOrigenSaldoId: m.id, origen: "SALDO_TRASLADADO" },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    actualId = siguiente?.id ?? null;
+  }
+  return { ids, cadena };
+}
+
+// Corte cuya estimación paga un saldo trasladado: se sube por la cadena hasta
+// el movimiento original. null = el saldo no viene de un corte de contratista
+// (por ejemplo, de una orden de compra).
+async function corteDeSaldo(cliente: Cliente, movimientoSaldoId: string): Promise<string | null> {
+  let actualId: string | null = movimientoSaldoId;
+  for (let i = 0; actualId && i < 100; i++) {
+    const m: { origen: string; movimientoOrigenSaldoId: string | null; corte: { id: string } | null } | null =
+      await cliente.movimientoSemanal.findUnique({
+        where: { id: actualId },
+        select: { origen: true, movimientoOrigenSaldoId: true, corte: { select: { id: true } } },
       });
-    }
+    if (!m) return null;
+    if (m.origen !== "SALDO_TRASLADADO") return m.origen === "CORTE_CONTRATISTA" ? (m.corte?.id ?? null) : null;
+    actualId = m.movimientoOrigenSaldoId;
+  }
+  return null;
+}
 
-    // Contador atómico: Postgres bloquea esta fila hasta que la transacción
-    // termina — dos generaciones simultáneas de la misma empresa nunca
-    // pueden sacar el mismo folio (ver prisma/schema.prisma, Empresa).
-    const empresa = await tx.empresa.update({
-      where: { id: empresaId },
-      data: { ultimoFolioRecibo: { increment: 1 } },
-      select: {
-        ultimoFolioRecibo: true,
-        nombre: true,
-        razonSocial: true,
-        logoRef: true,
-        reciboTitulo: true,
-        reciboLeyenda: true,
-        reciboRazonSocial: true,
-        reciboMostrarDetalle: true,
-        reciboMostrarPU: true,
-        reciboMostrarLeyenda: true,
-        reciboTituloLeyenda: true,
+// Recibo del pago de un saldo trasladado (diciembre 2026): folio nuevo, mismo
+// snapshot que el del corte, ligado al movimiento del saldo. Regenerarlo
+// reemplaza al anterior mientras no esté firmado.
+export async function generarReciboSaldo(usuario: UsuarioSesion, movimientoSaldoId: string): Promise<ReciboGenerado> {
+  const empresaId = requerirGestionarRecibos(usuario);
+
+  return db.$transaction(async (tx) => {
+    const saldo = await tx.movimientoSemanal.findFirst({
+      where: { id: movimientoSaldoId, origen: "SALDO_TRASLADADO", beneficiarioProyecto: { proyecto: { empresaId, ...filtroObrasVisibles(usuario) } } },
+      select: { id: true, estatusAprobacion: true },
+    });
+    if (!saldo) throw new RegistroNoEncontradoError("El saldo");
+    if (saldo.estatusAprobacion !== "APROBADO") throw new ValidacionError("Este saldo no está aprobado — no se puede generar un recibo.");
+    const corteId = await corteDeSaldo(tx, saldo.id);
+    if (!corteId) throw new ValidacionError("Este saldo no viene de un corte de contratista — no lleva recibo de contratista.");
+
+    const corte = await tx.corteSemanal.findFirstOrThrow({
+      where: { id: corteId, empresaId },
+      include: {
+        beneficiarioProyecto: {
+          include: { beneficiario: { select: { contratista: { select: { descripcion: true } } } } },
+        },
+        proyecto: { select: { numeroContrato: true, supervisorUsuario: { select: { nombre: true } } } },
       },
     });
-    const folio = `REC-${String(empresa.ultimoFolioRecibo).padStart(6, "0")}`;
-
-    // Resumen contractual + número de estimación + especialidad + supervisor
-    // — se calculan una sola vez, AQUÍ, y quedan congelados para siempre en
-    // configuracionSnapshot (mismo criterio que título/leyenda/logo de
-    // arriba): reasignar el Supervisor del proyecto, editar el contrato o
-    // capturar más semanas después nunca altera un documento ya generado.
-    const [montoContrato, cortesOrdenados, historico] = await Promise.all([
-      montoContratoDeBeneficiario(tx, corte.beneficiarioProyectoId),
-      obtenerCortesContractualesOrdenados(tx, corte.beneficiarioProyectoId),
-      historicoDeBeneficiario(tx, corte.beneficiarioProyectoId),
-    ]);
-    const resumenContractual = calcularResumenContractual(montoContrato, cortesOrdenados, corte.id, historico);
-    const numeroEstimacion = numeroEstimacionDerivado(cortesOrdenados, corte.id) ?? "—";
-
-    const configuracionSnapshot = {
-      titulo: empresa.reciboTitulo,
-      leyenda: empresa.reciboLeyenda,
-      razonSocial: empresa.reciboRazonSocial ?? empresa.razonSocial ?? empresa.nombre,
-      mostrarDetalle: empresa.reciboMostrarDetalle,
-      mostrarPU: empresa.reciboMostrarPU,
-      mostrarLeyenda: empresa.reciboMostrarLeyenda,
-      tituloLeyenda: empresa.reciboTituloLeyenda,
-      // Logo AL MOMENTO de generar — el documento histórico se ve igual
-      // aunque el logo de la Empresa cambie después (branding congelado,
-      // Portal Master). La clave sigue llamándose `logoUrl` por compatibilidad
-      // con snapshots ya guardados; el valor es una referencia de
-      // almacenamiento (lib/server/archivos.ts), no una URL usable directo —
-      // se resuelve recién al armar los datos del PDF (obtenerDatosPdfRecibo).
-      logoUrl: empresa.logoRef,
-      numeroEstimacion,
-      resumenContractual,
-      especialidadContratista: corte.beneficiarioProyecto.beneficiario.contratista?.descripcion ?? null,
-      proyectoNumeroContrato: corte.proyecto.numeroContrato,
-      // null si el proyecto no tiene Supervisor asignado — el PDF deja la
-      // línea de firma sin nombre impreso en ese caso (nunca se sustituye por
-      // cerradoPor/generadoPor, ver Proyecto.supervisorUsuarioId).
-      supervisorNombre: corte.proyecto.supervisorUsuario?.nombre ?? null,
-    };
-
-    const recibo = await tx.reciboPago.create({
-      data: {
-        empresaId,
-        corteSemanalId: corte.id,
-        numeroFolio: empresa.ultimoFolioRecibo,
-        folio,
-        estatus: "VIGENTE",
-        configuracionSnapshot,
-        generadoPorId: usuario.id,
-      },
-    });
-
-    await registrarAuditoriaTx(tx, {
-      empresaId,
-      usuarioId: usuario.id,
-      entidad: "ReciboPago",
-      entidadId: recibo.id,
-      accion: vigente ? "EDITAR" : "CREAR",
-      valorAnterior: vigente ? { folio: vigente.folio, estatus: "VIGENTE" } : null,
-      valorNuevo: { folio: recibo.folio, estatus: "VIGENTE", corteSemanalId: corte.id },
-    });
-
-    return { id: recibo.id, folio: recibo.folio, esRegeneracion: Boolean(vigente) };
+    const vigente = await tx.reciboPago.findFirst({ where: { movimientoSaldoId: saldo.id, estatus: "VIGENTE" } });
+    return crearReciboTx(tx, usuario, empresaId, corte, vigente, saldo.id);
   });
 }
 
@@ -919,6 +1027,10 @@ export type DatosPdfRecibo = {
   // null para recibos generados antes de agregar este bloque al snapshot —
   // el PDF simplemente omite la sección, nunca se recalcula retroactivamente.
   resumenContractual: ResumenContractualContratista | null;
+  // Lo realmente pagado con este recibo cuando no coincide con la estimación
+  // (pago parcial, saldo cerrado, pago de más) o cuando es el recibo de un
+  // saldo (diciembre 2026). null = pago exacto o todavía sin pagar.
+  pago: PagoRecibo | null;
   configuracion: {
     titulo: string;
     leyenda: string | null;
@@ -989,6 +1101,10 @@ export async function obtenerDatosPdfRecibo(
   // PDF se genera igual, sin logo, en vez de romper la descarga completa.
   const logoBuffer = logoRefGuardada ? await obtenerArchivo(logoRefGuardada).catch(() => null) : null;
 
+  const { ids, cadena } = await cadenaPagosDeCorte(db, recibo.corteSemanal.movimientoSemanalId);
+  const indice = recibo.movimientoSaldoId ? ids.indexOf(recibo.movimientoSaldoId) : 0;
+  const pago = indice >= 0 ? pagoDelRecibo(cadena, indice, Number(recibo.corteSemanal.montoNeto)) : null;
+
   const conceptoIds = recibo.corteSemanal.detalle.map((d) => d.conceptoId);
   const acumuladoPorConcepto = await cantidadAcumuladaPorConcepto(
     db,
@@ -1013,6 +1129,7 @@ export async function obtenerDatosPdfRecibo(
     fechaGeneracion: recibo.createdAt.toISOString(),
     numeroCorte: recibo.corteSemanal.numero,
     resumenContractual: configGuardada.resumenContractual ?? null,
+    pago,
     configuracion: {
       titulo: configGuardada.titulo,
       leyenda: configGuardada.leyenda,
@@ -1053,7 +1170,7 @@ export async function obtenerDatosPdfRecibosSemana(
 
   const cortes = await db.corteSemanal.findMany({
     where: { proyectoId, semanaId, estatus: "GENERADO", montoNeto: { gt: 0 } },
-    select: { id: true, recibos: { where: { estatus: "VIGENTE" }, select: { id: true } } },
+    select: { id: true, recibos: { where: { estatus: "VIGENTE", movimientoSaldoId: null }, select: { id: true } } },
   });
 
   // Quien puede gestionar recibos (Administración y, en sus obras, el
