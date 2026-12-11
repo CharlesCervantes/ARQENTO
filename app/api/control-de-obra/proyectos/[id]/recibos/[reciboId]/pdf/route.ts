@@ -2,6 +2,7 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { verifySession } from "@/lib/server/auth/dal";
 import { obtenerDatosPdfRecibo } from "@/lib/server/control-de-obra/recibos";
 import { ReciboPagoDocumento } from "@/lib/pdf/recibo-pago";
+import { nombreArchivoPdf } from "@/lib/pdf/nombre-archivo";
 import { manejarErrorApi } from "../../../../../_lib/manejar-error";
 
 export async function GET(
@@ -21,7 +22,7 @@ export async function GET(
     return new Response(new Uint8Array(buffer), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `inline; filename="${datos.folio}.pdf"`,
+        "Content-Disposition": `inline; filename="${nombreArchivoPdf(datos.folio, datos.contratistaNombre, datos.proyectoNombre)}"`,
       },
     });
   } catch (error) {

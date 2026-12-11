@@ -2,6 +2,7 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { verifySession } from "@/lib/server/auth/dal";
 import { obtenerDatosPdfRecibosSemana } from "@/lib/server/control-de-obra/recibos";
 import { ReciboPagoDocumento } from "@/lib/pdf/recibo-pago";
+import { nombreArchivoPdf } from "@/lib/pdf/nombre-archivo";
 import { manejarErrorApi } from "../../../../../../_lib/manejar-error";
 
 // Un solo PDF con una página por contratista — solo cortes GENERADO con
@@ -27,12 +28,15 @@ export async function GET(
       );
     }
     const buffer = await renderToBuffer(ReciboPagoDocumento({ recibos }));
-    const etiqueta = `Semana ${recibos[0].semanaNumero}-${recibos[0].semanaAnio}`;
+    const r = recibos[0];
+    // Un solo contratista: su nombre también; varios: solo la obra.
+    const contratista = recibos.length === 1 ? r.contratistaNombre : null;
+    const nombre = nombreArchivoPdf("Recibos", `Semana ${r.semanaNumero}-${r.semanaAnio}`, contratista, r.proyectoNombre);
 
     return new Response(new Uint8Array(buffer), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `inline; filename="Recibos ${etiqueta}.pdf"`,
+        "Content-Disposition": `inline; filename="${nombre}"`,
       },
     });
   } catch (error) {

@@ -14,3 +14,10 @@ export function sanitizarNombreArchivo(texto: string): string {
     .replace(/[^a-zA-Z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
+
+// Nombre de un descargable a partir de sus partes (folio, contratista, obra…),
+// cada una saneada y unidas con "_" — diciembre 2026: los recibos llevan el
+// nombre del contratista y de la obra. Las partes vacías se omiten.
+export function nombreArchivoPdf(...partes: (string | null | undefined)[]): string {
+  return `${partes.map((p) => sanitizarNombreArchivo(p ?? "")).filter(Boolean).join("_")}.pdf`;
+}
