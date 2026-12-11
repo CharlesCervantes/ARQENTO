@@ -46,9 +46,40 @@ como gasto; aquí solo va el dinero prestado.
 ## Pantalla (/prestamos)
 
 - **Posición de cada parte**: cuánto le deben o cuánto debe.
-- **Quién le debe a quién**: saldo neto por par, con **Liquidar** (puede ser parcial).
-- **Para quedar a mano**: pagos sugeridos para dejar a todos en cero (solo informativa).
-- **Movimientos**, con filtro por parte, y **Otras partes**.
+- **Quién le debe a quién**: saldo neto por par, con **Liquidar** (puede ser
+  parcial) y **Ver** (filtra los movimientos de ese par). Al pie, solo si
+  ahorra pagos, el **atajo para quedar todos a mano** (cruza deudas entre
+  varias partes; informativo). Antes era un recuadro aparte, «Para quedar a
+  mano», que repetía la tabla.
+- **Movimientos**, agrupados **por mes** (con lo prestado y lo liquidado del
+  mes), con filtros por mes, por parte, por par y «Mostrar»: préstamos por
+  cobrar, préstamos liquidados, liquidaciones o cancelados.
+- **Otras partes**.
+
+## Liquidar un préstamo en particular (diciembre 2026)
+
+Cada préstamo vigente muestra **«Por cobrar»**, **«Falta $…»** o **«Liquidado»**
+y, si le falta algo, el botón **Liquidar**: registra una liquidación ligada a
+ese préstamo (quién paga y quién recibe salen del préstamo; puede ser parcial,
+nunca más de lo que le falta). La liquidación muestra «Abona a: …».
+
+Cómo se calcula lo que le falta a cada préstamo (cuadra con el saldo del par):
+
+1. Una liquidación ligada a un préstamo abona a ese préstamo.
+2. Lo demás se compensa dentro del par: las liquidaciones del par (las de
+   «Liquidar» en «Quién le debe a quién») y los préstamos en sentido contrario.
+   Cubren primero los **préstamos más antiguos**; lo que queda debiendo son
+   los más recientes.
+
+Por eso un préstamo puede aparecer «Liquidado» sin una liquidación propia:
+quedó compensado con préstamos en sentido contrario o con una liquidación
+del par.
+
+- Un préstamo con liquidaciones ligadas no se cancela: primero se cancelan
+  sus liquidaciones.
+- Si un préstamo del Reporte General se reemplaza (al editar los préstamos
+  de la obra), sus liquidaciones pasan al préstamo nuevo del mismo acreedor;
+  si ya no hay o no alcanza, no se guarda el cambio.
 
 ## Desde el Reporte General
 

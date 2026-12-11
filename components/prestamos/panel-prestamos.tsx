@@ -17,7 +17,8 @@ import { fuenteInicio } from "@/components/dashboard/inicio/fuente";
 import { BOTON_BORDE, BOTON_OSCURO, BOTON_PILDORA, CAMPO, ETIQUETA, Mensaje } from "@/components/personal-obra/comun";
 
 // Préstamos entre obras (diciembre 2026): quién le debe a quién, captura
-// manual, liquidación, movimientos y otras partes.
+// manual, liquidación (del par o de un préstamo), movimientos por mes y otras
+// partes.
 
 const dinero = (n: number) => formatMoney(Math.abs(n) < 0.005 ? 0 : Math.abs(n));
 const fechaCorta = (iso: string) => {
@@ -32,15 +33,67 @@ const NUM = "text-right tabular-nums whitespace-nowrap";
 const BOTON_CHICO =
   "inline-flex min-h-9 items-center rounded-full border border-[var(--i-linea)] bg-[var(--i-tarjeta)] px-3 text-[13px] font-bold hover:bg-[var(--i-suave)] disabled:opacity-60";
 
-type Modal = { tipo: "prestamo" } | { tipo: "liquidar"; paga?: string; recibe?: string; saldo?: number } | null;
+type PrestamoALiquidar = { id: string; concepto: string; deudor: string; acreedor: string; pendiente: number };
+type Modal = { tipo: "prestamo" } | { tipo: "liquidar"; paga?: string; recibe?: string; saldo?: number; prestamo?: PrestamoALiquidar } | null;
+
+type Mostrar = "" | "por-cobrar" | "liquidados" | "liquidaciones" | "cancelados";
+const MOSTRAR: [Mostrar, string][] = [
+  ["", "Todo"],
+  ["por-cobrar", "Préstamos por cobrar"],
+  ["liquidados", "Préstamos liquidados"],
+  ["liquidaciones", "Liquidaciones"],
+  ["cancelados", "Cancelados"],
+];
+const mesDe = (iso: string) => iso.slice(0, 7);
+const nombreMes = (mes: string) => {
+  const [a, m] = mes.split("-").map(Number);
+  const t = new Date(Date.UTC(a, m - 1, 1)).toLocaleDateString("es-MX", { month: "long", year: "numeric", timeZone: "UTC" });
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+function cumple(m: FilaMovimientoPrestamo, mostrar: Mostrar) {
+  const vigente = m.estatus === "VIGENTE";
+  if (mostrar === "por-cobrar") return vigente && m.tipo === "PRESTAMO" && (m.pendiente ?? 0) > 0;
+  if (mostrar === "liquidados") return vigente && m.tipo === "PRESTAMO" && m.pendiente === 0;
+  if (mostrar === "liquidaciones") return vigente && m.tipo === "LIQUIDACION";
+  if (mostrar === "cancelados") return !vigente;
+  return true;
+}
 
 export function PanelPrestamosView({ panel, hoy }: { panel: PanelPrestamos; hoy: string }) {
   const [modal, setModal] = useState<Modal>(null);
   const [filtro, setFiltro] = useState("");
+  const [par, setPar] = useState<{ a: string; b: string; nombre: string } | null>(null);
+  const [mes, setMes] = useState("");
+  const [mostrar, setMostrar] = useState<Mostrar>("");
+  const meses = useMemo(() => [...new Set(panel.movimientos.map((m) => mesDe(m.fecha)))].sort().reverse(), [panel.movimientos]);
   const movimientos = useMemo(
-    () => (filtro ? panel.movimientos.filter((m) => m.acreedorId === filtro || m.deudorId === filtro) : panel.movimientos),
-    [filtro, panel.movimientos]
+    () =>
+      panel.movimientos.filter(
+        (m) =>
+          (!filtro || m.acreedorId === filtro || m.deudorId === filtro) &&
+          (!par || (m.acreedorId === par.a && m.deudorId === par.b) || (m.acreedorId === par.b && m.deudorId === par.a)) &&
+          (!mes || mesDe(m.fecha) === mes) &&
+          cumple(m, mostrar)
+      ),
+    [filtro, par, mes, mostrar, panel.movimientos]
   );
+  const porMes = useMemo(() => {
+    const g = new Map<string, FilaMovimientoPrestamo[]>();
+    for (const m of movimientos) g.set(mesDe(m.fecha), [...(g.get(mesDe(m.fecha)) ?? []), m]);
+    return [...g];
+  }, [movimientos]);
+  const hayFiltros = Boolean(filtro || par || mes || mostrar);
+  const quitarFiltros = () => {
+    setFiltro("");
+    setPar(null);
+    setMes("");
+    setMostrar("");
+  };
+  const verPar = (a: string, b: string, nombre: string) => {
+    quitarFiltros();
+    setPar({ a, b, nombre });
+    document.getElementById("movimientos")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const partesEnMovimientos = useMemo(() => {
     const m = new Map<string, string>();
     for (const x of panel.movimientos) {
@@ -93,92 +146,135 @@ export function PanelPrestamosView({ panel, hoy }: { panel: PanelPrestamos; hoy:
           )}
         </section>
 
-        <div className="flex flex-wrap items-start gap-5">
-          <section aria-label="Quién le debe a quién" className={cn(PANEL, "min-w-0 flex-[999_1_620px] overflow-hidden")}>
-            <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4 pb-2">
-              <h2 className="text-base font-extrabold">Quién le debe a quién</h2>
-              <p className="text-[13px] text-[var(--i-tinta-2)]">Ya compensado entre cada par</p>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] border-collapse">
-                <thead className="border-b border-[var(--i-linea)]">
-                  <tr>
-                    <th className={TH}>Debe</th>
-                    <th className={TH}>A</th>
-                    <th className={cn(TH, "text-right")}>Saldo</th>
-                    <th className={TH}>Movimientos</th>
-                    <th className={TH}>
-                      <span className="sr-only">Acciones</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {panel.pares.map((p) => (
-                    <tr key={`${p.deudorId}-${p.acreedorId}`} className="border-b border-[var(--i-linea)] last:border-0">
-                      <td className={cn(TD, "font-bold")}>{p.deudor}</td>
-                      <td className={cn(TD, "font-bold")}>{p.acreedor}</td>
-                      <td className={cn(TD, NUM, "font-extrabold")}>{dinero(p.saldo)}</td>
-                      <td className={cn(TD, "text-[var(--i-tinta-2)]")}>{p.movimientos}</td>
-                      <td className={cn(TD, "text-right")}>
-                        <button
-                          type="button"
-                          onClick={() => setModal({ tipo: "liquidar", paga: p.deudorValor, recibe: p.acreedorValor, saldo: p.saldo })}
-                          className={cn(BOTON_CHICO, ANILLO_FOCO)}
-                        >
-                          Liquidar
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                  {panel.pares.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className={cn(TD, "py-6 text-center text-[var(--i-tinta-2)]")}>
-                        Sin saldos pendientes.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <aside aria-label="Para quedar a mano" className={cn(PANEL, "flex min-w-0 flex-[1_1_320px] flex-col gap-2.5 p-5")}>
-            <h2 className="text-base font-extrabold">Para quedar a mano</h2>
-            {panel.sugerencia.length === 0 ? (
-              <p className="text-[13px] text-[var(--i-tinta-2)]">No hay nada que liquidar.</p>
-            ) : (
-              <>
-                <p className="text-[13px] text-[var(--i-tinta-2)]">Con estos pagos todos quedan en cero. Solo es una sugerencia.</p>
-                {panel.sugerencia.map((s) => (
-                  <div key={`${s.deudorId}-${s.acreedorId}`} className="flex justify-between gap-3 text-sm">
-                    <span>
-                      {s.deudor} → {s.acreedor}
-                    </span>
-                    <span className="tabular-nums">{dinero(s.monto)}</span>
-                  </div>
-                ))}
-              </>
-            )}
-          </aside>
-        </div>
-
-        <section aria-label="Movimientos" className={cn(PANEL, "overflow-hidden")}>
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-2">
-            <h2 className="text-base font-extrabold">Movimientos</h2>
-            <label className="flex items-center gap-2 text-[13px] text-[var(--i-tinta-2)]">
-              Parte
-              <select value={filtro} onChange={(e) => setFiltro(e.target.value)} className={cn(CAMPO, "min-h-10 w-auto")}>
-                <option value="">Todas</option>
-                {partesEnMovimientos.map(([id, n]) => (
-                  <option key={id} value={id}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
+        <section aria-label="Quién le debe a quién" className={cn(PANEL, "overflow-hidden")}>
+          <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4 pb-2">
+            <h2 className="text-base font-extrabold">Quién le debe a quién</h2>
+            <p className="text-[13px] text-[var(--i-tinta-2)]">Ya compensado entre cada par · Liquidar acepta pagos parciales</p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] border-collapse">
+            <table className="w-full min-w-[620px] border-collapse">
+              <thead className="border-b border-[var(--i-linea)]">
+                <tr>
+                  <th className={TH}>Debe</th>
+                  <th className={TH}>A</th>
+                  <th className={cn(TH, "text-right")}>Saldo</th>
+                  <th className={TH}>Movimientos</th>
+                  <th className={TH}>
+                    <span className="sr-only">Acciones</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {panel.pares.map((p) => (
+                  <tr key={`${p.deudorId}-${p.acreedorId}`} className="border-b border-[var(--i-linea)] last:border-0">
+                    <td className={cn(TD, "font-bold")}>{p.deudor}</td>
+                    <td className={cn(TD, "font-bold")}>{p.acreedor}</td>
+                    <td className={cn(TD, NUM, "font-extrabold")}>{dinero(p.saldo)}</td>
+                    <td className={TD}>
+                      <button
+                        type="button"
+                        onClick={() => verPar(p.deudorId, p.acreedorId, `${p.deudor} ↔ ${p.acreedor}`)}
+                        className={cn("text-[13px] font-bold text-[var(--i-tinta-2)] underline underline-offset-2 hover:text-[var(--i-tinta)]", ANILLO_FOCO)}
+                      >
+                        Ver {p.movimientos}
+                      </button>
+                    </td>
+                    <td className={cn(TD, "text-right")}>
+                      <button
+                        type="button"
+                        onClick={() => setModal({ tipo: "liquidar", paga: p.deudorValor, recibe: p.acreedorValor, saldo: p.saldo })}
+                        className={cn(BOTON_CHICO, ANILLO_FOCO)}
+                      >
+                        Liquidar
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {panel.pares.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className={cn(TD, "py-6 text-center text-[var(--i-tinta-2)]")}>
+                      Sin saldos pendientes: todos están a mano.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          {panel.sugerencia.length > 0 && panel.sugerencia.length < panel.pares.length && (
+            <details className="border-t border-[var(--i-linea)] px-5 py-3 text-sm">
+              <summary className="cursor-pointer text-[13px] font-bold text-[var(--i-tinta-2)]">
+                Atajo: quedar todos a mano con {panel.sugerencia.length} pago{panel.sugerencia.length === 1 ? "" : "s"} en lugar de {panel.pares.length}
+              </summary>
+              <p className="mt-2 text-[13px] text-[var(--i-tinta-2)]">
+                Cruza deudas entre varias partes (si A le debe a B y B a C, A le paga directo a C). Solo es una sugerencia.
+              </p>
+              <ul className="mt-2 flex max-w-md flex-col gap-1.5">
+                {panel.sugerencia.map((x) => (
+                  <li key={`${x.deudorId}-${x.acreedorId}`} className="flex justify-between gap-3">
+                    <span>
+                      {x.deudor} → {x.acreedor}
+                    </span>
+                    <span className="tabular-nums">{dinero(x.monto)}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+
+        <section id="movimientos" aria-label="Movimientos" className={cn(PANEL, "scroll-mt-4 overflow-hidden")}>
+          <div className="flex flex-col gap-3 px-5 pt-4 pb-3">
+            <h2 className="text-base font-extrabold">Movimientos</h2>
+            <div className="flex flex-wrap items-center gap-3">
+              {par && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--i-suave)] py-1 pr-1.5 pl-3 text-[13px] font-bold">
+                  {par.nombre}
+                  <button type="button" onClick={() => setPar(null)} aria-label="Quitar filtro del par" className={cn("rounded-full p-1 hover:bg-[var(--i-linea)]", ANILLO_FOCO)}>
+                    <X size={14} aria-hidden />
+                  </button>
+                </span>
+              )}
+              <label className="flex items-center gap-2 text-[13px] text-[var(--i-tinta-2)]">
+                Mes
+                <select value={mes} onChange={(e) => setMes(e.target.value)} className={cn(CAMPO, "min-h-10 w-auto")}>
+                  <option value="">Todos</option>
+                  {meses.map((m) => (
+                    <option key={m} value={m}>
+                      {nombreMes(m)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-[13px] text-[var(--i-tinta-2)]">
+                Mostrar
+                <select value={mostrar} onChange={(e) => setMostrar(e.target.value as Mostrar)} className={cn(CAMPO, "min-h-10 w-auto")}>
+                  {MOSTRAR.map(([v, t]) => (
+                    <option key={v} value={v}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-[13px] text-[var(--i-tinta-2)]">
+                Parte
+                <select value={filtro} onChange={(e) => setFiltro(e.target.value)} className={cn(CAMPO, "min-h-10 w-auto")}>
+                  <option value="">Todas</option>
+                  {partesEnMovimientos.map(([id, n]) => (
+                    <option key={id} value={id}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {hayFiltros && (
+                <button type="button" onClick={quitarFiltros} className={cn(BOTON_CHICO, ANILLO_FOCO)}>
+                  Quitar filtros
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[960px] border-collapse">
               <thead className="border-b border-[var(--i-linea)]">
                 <tr>
                   <th className={TH}>Fecha</th>
@@ -193,8 +289,21 @@ export function PanelPrestamosView({ panel, hoy }: { panel: PanelPrestamos; hoy:
                 </tr>
               </thead>
               <tbody>
-                {movimientos.map((m) => (
-                  <FilaMovimiento key={m.id} m={m} />
+                {porMes.map(([m, filas]) => (
+                  <GrupoMes key={m} mes={m} filas={filas}>
+                    {filas.map((x) => (
+                      <FilaMovimiento
+                        key={x.id}
+                        m={x}
+                        onLiquidar={() =>
+                          setModal({
+                            tipo: "liquidar",
+                            prestamo: { id: x.id, concepto: x.concepto, deudor: x.deudor, acreedor: x.acreedor, pendiente: x.pendiente ?? 0 },
+                          })
+                        }
+                      />
+                    ))}
+                  </GrupoMes>
                 ))}
                 {movimientos.length === 0 && (
                   <tr>
@@ -213,13 +322,40 @@ export function PanelPrestamosView({ panel, hoy }: { panel: PanelPrestamos; hoy:
       </div>
       {modal?.tipo === "prestamo" && <ModalPrestamo opciones={panel.opciones} hoy={hoy} onClose={() => setModal(null)} />}
       {modal?.tipo === "liquidar" && (
-        <ModalLiquidar opciones={panel.opciones} hoy={hoy} paga={modal.paga} recibe={modal.recibe} saldo={modal.saldo} onClose={() => setModal(null)} />
+        <ModalLiquidar
+          opciones={panel.opciones}
+          hoy={hoy}
+          paga={modal.paga}
+          recibe={modal.recibe}
+          saldo={modal.saldo}
+          prestamo={modal.prestamo}
+          onClose={() => setModal(null)}
+        />
       )}
     </div>
   );
 }
 
-function FilaMovimiento({ m }: { m: FilaMovimientoPrestamo }) {
+function GrupoMes({ mes, filas, children }: { mes: string; filas: FilaMovimientoPrestamo[]; children: React.ReactNode }) {
+  const vigentes = filas.filter((x) => x.estatus === "VIGENTE");
+  const suma = (tipo: FilaMovimientoPrestamo["tipo"]) => vigentes.filter((x) => x.tipo === tipo).reduce((t, x) => t + x.monto, 0);
+  return (
+    <>
+      <tr className="border-b border-[var(--i-linea)] bg-[var(--i-suave)]">
+        <th scope="rowgroup" colSpan={7} className="px-3 py-2 text-left text-[13px] font-medium">
+          <b className="text-sm">{nombreMes(mes)}</b>
+          <span className="text-[var(--i-tinta-2)]">
+            {" "}
+            · {filas.length} movimiento{filas.length === 1 ? "" : "s"} · Prestado {dinero(suma("PRESTAMO"))} · Liquidado {dinero(suma("LIQUIDACION"))}
+          </span>
+        </th>
+      </tr>
+      {children}
+    </>
+  );
+}
+
+function FilaMovimiento({ m, onLiquidar }: { m: FilaMovimientoPrestamo; onLiquidar: () => void }) {
   const [cancelando, setCancelando] = useState(false);
   const [estado, accion, enviando] = useActionState<EstadoFormPrestamo, FormData>(cancelarMovimientoPrestamoAction.bind(null, m.id), undefined);
   const cancelado = m.estatus === "CANCELADO";
@@ -255,15 +391,30 @@ function FilaMovimiento({ m }: { m: FilaMovimientoPrestamo }) {
         </td>
         <td className={TD}>
           {m.concepto}
+          {m.abonaA && <span className="mt-0.5 block text-xs text-[var(--i-tinta-2)]">Abona a: {m.abonaA}</span>}
           {cancelado && <span className="mt-0.5 block text-xs">Cancelado: {m.motivoCancelacion}</span>}
         </td>
-        <td className={cn(TD, NUM, "font-semibold", cancelado && "line-through")}>{dinero(m.monto)}</td>
+        <td className={cn(TD, NUM)}>
+          <span className={cn("font-semibold", cancelado && "line-through")}>{dinero(m.monto)}</span>
+          {!cancelado && m.pendiente !== null && (
+            <span className={cn("mt-0.5 block text-xs font-bold", m.pendiente === 0 ? "text-[var(--i-ok)]" : "text-[var(--i-tinta-2)]")}>
+              {m.pendiente === 0 ? "Liquidado" : m.pagado ? `Falta ${dinero(m.pendiente)}` : "Por cobrar"}
+            </span>
+          )}
+        </td>
         <td className={cn(TD, "text-[var(--i-tinta-2)]")}>{m.registradoPor}</td>
         <td className={cn(TD, "text-right")}>
           {!cancelado && !cancelando && (
-            <button type="button" onClick={() => setCancelando(true)} className={cn(BOTON_CHICO, ANILLO_FOCO)}>
-              Cancelar
-            </button>
+            <span className="inline-flex justify-end gap-1.5 whitespace-nowrap">
+              {(m.pendiente ?? 0) > 0 && (
+                <button type="button" onClick={onLiquidar} className={cn(BOTON_CHICO, ANILLO_FOCO)}>
+                  Liquidar
+                </button>
+              )}
+              <button type="button" onClick={() => setCancelando(true)} className={cn(BOTON_CHICO, ANILLO_FOCO)}>
+                Cancelar
+              </button>
+            </span>
           )}
         </td>
       </tr>
@@ -425,6 +576,7 @@ function ModalLiquidar({
   paga,
   recibe,
   saldo,
+  prestamo,
   onClose,
 }: {
   opciones: OpcionParte[];
@@ -432,6 +584,7 @@ function ModalLiquidar({
   paga?: string;
   recibe?: string;
   saldo?: number;
+  prestamo?: PrestamoALiquidar;
   onClose: () => void;
 }) {
   const [estado, accion, enviando] = useActionState<EstadoFormPrestamo, FormData>(registrarLiquidacionAction, undefined);
@@ -439,15 +592,25 @@ function ModalLiquidar({
   const nombre = (v?: string) => opciones.find((o) => o.valor === v)?.nombre;
   return (
     <Dialogo
-      titulo="Liquidar saldo"
-      descripcion={saldo !== undefined && paga && recibe ? `${nombre(paga)} le debe ${dinero(saldo)} a ${nombre(recibe)}. Puede ser un pago parcial.` : "Quién le pagó a quién y cuánto."}
+      titulo={prestamo ? "Liquidar préstamo" : "Liquidar saldo"}
+      descripcion={
+        prestamo
+          ? `${prestamo.deudor} le paga a ${prestamo.acreedor} por «${prestamo.concepto}». Faltan ${dinero(prestamo.pendiente)}; puede ser un pago parcial.`
+          : saldo !== undefined && paga && recibe
+            ? `${nombre(paga)} le debe ${dinero(saldo)} a ${nombre(recibe)}. Puede ser un pago parcial.`
+            : "Quién le pagó a quién y cuánto."
+      }
       onClose={onClose}
     >
       <form action={accion} className="mt-6 flex flex-col gap-5">
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <SelectParte id="l-paga" name="paga" opciones={opciones} defaultValue={paga} etiqueta="Paga (quien debía)" />
-          <SelectParte id="l-recibe" name="recibe" opciones={opciones} defaultValue={recibe} etiqueta="Recibe" />
-        </div>
+        {prestamo ? (
+          <input type="hidden" name="prestamoId" value={prestamo.id} />
+        ) : (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <SelectParte id="l-paga" name="paga" opciones={opciones} defaultValue={paga} etiqueta="Paga (quien debía)" />
+            <SelectParte id="l-recibe" name="recibe" opciones={opciones} defaultValue={recibe} etiqueta="Recibe" />
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div>
             <label htmlFor="l-fecha" className={ETIQUETA}>
@@ -459,7 +622,17 @@ function ModalLiquidar({
             <label htmlFor="l-monto" className={ETIQUETA}>
               Monto que se paga
             </label>
-            <input id="l-monto" name="monto" type="number" step="0.01" min="0.01" required defaultValue={saldo} className={CAMPO} />
+            <input
+              id="l-monto"
+              name="monto"
+              type="number"
+              step="0.01"
+              min="0.01"
+              max={prestamo?.pendiente}
+              required
+              defaultValue={prestamo?.pendiente ?? saldo}
+              className={CAMPO}
+            />
           </div>
         </div>
         <fieldset className="flex flex-col gap-3">
