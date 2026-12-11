@@ -67,7 +67,8 @@ export default async function AvanceObraPrivPage({
     obtenerProyecto(usuario, id),
     obtenerCapaPrivadaAvance(usuario, id, semana),
     obtenerResumenContratoAvance(usuario, id, "privado"),
-    puedeAsignarContratista ? contratosDeLaObra(usuario, id) : Promise.resolve([]),
+    // Aquí sí entran los contratos solo privados (para sus conceptos solo privados).
+    puedeAsignarContratista ? contratosDeLaObra(usuario, id, { incluirSoloPrivado: true }) : Promise.resolve([]),
   ]);
   const semanaCerrada = resumenCierre.estatus === "CERRADA";
   const partidasVisibles = semanaCerrada ? filtrarPartidasConMovimiento(partidas) : partidas;

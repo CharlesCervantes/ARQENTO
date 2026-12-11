@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/card";
 import { Table, Thead, Tr, Th, Td } from "@/components/ui/table";
 import { FormNuevoContrato } from "./form-nuevo-contrato";
 import { FormAsignarConcepto } from "./form-asignar-concepto";
+import { ContratoSoloPrivado } from "./contrato-solo-privado";
 import { QuitarConcepto } from "./quitar-concepto";
 import { BarraAvance } from "./barra-avance";
 import { ResumenFinancieroIndicadores } from "./expediente-financiero-contratista";
@@ -67,6 +68,7 @@ export function ContratistasView({
   puedeGestionarRecibos,
   resumenFinancieroPorBeneficiario,
   historialPorBeneficiario,
+  puedeMarcarPrivado = false,
 }: {
   proyectoId: string;
   partidas: Datos["partidas"];
@@ -79,6 +81,8 @@ export function ContratistasView({
   puedeGestionarRecibos: boolean;
   resumenFinancieroPorBeneficiario: Map<string, ResumenFinancieroContratista>;
   historialPorBeneficiario: Map<string, CorteHistorial[]>;
+  // Administrador y Director: contratos «Solo privado» (diciembre 2026).
+  puedeMarcarPrivado?: boolean;
 }) {
   // Un concepto solo puede pertenecer a un contratista (la base de datos ya
   // lo impone con un único índice sobre conceptoId — sección 49.9). Este set
@@ -94,19 +98,22 @@ export function ContratistasView({
   // por partida (optgroup) para que quede claro que lo seleccionable es el
   // concepto, no la partida. La partida de materiales y gastos («OTROS //
   // MATERIALES») nunca se ofrece: no es trabajo de contratistas.
-  const conceptosPorPartida = partidas
-    .filter((partida) => !esPartidaMateriales(partida.nombre))
-    .map((partida) => ({
-      partidaNombre: partida.nombre,
-      conceptos: partida.conceptos
-        .filter((concepto) => !conceptoIdsAsignados.has(concepto.id))
-        .map((concepto) => ({
-          id: concepto.id,
-          etiqueta: etiquetaOpcion(concepto.descripcion, concepto.unidad),
-        })),
-    }))
-    .filter((grupo) => grupo.conceptos.length > 0);
-  const hayConceptosDisponibles = conceptosPorPartida.length > 0;
+  // Un contrato solo privado solo ofrece conceptos solo privados.
+  const conceptosDisponibles = (soloPrivados: boolean) =>
+    partidas
+      .filter((partida) => !esPartidaMateriales(partida.nombre))
+      .map((partida) => ({
+        partidaNombre: partida.nombre,
+        conceptos: partida.conceptos
+          .filter((concepto) => !conceptoIdsAsignados.has(concepto.id) && (!soloPrivados || concepto.soloPrivado))
+          .map((concepto) => ({
+            id: concepto.id,
+            etiqueta: etiquetaOpcion(concepto.descripcion, concepto.unidad),
+          })),
+      }))
+      .filter((grupo) => grupo.conceptos.length > 0);
+  const conceptosPorPartida = conceptosDisponibles(false);
+  const conceptosSoloPrivados = conceptosDisponibles(true);
 
   const grupos = agruparPorBeneficiario(contratos);
 
@@ -155,6 +162,11 @@ export function ContratistasView({
                   <div>
                     <h3 className="text-base font-semibold text-[var(--foreground)]">
                       {grupo.nombre}
+                      {grupo.contratos.every((c) => c.soloPrivado) && (
+                        <span className="ml-2 rounded-full bg-orange-50 px-2 py-0.5 align-middle text-[11px] font-medium text-orange-800">
+                          Solo privado
+                        </span>
+                      )}
                     </h3>
                     {unSoloContrato && etiquetaContrato(primerContrato) && (
                       <p className="mt-0.5 text-xs text-[var(--muted)]">
@@ -202,6 +214,14 @@ export function ContratistasView({
                               {etiquetaContrato(contrato)}
                             </p>
                           )}
+                          <div className="mb-2">
+                            <ContratoSoloPrivado
+                              proyectoId={proyectoId}
+                              contratoId={contrato.id}
+                              soloPrivado={contrato.soloPrivado}
+                              puedeMarcar={puedeMarcarPrivado}
+                            />
+                          </div>
                           {contrato.conceptos.length > 0 ? (
                             <Table>
                               <Thead>
@@ -279,7 +299,7 @@ export function ContratistasView({
                             </p>
                           )}
 
-                          {puedeAsignar && hayConceptosDisponibles && (
+                          {puedeAsignar && (contrato.soloPrivado ? conceptosSoloPrivados : conceptosPorPartida).length > 0 && (
                             <details className="mt-3">
                               <summary className="inline-flex w-fit cursor-pointer list-none items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-sm font-medium text-[var(--foreground)] transition-colors duration-150 ease-out select-none hover:bg-black/[0.03] [&::-webkit-details-marker]:hidden">
                                 + Asignar concepto
@@ -288,7 +308,7 @@ export function ContratistasView({
                                 <FormAsignarConcepto
                                   contratoId={contrato.id}
                                   proyectoId={proyectoId}
-                                  conceptosPorPartida={conceptosPorPartida}
+                                  conceptosPorPartida={contrato.soloPrivado ? conceptosSoloPrivados : conceptosPorPartida}
                                 />
                               </div>
                             </details>
@@ -310,7 +330,7 @@ export function ContratistasView({
             + Agregar contratista
           </summary>
           <Card className="enter mt-3 p-4">
-            <FormNuevoContrato proyectoId={proyectoId} contratistas={contratistasDisponibles} />
+            <FormNuevoContrato proyectoId={proyectoId} contratistas={contratistasDisponibles} puedeMarcarPrivado={puedeMarcarPrivado} />
           </Card>
         </details>
       )}

@@ -249,11 +249,19 @@ export async function obtenerResumenCierreSemana(
     obtenerLineasAvanceAprobado(db, proyectoId, semanaId),
     db.corteSemanal.findMany({
       where: { proyectoId, semanaId },
-      include: { beneficiarioProyecto: { include: { beneficiario: { select: { nombre: true } } } } },
+      include: {
+        beneficiarioProyecto: { include: { beneficiario: { select: { nombre: true } }, contratos: { select: { soloPrivado: true } } } },
+      },
     }),
   ]);
 
   const lineas = "soloPrivado" in filtroConcepto ? lineasTodas.filter((l) => !l.soloPrivado) : lineasTodas;
+  // Sin permiso privado tampoco se ve el corte de un contratista que en esta
+  // obra solo tiene contratos solo privados.
+  const cortesVisibles =
+    "soloPrivado" in filtroConcepto
+      ? cortes.filter((c) => !(c.beneficiarioProyecto.contratos.length > 0 && c.beneficiarioProyecto.contratos.every((k) => k.soloPrivado)))
+      : cortes;
   const conceptosSinContratistaMap = new Map<string, string>();
   const beneficiariosInvolucrados = new Set<string>();
   let montoManoDeObraAprobado = 0;
@@ -311,7 +319,7 @@ export async function obtenerResumenCierreSemana(
     })),
     contratistasSemana,
     puedeCerrar: motivoBloqueo === null && pendientes === 0 && conceptosSinContratistaMap.size === 0,
-    cortes: cortes.map((c) => ({
+    cortes: cortesVisibles.map((c) => ({
       beneficiarioProyectoId: c.beneficiarioProyectoId,
       nombreContratista: c.beneficiarioProyecto.beneficiario.nombre,
       montoNeto: Number(c.montoNeto),

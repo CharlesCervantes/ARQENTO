@@ -640,7 +640,8 @@ function FilaConcepto({
                   ? { id: concepto.contratoPropuesto.id, nombre: concepto.contratoPropuesto.beneficiarioProyecto.beneficiario.nombre }
                   : null
               }
-              opciones={contrato.contratosObra}
+              // Un contrato solo privado solo se ofrece a conceptos solo privados.
+              opciones={concepto.soloPrivado ? contrato.contratosObra : contrato.contratosObra.filter((o) => !o.soloPrivado)}
               editable={contrato.puedeAsignarContratista && precioContratista !== null && !esMateriales}
             />
           )

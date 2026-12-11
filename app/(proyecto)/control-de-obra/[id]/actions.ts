@@ -7,6 +7,7 @@ import {
   crearPartida,
   crearConcepto,
   crearContratoContratista,
+  marcarContratoSoloPrivado,
   asignarConcepto,
   quitarConceptoAsignado,
   editarConceptoEstructural,
@@ -298,11 +299,30 @@ export async function crearContratoAction(
       numeroContrato: opcional(formData.get("numeroContrato")),
       descripcion: opcional(formData.get("descripcion")),
       fecha: opcional(formData.get("fecha")),
+      soloPrivado: formData.get("soloPrivado") === "on",
     });
   } catch (error) {
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/control-de-obra/${proyectoId}/ejecucion/contratistas`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
+  return undefined;
+}
+
+// «Solo privado» de un contrato (Administrador y Director).
+export async function marcarContratoSoloPrivadoAction(
+  proyectoId: string,
+  contratoId: string,
+  soloPrivado: boolean,
+  _state: FormState,
+  _formData: FormData
+): Promise<FormState> {
+  const usuario = await requireSession();
+  try {
+    await marcarContratoSoloPrivado(usuario, contratoId, soloPrivado);
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
   return undefined;
 }
 

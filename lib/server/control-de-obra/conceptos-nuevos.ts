@@ -62,15 +62,30 @@ export async function crearPartidaSupervisor(usuario: UsuarioSesion, proyectoId:
 // vigentes al aprobar); al rechazarse se quita.
 // ---------------------------------------------------------------------------
 
-export type OpcionContrato = { id: string; etiqueta: string };
+export type OpcionContrato = { id: string; etiqueta: string; soloPrivado: boolean };
 
-/** Contratos de la obra para elegir contratista (contratistas activos en ella). */
-export async function contratosDeLaObra(usuario: UsuarioSesion, proyectoId: string): Promise<OpcionContrato[]> {
+/**
+ * Contratos de la obra para elegir contratista (contratistas activos en ella).
+ * Los solo privados solo se incluyen si se piden (Avance de obra Priv., con
+ * permiso privado); Avance de obra general nunca los muestra.
+ */
+export async function contratosDeLaObra(
+  usuario: UsuarioSesion,
+  proyectoId: string,
+  { incluirSoloPrivado = false }: { incluirSoloPrivado?: boolean } = {}
+): Promise<OpcionContrato[]> {
   await obtenerProyecto(usuario, proyectoId);
+  const conPrivados = incluirSoloPrivado && puedeVerContratoGeneralPrivado(usuario);
   const contratos = await db.contratoContratista.findMany({
-    where: { beneficiarioProyecto: { proyectoId, activo: true } },
+    where: { beneficiarioProyecto: { proyectoId, activo: true }, ...(conPrivados ? {} : { soloPrivado: false }) },
     orderBy: { createdAt: "asc" },
-    select: { id: true, numeroContrato: true, descripcion: true, beneficiarioProyecto: { select: { beneficiarioId: true, beneficiario: { select: { nombre: true } } } } },
+    select: {
+      id: true,
+      numeroContrato: true,
+      descripcion: true,
+      soloPrivado: true,
+      beneficiarioProyecto: { select: { beneficiarioId: true, beneficiario: { select: { nombre: true } } } },
+    },
   });
   const porContratista = new Map<string, number>();
   for (const c of contratos) porContratista.set(c.beneficiarioProyecto.beneficiarioId, (porContratista.get(c.beneficiarioProyecto.beneficiarioId) ?? 0) + 1);
@@ -79,7 +94,8 @@ export async function contratosDeLaObra(usuario: UsuarioSesion, proyectoId: stri
       const nombre = c.beneficiarioProyecto.beneficiario.nombre;
       // Con más de un contrato del mismo contratista en la obra, se distingue cuál.
       const varios = (porContratista.get(c.beneficiarioProyecto.beneficiarioId) ?? 0) > 1;
-      return { id: c.id, etiqueta: varios ? `${nombre} · ${c.numeroContrato ?? c.descripcion ?? "contrato"}` : nombre };
+      const etiqueta = varios ? `${nombre} · ${c.numeroContrato ?? c.descripcion ?? "contrato"}` : nombre;
+      return { id: c.id, etiqueta: c.soloPrivado ? `${etiqueta} (solo privado)` : etiqueta, soloPrivado: c.soloPrivado };
     })
     .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es"));
 }
@@ -94,9 +110,11 @@ async function validarContratoPropuesto(
 ) {
   const contrato = await cliente.contratoContratista.findFirst({
     where: { id: contratoId, beneficiarioProyecto: { proyectoId, activo: true } },
-    select: { id: true },
+    select: { id: true, soloPrivado: true },
   });
-  if (!contrato) throw new ValidacionError("Ese contratista no tiene contrato en esta obra.");
+  // Un contrato solo privado no existe para el concepto nuevo del Supervisor
+  // (siempre es del contrato general).
+  if (!contrato || contrato.soloPrivado) throw new ValidacionError("Ese contratista no tiene contrato en esta obra.");
   if (esPartidaMateriales(concepto.partidaNombre)) {
     throw new ValidacionError(`La partida ${concepto.partidaNombre} es de materiales y gastos; sus conceptos no se asignan a contratistas.`);
   }
