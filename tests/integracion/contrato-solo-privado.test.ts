@@ -14,6 +14,7 @@ import {
 } from "@/lib/server/control-de-obra/estructura-contractual";
 import { contratosDeLaObra, crearConceptoSupervisor } from "@/lib/server/control-de-obra/conceptos-nuevos";
 import { obtenerResumenCierreSemana } from "@/lib/server/control-de-obra/cierre-semana";
+import { cambiarEstatusAprobacionAvance, guardarAvanceSemanal } from "@/lib/server/control-de-obra/avance";
 import { EMPRESA, PROYECTO, SEMANA, admin, baseLimpiaConDatos, supervisor } from "./apoyo/base";
 
 const NORMAL = "concepto-normal";
@@ -107,5 +108,32 @@ describe("Contrato solo privado", () => {
     });
     assert.deepEqual((await obtenerResumenCierreSemana(admin, PROYECTO, SEMANA)).cortes.map((c) => c.nombreContratista), ["Iris ficticia"]);
     assert.deepEqual((await obtenerResumenCierreSemana(supervisor, PROYECTO, SEMANA)).cortes, []);
+  });
+  test("resumen de la semana en Avance de obra general: sin el contratista solo privado, aun para el Administrador", async () => {
+    const privado = await nuevoContrato(admin, "Iris ficticia", true);
+    await asignarConcepto(admin, privado.id, { conceptoId: PRIVADO });
+    const normal = await nuevoContrato(admin, "Yesero ficticio");
+    await asignarConcepto(admin, normal.id, { conceptoId: NORMAL });
+    await guardarAvanceSemanal(admin, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: NORMAL, cantidadEjecutada: 2 }, { conceptoId: PRIVADO, cantidadEjecutada: 1 }] });
+    await cambiarEstatusAprobacionAvance(admin, NORMAL, SEMANA, "APROBADO");
+    await cambiarEstatusAprobacionAvance(admin, PRIVADO, SEMANA, "APROBADO");
+    const general = await obtenerResumenCierreSemana(admin, PROYECTO, SEMANA, { vistaGeneral: true });
+    assert.deepEqual(general.contratistasSemana.map((c) => c.nombre), ["Yesero ficticio"]);
+    assert.equal(general.montoManoDeObraAprobado, 200);
+    assert.equal(general.conceptosConAvance, 1);
+    assert.equal(general.avancesAprobados, 1);
+    assert.equal(general.contratistasInvolucrados, 1);
+    assert.ok(!JSON.stringify(general).includes("Iris"));
+    const priv = await obtenerResumenCierreSemana(admin, PROYECTO, SEMANA);
+    assert.deepEqual(priv.contratistasSemana.map((c) => c.nombre).sort(), ["Iris ficticia", "Yesero ficticio"]);
+    assert.equal(priv.montoManoDeObraAprobado, 700);
+  });
+
+  test("vista general: lo solo privado que impide cerrar se sigue avisando", async () => {
+    await guardarAvanceSemanal(admin, PROYECTO, { semanaId: SEMANA, filas: [{ conceptoId: PRIVADO, cantidadEjecutada: 1 }] });
+    await cambiarEstatusAprobacionAvance(admin, PRIVADO, SEMANA, "APROBADO");
+    const general = await obtenerResumenCierreSemana(admin, PROYECTO, SEMANA, { vistaGeneral: true });
+    assert.ok(general.conceptosSinContratista.some((c) => c.id === PRIVADO));
+    assert.equal(general.puedeCerrar, false);
   });
 });

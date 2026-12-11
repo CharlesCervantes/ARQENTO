@@ -174,6 +174,12 @@ concepto solo privado, pero el contratista aparecía en Avance de obra general.
   privados.
 - **Contratistas y resumen del cierre de semana:** solo lo ve quien tiene
   permiso privado. El Supervisor no ve su tarjeta ni su corte.
+- **Resumen de la semana en Avance de obra (general) y en Cliente:** no
+  muestra contratistas, montos ni conteos de conceptos solo privados, ni
+  siquiera al Administrador. Ese desglose solo sale en Avance de obra Priv.
+  Si un concepto solo privado impide cerrar la semana (por estar sin
+  contratista o pendiente de aprobar), el aviso sí aparece también en la vista
+  general, para que el botón «Cerrar semana» no falle sin explicación.
 - El contratista sigue en el catálogo de contratistas de la empresa (lista
   «Contratista existente» al dar de alta uno), porque puede tener contratos
   normales en otras obras.

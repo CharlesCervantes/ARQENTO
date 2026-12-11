@@ -216,7 +216,12 @@ export type ResumenCierreSemana = {
 export async function obtenerResumenCierreSemana(
   usuario: UsuarioSesion,
   proyectoId: string,
-  semanaId: string
+  semanaId: string,
+  // Vista general (Avance de obra, Cliente) — diciembre 2026: con permiso
+  // privado, tampoco muestra contratistas ni montos de conceptos solo
+  // privados; lo que impide cerrar (pendientes, sin contratista) sí se sigue
+  // avisando completo. Avance de obra Priv. lo muestra todo.
+  { vistaGeneral = false }: { vistaGeneral?: boolean } = {}
 ): Promise<ResumenCierreSemana> {
   await obtenerProyecto(usuario, proyectoId);
   // Resumen que ve quien no tiene permiso privado (Supervisor incluido): sin
@@ -236,7 +241,7 @@ export async function obtenerResumenCierreSemana(
       },
     }),
     db.avanceConcepto.count({
-      where: { semanaId, cantidadEjecutada: { gt: 0 }, concepto: filtroConcepto },
+      where: { semanaId, cantidadEjecutada: { gt: 0 }, concepto: vistaGeneral ? { ...filtroConcepto, soloPrivado: false } : filtroConcepto },
     }),
     db.avanceConcepto.count({
       where: {
@@ -256,10 +261,12 @@ export async function obtenerResumenCierreSemana(
   ]);
 
   const lineas = "soloPrivado" in filtroConcepto ? lineasTodas.filter((l) => !l.soloPrivado) : lineasTodas;
+  const ocultarPrivado = "soloPrivado" in filtroConcepto || vistaGeneral;
+  const esVisible = (l: { soloPrivado: boolean }) => !ocultarPrivado || !l.soloPrivado;
   // Sin permiso privado tampoco se ve el corte de un contratista que en esta
   // obra solo tiene contratos solo privados.
   const cortesVisibles =
-    "soloPrivado" in filtroConcepto
+    ocultarPrivado
       ? cortes.filter((c) => !(c.beneficiarioProyecto.contratos.length > 0 && c.beneficiarioProyecto.contratos.every((k) => k.soloPrivado)))
       : cortes;
   const conceptosSinContratistaMap = new Map<string, string>();
@@ -277,13 +284,14 @@ export async function obtenerResumenCierreSemana(
       conceptosSinContratistaMap.set(linea.conceptoId, linea.descripcionConcepto);
       continue;
     }
+    if (!esVisible(linea)) continue;
     beneficiariosInvolucrados.add(linea.beneficiarioProyectoId);
     montoManoDeObraAprobado += importeLinea(linea);
     sumar(linea.beneficiarioProyectoId, "aprobado", importeLinea(linea));
   }
   const pendientesLineas = (await obtenerLineasAvanceAprobado(db, proyectoId, semanaId, "PENDIENTE")).filter(
     (l) => !("soloPrivado" in filtroConcepto) || !l.soloPrivado
-  );
+  ).filter(esVisible);
   for (const linea of pendientesLineas) {
     if (linea.beneficiarioProyectoId && linea.precioUnitarioContratista !== null) sumar(linea.beneficiarioProyectoId, "porAprobar", importeLinea(linea));
   }
@@ -309,7 +317,7 @@ export async function obtenerResumenCierreSemana(
     historicoImportado: cierre?.historicoImportado ?? false,
     motivoBloqueo,
     conceptosConAvance,
-    avancesAprobados: lineas.length,
+    avancesAprobados: lineas.filter(esVisible).length,
     pendientesPorAprobar: pendientes,
     contratistasInvolucrados: beneficiariosInvolucrados.size,
     montoManoDeObraAprobado,
