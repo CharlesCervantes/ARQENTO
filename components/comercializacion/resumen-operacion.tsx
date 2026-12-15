@@ -447,6 +447,8 @@ export function ResumenOperacion(d: DatosResumen) {
           <h2 className="text-lg font-semibold">Materiales</h2>
           <span className="text-sm text-[var(--muted)]">
             {doc.partidas.length} {doc.partidas.length === 1 ? "partida" : "partidas"} · copia emitida
+            {/* Lista de precio (dic-2026); las anteriores no guardaron nombre. */}
+            {c.listaPrecioNombre && <> · Lista «{c.listaPrecioNombre}»</>}
           </span>
         </div>
         <TablaMateriales partidas={doc.partidas.slice(0, VISTA_PREVIA)} porPartida={doc.impuestoVenta === null} />

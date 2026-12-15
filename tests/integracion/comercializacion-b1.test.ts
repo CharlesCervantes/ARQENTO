@@ -164,6 +164,8 @@ describe("Vendedor", () => {
       "codigo",
       "descripcion",
       "id",
+      "precioLista2",
+      "precioLista3",
       "precioVenta",
       "unidad",
     ]);

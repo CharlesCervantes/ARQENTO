@@ -13,6 +13,7 @@ import {
   type EntradaHistorialProducto,
 } from "@/lib/server/comercializacion/productos";
 import { cambiarMarcaVendedorComercial } from "@/lib/server/comercializacion/vendedores";
+import { guardarNombresListasPrecio } from "@/lib/server/comercializacion/listas-precio";
 import { crearClienteComercial, crearObraComercial } from "@/lib/server/comercializacion/clientes";
 import {
   ConflictoEdicionError,
@@ -60,8 +61,22 @@ function datosDeFormulario(formData: FormData) {
     descripcion: leer("descripcion"),
     unidad: leer("unidad"),
     precioVenta: leer("precioVenta"),
+    precioLista2: leer("precioLista2"),
+    precioLista3: leer("precioLista3"),
     costoReferencia: leer("costoReferencia"),
   };
+}
+
+/** Renombrar las tres listas de precio (solo administración; el servicio valida). */
+export async function guardarNombresListasAction(nombres: { 1: string; 2: string; 3: string }): Promise<{ error?: string }> {
+  const usuario = await requireSession();
+  try {
+    await guardarNombresListasPrecio(usuario, nombres);
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidatePath("/comercializacion", "layout");
+  return {};
 }
 
 export async function crearProductoAction(_state: ProductoFormState, formData: FormData): Promise<ProductoFormState> {

@@ -35,6 +35,7 @@ import {
   guardarCotizacionAction,
 } from "@/app/(app)/comercializacion/actions";
 import { coincideBusqueda } from "./productos-comun";
+import { nombreLista, precioEnLista, type ListaPrecio, type PosicionLista } from "@/lib/comercializacion/listas-precio";
 
 // Formulario único de cotización (nueva y borrador existente) — §5.2. Los
 // importes que se ven aquí son una VISTA PREVIA con las mismas funciones
@@ -64,6 +65,9 @@ type Linea = {
   precioAjustado: boolean;
   cantidad: string; // texto editable
   productoActivo: boolean;
+  // Tras cambiar de lista: el producto no tiene precio en la lista elegida (o
+  // no está en el catálogo activo). El servidor rechaza guardar así.
+  sinPrecioLista: boolean;
 };
 
 let contador = 0;
@@ -80,6 +84,7 @@ export function FormularioCotizacion({
   obrasIniciales,
   vendedores,
   productos,
+  listas,
   hoy,
   cotizacion,
   accionesEncabezado,
@@ -90,6 +95,7 @@ export function FormularioCotizacion({
   obrasIniciales: OpcionObra[];
   vendedores: OpcionVendedor[];
   productos: ProductoParaVenta[];
+  listas: ListaPrecio[];
   hoy: string;
   cotizacion?: CotizacionDetalle;
   /** Rediseño: «Más acciones» del borrador (administración). */
@@ -129,8 +135,30 @@ export function FormularioCotizacion({
       precioAjustado: p.precioAjustado,
       cantidad: formatearCantidad(p.cantidad).replace(/,/g, ""),
       productoActivo: p.productoActivo,
+      sinPrecioLista: false,
     }))
   );
+  // Lista de precio de la cotización (dic-2026). La elige también el
+  // vendedor; el servidor toma el precio del catálogo de esa lista.
+  const listaGuardada: PosicionLista = cotizacion?.listaPrecio ?? 1;
+  const [lista, setLista] = useState<PosicionLista>(listaGuardada);
+  const nombreDeLista = (p: number) => (p === listaGuardada && cotizacion?.listaPrecioNombre ? cotizacion.listaPrecioNombre : nombreLista(listas, p));
+
+  // Cambiar de lista: cada partida toma el precio de la nueva lista, salvo un
+  // precio ajustado por administración (se conserva; solo cambia su base).
+  function cambiarLista(nueva: PosicionLista) {
+    setLista(nueva);
+    const porId = new Map(productos.map((p) => [p.id, p]));
+    setLineas((ls) =>
+      ls.map((l) => {
+        const prod = porId.get(l.productoId);
+        const precio = prod ? precioEnLista(prod, nueva) : null;
+        if (!precio) return { ...l, sinPrecioLista: true };
+        const ajustadoAMano = l.precioAjustado || (esAdmin && normalizarImporte(l.precioUnitario, { permitirCero: false }) !== l.precioBase);
+        return { ...l, precioBase: precio, precioUnitario: ajustadoAMano ? l.precioUnitario : precio, sinPrecioLista: false };
+      })
+    );
+  }
   const [claveCreacion] = useState(claveCreacionNueva);
   const [error, setError] = useState<string | null>(null);
   const [conflicto, setConflicto] = useState(false);
@@ -176,6 +204,8 @@ export function FormularioCotizacion({
   const cambiaImpuesto = Boolean(cotizacion) && impuesto !== null && impuesto !== modoGuardado;
 
   function agregarProducto(p: ProductoParaVenta) {
+    const precio = precioEnLista(p, lista);
+    if (!precio) return; // el buscador no ofrece productos sin precio en la lista
     setLineas((ls) => [
       ...ls,
       {
@@ -187,12 +217,13 @@ export function FormularioCotizacion({
         unidad: p.unidad,
         tratamientoImpuesto: null,
         tasaIva: null,
-        precioBase: p.precioVenta,
-        precioUnitario: p.precioVenta,
+        precioBase: precio,
+        precioUnitario: precio,
         precioGuardado: null,
         precioAjustado: false,
         cantidad: "1",
         productoActivo: true,
+        sinPrecioLista: false,
       },
     ]);
   }
@@ -216,6 +247,7 @@ export function FormularioCotizacion({
       // Sin opción elegida (cotización anterior o pendiente) no se envía: el
       // servidor conserva el impuesto guardado.
       ...(impuesto ? { impuestoVenta: impuesto } : {}),
+      listaPrecio: lista,
       partidas: lineas.map((l) => ({
         id: l.id,
         productoId: l.productoId,
@@ -363,12 +395,37 @@ export function FormularioCotizacion({
         <div>
           <h2 className="text-base font-semibold text-[var(--foreground)]">Materiales</h2>
           <p className="text-xs text-[var(--muted)]">
-            Precios de venta sin IVA del catálogo; el IVA se elige abajo para toda la cotización.{" "}
+            Precios de venta sin IVA del catálogo en la lista elegida; el IVA se elige abajo para toda la cotización.{" "}
             {esAdmin ? "Como administración puedes ajustar el precio de esta cotización; el catálogo no cambia." : "El precio lo autoriza administración."}
           </p>
         </div>
 
-        <BuscadorProductos productos={productos} onAgregar={agregarProducto} />
+        <fieldset data-lista-precio>
+          <legend className="mb-2 text-sm font-medium text-[var(--foreground)]">Lista de precio</legend>
+          <div className="flex flex-wrap gap-2">
+            {listas.map((l) => {
+              const activa = lista === l.posicion;
+              return (
+                <label
+                  key={l.posicion}
+                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)] ${
+                    activa ? "border-[var(--foreground)] bg-[var(--foreground)] text-white" : "border-[var(--border)] bg-[var(--surface)] hover:border-black/25"
+                  }`}
+                >
+                  <input type="radio" name="listaPrecio" value={l.posicion} checked={activa} onChange={() => cambiarLista(l.posicion)} className="sr-only" />
+                  {nombreDeLista(l.posicion)}
+                </label>
+              );
+            })}
+          </div>
+          {lista !== listaGuardada && cotizacion && (
+            <p className="mt-2 text-xs text-[var(--muted)]">
+              Al guardar, los materiales toman el precio de «{nombreDeLista(lista)}»{esAdmin ? "; los precios que ajustaste a mano se conservan" : ""}.
+            </p>
+          )}
+        </fieldset>
+
+        <BuscadorProductos productos={productos} lista={lista} nombreLista={nombreDeLista(lista)} onAgregar={agregarProducto} />
 
         {lineas.length === 0 ? (
           <p className="text-sm text-[var(--muted)]">Todavía no hay materiales. Búscalos por código o descripción.</p>
@@ -397,6 +454,9 @@ export function FormularioCotizacion({
                         <div className="font-medium text-[var(--foreground)]">{l.codigo}</div>
                         <div className="text-xs text-[var(--muted)]">{l.descripcion}</div>
                         {!l.productoActivo && <div className="text-xs text-amber-700">Producto inactivo en catálogo (se conserva en este borrador)</div>}
+                        {l.sinPrecioLista && (
+                          <div className="text-xs font-medium text-red-700">Sin precio en «{nombreDeLista(lista)}»: quítalo o elige otra lista.</div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-2">
@@ -645,7 +705,17 @@ function FilaTotal({ etiqueta, valor, fuerte, tenue }: { etiqueta: string; valor
   );
 }
 
-function BuscadorProductos({ productos, onAgregar }: { productos: ProductoParaVenta[]; onAgregar: (p: ProductoParaVenta) => void }) {
+function BuscadorProductos({
+  productos,
+  lista,
+  nombreLista,
+  onAgregar,
+}: {
+  productos: ProductoParaVenta[];
+  lista: PosicionLista;
+  nombreLista: string;
+  onAgregar: (p: ProductoParaVenta) => void;
+}) {
   const [busqueda, setBusqueda] = useState("");
   const resultados = busqueda.trim() ? productos.filter((p) => coincideBusqueda(p, busqueda)).slice(0, 8) : [];
   return (
@@ -663,24 +733,29 @@ function BuscadorProductos({ productos, onAgregar }: { productos: ProductoParaVe
           {resultados.length === 0 ? (
             <p className="px-3.5 py-2.5 text-sm text-[var(--muted)]">Sin coincidencias entre los productos activos.</p>
           ) : (
-            resultados.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  onAgregar(p);
-                  setBusqueda("");
-                }}
-                className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-sm hover:bg-black/[0.03]"
-              >
-                <span>
-                  <span className="font-medium">{p.codigo}</span> <span className="text-[var(--muted)]">{p.descripcion}</span>
-                </span>
-                <span className="shrink-0 tabular-nums text-[var(--muted)]">
-                  {formatearImporte(p.precioVenta)} / {p.unidad}
-                </span>
-              </button>
-            ))
+            resultados.map((p) => {
+              // Sin precio en la lista elegida: se muestra, pero no se puede agregar.
+              const precio = precioEnLista(p, lista);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  disabled={!precio}
+                  onClick={() => {
+                    onAgregar(p);
+                    setBusqueda("");
+                  }}
+                  className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-sm hover:bg-black/[0.03] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
+                >
+                  <span>
+                    <span className="font-medium">{p.codigo}</span> <span className="text-[var(--muted)]">{p.descripcion}</span>
+                  </span>
+                  <span className="shrink-0 tabular-nums text-[var(--muted)]">
+                    {precio ? `${formatearImporte(precio)} / ${p.unidad}` : `Sin precio en «${nombreLista}»`}
+                  </span>
+                </button>
+              );
+            })
           )}
         </div>
       )}

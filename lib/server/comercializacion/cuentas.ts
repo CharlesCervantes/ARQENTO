@@ -692,18 +692,24 @@ export async function obtenerComprobanteMovimiento(usuario: UsuarioSesion, movim
 // Indicadores (solo administración)
 // ---------------------------------------------------------------------------
 
-export type ResumenSaldos = { saldo: string; vencido: string; sinCondiciones: number };
+// total/aplicado/cuentas: para los indicadores de la pantalla principal
+// (importe original de las cuentas, lo ya aplicado y cuántas son).
+export type ResumenSaldos = { saldo: string; vencido: string; sinCondiciones: number; total: string; aplicado: string; cuentas: number };
 
 function sumarEstados(estados: EstadoCuenta[]): ResumenSaldos {
   let saldo = BigInt(0);
   let vencido = BigInt(0);
+  let total = BigInt(0);
+  let aplicado = BigInt(0);
   let sin = 0;
   for (const e of estados) {
     saldo += aCentavos(e.saldo);
     vencido += aCentavos(e.vencido);
+    total += aCentavos(e.total);
+    aplicado += aCentavos(e.aplicado);
     if (e.situacion === "SIN_CALENDARIO") sin++;
   }
-  return { saldo: deCentavos(saldo), vencido: deCentavos(vencido), sinCondiciones: sin };
+  return { saldo: deCentavos(saldo), vencido: deCentavos(vencido), sinCondiciones: sin, total: deCentavos(total), aplicado: deCentavos(aplicado), cuentas: estados.length };
 }
 
 /** Por cobrar (cuenta de la OV) y por pagar (compras confirmadas vigentes de la OV). */
@@ -748,7 +754,7 @@ export async function indicadoresCuentasEmpresa(usuario: UsuarioSesion): Promise
 export async function estadoCobroDeOrdenes(
   usuario: UsuarioSesion,
   ordenIds: string[]
-): Promise<Map<string, Pick<EstadoCuenta, "liquidacion" | "situacion" | "saldo" | "vencido">>> {
+): Promise<Map<string, Pick<EstadoCuenta, "liquidacion" | "situacion" | "saldo" | "vencido" | "total" | "aplicado">>> {
   const empresaId = requerirAdministracionComercial(usuario);
   if (ordenIds.length === 0) return new Map();
   const hoy = await hoyDeEmpresa(db, empresaId);
@@ -756,7 +762,7 @@ export async function estadoCobroDeOrdenes(
   return new Map(
     cuentas.map((c) => {
       const e = estadoDe(c, hoy);
-      return [c.ordenVentaId!, { liquidacion: e.liquidacion, situacion: e.situacion, saldo: e.saldo, vencido: e.vencido }];
+      return [c.ordenVentaId!, { liquidacion: e.liquidacion, situacion: e.situacion, saldo: e.saldo, vencido: e.vencido, total: e.total, aplicado: e.aplicado }];
     })
   );
 }
