@@ -38,7 +38,7 @@ describe("validarDatosProducto", () => {
     const d = validarDatosProducto(valido);
     assert.equal(d.precioVenta, "245.50");
     assert.equal(d.costoReferencia, null);
-    assert.deepEqual(Object.keys(d).sort(), ["codigo", "costoReferencia", "descripcion", "precioVenta", "unidad"]);
+    assert.deepEqual(Object.keys(d).sort(), ["codigo", "costoReferencia", "descripcion", "precioLista2", "precioLista3", "precioVenta", "unidad"]);
   });
   test("IVA por cotización: el producto no captura ni guarda datos fiscales", () => {
     // Un navegador anterior que aún los envíe no los hace llegar a la base.

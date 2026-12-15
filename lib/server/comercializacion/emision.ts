@@ -1,5 +1,6 @@
 import "server-only";
 import * as z from "zod";
+import { esPosicionLista } from "@/lib/comercializacion/listas-precio";
 import { db } from "@/lib/server/db";
 import { Prisma } from "@/lib/generated/prisma/client";
 import type { UsuarioSesion } from "@/lib/server/session";
@@ -257,6 +258,7 @@ export async function duplicarCotizacionVenta(
       vigenciaHasta: true,
       vendedorId: true,
       impuestoVenta: true,
+      listaPrecio: true,
       partidas: {
         orderBy: { orden: "asc" },
         select: {
@@ -311,6 +313,8 @@ export async function duplicarCotizacionVenta(
       observaciones: o.observaciones,
       partidas,
       ...(impuestoVenta ? { impuestoVenta } : {}),
+      // Misma lista de precio que el original (dic-2026).
+      ...(esPosicionLista(o.listaPrecio) ? { listaPrecio: o.listaPrecio } : {}),
     },
     claveCreacion,
     { origenId: o.id, ...(impuestoVenta ? {} : { impuestosOrigen }) }

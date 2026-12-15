@@ -22,6 +22,8 @@ import {
 } from "@/lib/comercializacion/importes";
 import { dateAFecha, fechaADate, hoyNegocio, normalizarFecha } from "@/lib/comercializacion/fechas";
 import { leerDocumentoEmitido, type DocumentoCotizacion } from "@/lib/comercializacion/documento";
+import { esPosicionLista, nombreLista, precioEnLista, type PosicionLista } from "@/lib/comercializacion/listas-precio";
+import { listasPrecioDeEmpresa } from "@/lib/server/comercializacion/listas-precio";
 
 // Cotizaciones de venta en BORRADOR — B2 (noviembre 2026).
 // docs/negocio/comercializacion.md §5.2, §6, §20. Reglas centrales:
@@ -149,6 +151,10 @@ const esquemaCotizacion = z.strictObject(
     // Opción de IVA de toda la venta. Omitida: al crear = «Con IVA»; al
     // editar se conserva la guardada.
     impuestoVenta: z.enum(["CON_IVA", "SIN_IVA"], { error: "Elige «Con IVA» o «Sin IVA»." }).optional(),
+    // Lista de precio (1..3). Omitida: al crear = 1; al editar se conserva.
+    // La elige también el vendedor: el precio lo pone el servidor desde el
+    // catálogo de esa lista, nunca el navegador.
+    listaPrecio: z.union([z.literal(1), z.literal(2), z.literal(3)], { error: "Lista de precio inválida." }).optional(),
   },
   { error: (i) => (i.code === "unrecognized_keys" ? `Campo no permitido: ${i.keys.join(", ")}.` : undefined) }
 );
@@ -165,6 +171,7 @@ type DatosCotizacion = {
   observaciones: string | null;
   partidas: { id: string | null; productoId: string; cantidad: string; precioUnitario: string | null }[];
   impuestoVenta: ImpuestoVenta | undefined;
+  listaPrecio: PosicionLista | undefined;
 };
 
 export function validarDatosCotizacion(datosCrudos: unknown): DatosCotizacion {
@@ -218,6 +225,7 @@ export function validarDatosCotizacion(datosCrudos: unknown): DatosCotizacion {
     observaciones: d.observaciones,
     partidas,
     impuestoVenta: d.impuestoVenta,
+    listaPrecio: d.listaPrecio,
   };
 }
 
@@ -308,6 +316,13 @@ type ImpuestoPartida = { tratamientoImpuesto: TratamientoPartidaVenta; tasaIva: 
  *   solo con `impuestosOrigen` (uso interno de Duplicar); si no, hay que
  *   elegir una de las dos opciones para agregar materiales.
  */
+/**
+ * Lista de precio (dic-2026): una partida nueva toma el precio de la lista de
+ * la cotización; si el producto no tiene precio en esa lista (pendiente), no
+ * se puede agregar. `relistar` (la lista cambió al editar): las partidas
+ * existentes toman el precio vigente del catálogo en la nueva lista; un
+ * precio que administración ajustó se conserva (solo cambia su precio base).
+ */
 async function resolverPartidas(
   tx: Prisma.TransactionClient,
   usuario: UsuarioSesion,
@@ -315,21 +330,43 @@ async function resolverPartidas(
   entrada: DatosCotizacion["partidas"],
   guardadas: PartidaGuardada[],
   modo: ModoImpuestoCotizacion,
+  lista: { posicion: PosicionLista; nombre: string; relistar: boolean },
   impuestosOrigen?: ImpuestoPartida[]
 ): Promise<PartidaResuelta[]> {
   const deOpcion = modo === "CON_IVA" || modo === "SIN_IVA" ? impuestoDePartidaVenta(modo) : null;
   const esAdmin = esAdministradorComercial(usuario);
   const porId = new Map(guardadas.map((p) => [p.id, p]));
   const nuevasIds = [...new Set(entrada.filter((p) => !p.id).map((p) => p.productoId))];
+  const SELECT_CATALOGO = { id: true, codigo: true, descripcion: true, unidad: true, precioVenta: true, precioLista2: true, precioLista3: true } as const;
   // Solo campos de venta del catálogo (nunca costo) y solo productos activos.
   const catalogo = new Map(
     (
       await tx.productoComercial.findMany({
         where: { id: { in: nuevasIds }, empresaId, activo: true },
-        select: { id: true, codigo: true, descripcion: true, unidad: true, precioVenta: true },
+        select: SELECT_CATALOGO,
       })
     ).map((p) => [p.id, p])
   );
+  // Al cambiar de lista, el precio vigente de las partidas ya guardadas (aunque
+  // su producto se haya desactivado después: la partida ya existe).
+  const catalogoGuardadas = lista.relistar
+    ? new Map(
+        (
+          await tx.productoComercial.findMany({
+            where: { id: { in: [...new Set(guardadas.map((g) => g.productoId))] }, empresaId },
+            select: SELECT_CATALOGO,
+          })
+        ).map((p) => [p.id, p])
+      )
+    : null;
+  const precioDeLista = (prod: { codigo: string; precioVenta: Prisma.Decimal; precioLista2: Prisma.Decimal | null; precioLista3: Prisma.Decimal | null }, n: number) => {
+    const precio = precioEnLista(
+      { precioVenta: prod.precioVenta.toFixed(2), precioLista2: prod.precioLista2?.toFixed(2) ?? null, precioLista3: prod.precioLista3?.toFixed(2) ?? null },
+      lista.posicion
+    );
+    if (!precio) throw new ValidacionError(`Partida ${n}: «${prod.codigo}» no tiene precio en la lista «${lista.nombre}» (pendiente). Elige otra lista o pide a administración que lo capture.`);
+    return precio;
+  };
   const ahora = new Date();
 
   return entrada.map((p, orden) => {
@@ -353,6 +390,14 @@ async function resolverPartidas(
       };
       precioVigente = g.precioUnitario.toFixed(2);
       ajusteVigente = { por: g.precioAjustadoPorId, en: g.precioAjustadoEn };
+      if (catalogoGuardadas) {
+        const prod = catalogoGuardadas.get(g.productoId);
+        if (!prod) throw new ValidacionError(`Partida ${n}: el producto ya no existe en el catálogo.`);
+        base.precioBase = precioDeLista(prod, n);
+        // Sin ajuste de administración, el precio sigue a la lista.
+        if (g.precioAjustadoPorId === null) precioVigente = base.precioBase;
+        else if (precioVigente === base.precioBase) ajusteVigente = { por: null, en: null };
+      }
     } else {
       const prod = catalogo.get(p.productoId);
       if (!prod) throw new ValidacionError(`Partida ${n}: el producto no existe o está inactivo.`);
@@ -367,7 +412,7 @@ async function resolverPartidas(
         descripcion: prod.descripcion,
         unidad: prod.unidad,
         ...impuesto,
-        precioBase: prod.precioVenta.toFixed(2),
+        precioBase: precioDeLista(prod, n),
       };
       precioVigente = base.precioBase;
       ajusteVigente = { por: null, en: null };
@@ -445,7 +490,9 @@ export async function crearCotizacionVenta(
       await validarClienteObra(tx, empresaId, datos);
       const vendedorId = await resolverVendedor(tx, usuario, empresaId, datos.vendedorId, null);
       const modo: ModoImpuestoCotizacion = datos.impuestoVenta ?? (opciones.impuestosOrigen ? "PENDIENTE" : "CON_IVA");
-      const partidas = await resolverPartidas(tx, usuario, empresaId, datos.partidas, [], modo, opciones.impuestosOrigen);
+      const posicionLista: PosicionLista = datos.listaPrecio ?? 1;
+      const lista = { posicion: posicionLista, nombre: nombreLista(await listasPrecioDeEmpresa(tx, empresaId), posicionLista), relistar: false };
+      const partidas = await resolverPartidas(tx, usuario, empresaId, datos.partidas, [], modo, lista, opciones.impuestosOrigen);
       const totales = totalesDe(partidas);
 
       // Consecutivo PROPIO de cotizaciones (no consume ultimoFolioOrdenCompra).
@@ -471,6 +518,8 @@ export async function crearCotizacionVenta(
           condiciones: datos.condiciones,
           observaciones: datos.observaciones,
           impuestoVenta: modo,
+          listaPrecio: lista.posicion,
+          listaPrecioNombre: lista.nombre,
           subtotal: totales.subtotal,
           iva: totales.iva,
           total: totales.total,
@@ -514,6 +563,7 @@ export async function crearCotizacionVenta(
           clienteId: datos.clienteId,
           obraId: datos.obraId,
           impuestoVenta: modo,
+          listaPrecio: `${lista.posicion} · ${lista.nombre}`,
           partidas: partidas.map((p) => ({ codigo: p.codigo, cantidad: p.cantidad, precioUnitario: p.precioUnitario, precioBase: p.precioBase })),
           total: totales.total,
         },
@@ -585,7 +635,17 @@ export async function actualizarCotizacionVenta(
     // partida o PENDIENTE). Elegir «Con IVA»/«Sin IVA» rehace el impuesto de
     // todas las partidas; cantidades y precios negociados no cambian.
     const modo: ModoImpuestoCotizacion = datos.impuestoVenta ?? actual.impuestoVenta;
-    const partidas = await resolverPartidas(tx, usuario, empresaId, datos.partidas, actual.partidas, modo);
+    // Lista: sin elección se conserva; si cambia, se vuelven a tomar los
+    // precios de la nueva lista y se copia su nombre vigente.
+    const posicionActual: PosicionLista = esPosicionLista(actual.listaPrecio) ? actual.listaPrecio : 1;
+    const posicionLista: PosicionLista = datos.listaPrecio ?? posicionActual;
+    const relistar = posicionLista !== posicionActual;
+    const lista = {
+      posicion: posicionLista,
+      nombre: relistar || !actual.listaPrecioNombre ? nombreLista(await listasPrecioDeEmpresa(tx, empresaId), posicionLista) : actual.listaPrecioNombre,
+      relistar,
+    };
+    const partidas = await resolverPartidas(tx, usuario, empresaId, datos.partidas, actual.partidas, modo, lista);
     const totales = totalesDe(partidas);
 
     // --- Diferencias para bitácora (y para saber si hay algo que guardar) ---
@@ -599,6 +659,7 @@ export async function actualizarCotizacionVenta(
       condiciones: actual.condiciones,
       observaciones: actual.observaciones,
       impuestoVenta: actual.impuestoVenta,
+      listaPrecio: String(posicionActual),
     };
     const encabezadoDespues: Record<string, string | null> = {
       clienteId: datos.clienteId,
@@ -610,6 +671,7 @@ export async function actualizarCotizacionVenta(
       condiciones: datos.condiciones,
       observaciones: datos.observaciones,
       impuestoVenta: modo,
+      listaPrecio: String(posicionLista),
     };
     const camposCambiados = Object.keys(encabezadoDespues).filter((k) => encabezadoAntes[k] !== encabezadoDespues[k]);
 
@@ -644,6 +706,7 @@ export async function actualizarCotizacionVenta(
           tratamientoImpuesto: p.tratamientoImpuesto,
           tasaIva: p.tasaIva,
           cantidad: p.cantidad,
+          precioBase: p.precioBase,
           precioUnitario: p.precioUnitario,
           precioAjustadoPorId: p.precioAjustadoPorId,
           precioAjustadoEn: p.precioAjustadoEn,
@@ -686,6 +749,8 @@ export async function actualizarCotizacionVenta(
         condiciones: datos.condiciones,
         observaciones: datos.observaciones,
         impuestoVenta: modo,
+        listaPrecio: lista.posicion,
+        listaPrecioNombre: lista.nombre,
         subtotal: totales.subtotal,
         iva: totales.iva,
         total: totales.total,
@@ -760,11 +825,12 @@ export function estaVencida(estatus: EstatusCotizacion, vigenciaHasta: string | 
   return estatus === "EMITIDA" && vigenciaHasta !== null && vigenciaHasta < hoy;
 }
 
-export async function listarCotizacionesVenta(usuario: UsuarioSesion, filtros: FiltrosCotizaciones = {}): Promise<FilaCotizacion[]> {
-  const empresaId = requerirUsoComercial(usuario);
+// Filtros del listado dentro del alcance del usuario. `conEstatus: false`
+// ignora el filtro de estado (conteos por estado de la pantalla principal).
+function whereListado(usuario: UsuarioSesion, empresaId: string, filtros: FiltrosCotizaciones, conEstatus = true): Prisma.CotizacionVentaWhereInput {
   const busqueda = filtros.busqueda?.trim().slice(0, 100);
-  const estatus = ESTATUS.find((e) => e === filtros.estatus);
-  const where: Prisma.CotizacionVentaWhereInput = {
+  const estatus = conEstatus ? ESTATUS.find((e) => e === filtros.estatus) : undefined;
+  return {
     ...alcance(usuario, empresaId),
     ...(filtros.clienteId ? { clienteId: filtros.clienteId } : {}),
     ...(filtros.obraId ? { obraId: filtros.obraId } : {}),
@@ -788,8 +854,21 @@ export async function listarCotizacionesVenta(usuario: UsuarioSesion, filtros: F
         }
       : {}),
   };
+}
+
+/** Operaciones por estado con los mismos filtros (sin el de estado) y el mismo alcance. */
+export async function contarCotizacionesPorEstatus(usuario: UsuarioSesion, filtros: FiltrosCotizaciones = {}): Promise<Record<EstatusCotizacion, number>> {
+  const empresaId = requerirUsoComercial(usuario);
+  const grupos = await db.cotizacionVenta.groupBy({ by: ["estatus"], where: whereListado(usuario, empresaId, filtros, false), _count: { _all: true } });
+  const conteo = Object.fromEntries(ESTATUS.map((e) => [e, 0])) as Record<EstatusCotizacion, number>;
+  for (const g of grupos) conteo[g.estatus] = g._count._all;
+  return conteo;
+}
+
+export async function listarCotizacionesVenta(usuario: UsuarioSesion, filtros: FiltrosCotizaciones = {}): Promise<FilaCotizacion[]> {
+  const empresaId = requerirUsoComercial(usuario);
   const filas = await db.cotizacionVenta.findMany({
-    where,
+    where: whereListado(usuario, empresaId, filtros),
     orderBy: { numeroFolio: "desc" },
     take: 300,
     select: {
@@ -885,6 +964,9 @@ export type CotizacionDetalle = {
   observaciones: string | null;
   // Opción de IVA (null = esquema anterior por partida; ver importes.ts).
   impuestoVenta: ModoImpuestoCotizacion;
+  // Lista de precio (dic-2026). Nombre: copia guardada (null en anteriores).
+  listaPrecio: PosicionLista;
+  listaPrecioNombre: string | null;
   partidas: PartidaDetalle[];
   totales: TotalesCotizacion;
   actualizadoEn: string;
@@ -915,6 +997,8 @@ export async function obtenerCotizacionVenta(usuario: UsuarioSesion, cotizacionI
       condiciones: true,
       observaciones: true,
       impuestoVenta: true,
+      listaPrecio: true,
+      listaPrecioNombre: true,
       updatedAt: true,
       emitidaEn: true,
       documentoEmitido: true,
@@ -982,6 +1066,8 @@ export async function obtenerCotizacionVenta(usuario: UsuarioSesion, cotizacionI
     condiciones: c.condiciones,
     observaciones: c.observaciones,
     impuestoVenta: c.impuestoVenta,
+    listaPrecio: esPosicionLista(c.listaPrecio) ? c.listaPrecio : 1,
+    listaPrecioNombre: c.listaPrecioNombre,
     partidas,
     totales: calcularTotalesCotizacion(partidas),
     actualizadoEn: c.updatedAt.toISOString(),

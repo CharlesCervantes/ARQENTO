@@ -149,6 +149,7 @@ model Empresa {
   documentosEgreso        DocumentoEgreso[]
   capacidadesInteligencia EmpresaCapacidadInteligencia[]
   productosComerciales    ProductoComercial[]
+  listasPrecioComerciales ListaPrecioComercial[]
   clientesComerciales     ClienteComercial[]
   obrasComerciales        ObraComercial[]
   cotizacionesVenta       CotizacionVenta[]
@@ -3337,8 +3338,14 @@ model ProductoComercial {
   unidad      String
 
   // Precio de venta autorizado, sin IVA. Solo Administrador/Director lo
-  // modifican (el vendedor lo consulta, nunca lo edita).
+  // modifican (el vendedor lo consulta, nunca lo edita). Es el precio de la
+  // lista 1 (por omisión «Precio A»), obligatorio.
   precioVenta Decimal @db.Decimal(14, 2)
+  // Listas 2 y 3 (dic-2026; nombres en ListaPrecioComercial). Opcionales:
+  // null = precio pendiente; un producto sin precio en una lista no puede
+  // agregarse a una cotización de esa lista. CHECK > 0 en la migración.
+  precioLista2 Decimal? @db.Decimal(14, 2)
+  precioLista3 Decimal? @db.Decimal(14, 2)
 
   // PRIVADO: costo de referencia opcional (no es costo confirmado de
   // compra). Nunca se selecciona en consultas hechas para un vendedor.
@@ -3369,6 +3376,25 @@ model ProductoComercial {
   @@unique([id, empresaId])
   @@index([empresaId, activo])
   @@map("productos_comerciales")
+}
+
+// Listas de precio de venta (dic-2026): tres por Empresa (posición 1, 2 y 3)
+// con nombre libre («Precio A», «Casa», «Edificio»…). Sin fila = nombre
+// predeterminado (Precio A/B/C). Solo administración las renombra; el
+// historial queda en la bitácora general.
+model ListaPrecioComercial {
+  id        String  @id @default(cuid())
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
+  empresaId String
+
+  posicion Int    @db.SmallInt // 1..3 (CHECK en la migración)
+  nombre   String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([empresaId, posicion])
+  @@map("listas_precio_comerciales")
 }
 
 // ---------------------------------------------------------------------------
@@ -3535,6 +3561,13 @@ model CotizacionVenta {
   cerradaPor   Usuario?  @relation("CotizacionVentaCerrada", fields: [cerradaPorId], references: [id])
   cerradaPorId String?
   motivoCierre String?
+
+  // Lista de precio de la cotización (dic-2026): 1..3, la elige quien cotiza
+  // (vendedor incluido). El precio base de cada partida sale de esa lista.
+  // Las anteriores quedan en 1 (su precio era el único del catálogo). El
+  // nombre es la copia al elegirla; null en las anteriores.
+  listaPrecio       Int     @default(1) @db.SmallInt
+  listaPrecioNombre String?
 
   // B3 — una cotización emitida no se edita; se corrige con "Duplicar", que
   // crea un borrador nuevo (folio nuevo) vinculado a su origen.

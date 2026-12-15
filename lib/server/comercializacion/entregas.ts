@@ -248,6 +248,11 @@ export async function estadoEntregaDeOrdenes(usuario: UsuarioSesion, ordenIds: s
  * suma cantidades de unidades distintas.
  */
 export async function contarOrdenesConEntregaPendiente(usuario: UsuarioSesion): Promise<number> {
+  return (await resumenEntregasEmpresa(usuario)).pendientes;
+}
+
+/** OV vigentes de la Empresa y cuántas tienen material por entregar (solo administración). */
+export async function resumenEntregasEmpresa(usuario: UsuarioSesion): Promise<{ pendientes: number; ordenes: number }> {
   const empresaId = requerirAdministracionComercial(usuario);
   const ordenes = await db.ordenVenta.findMany({
     where: { empresaId, estatus: "VIGENTE" }, // B8B: una OV cancelada no tiene entregas pendientes
@@ -261,9 +266,10 @@ export async function contarOrdenesConEntregaPendiente(usuario: UsuarioSesion): 
       },
     },
   });
-  return ordenes.filter(
+  const pendientes = ordenes.filter(
     (o) => estadoEntrega(o.cotizacion.partidas.map((p) => avancePartida(p.cantidad.toFixed(3), p.partidasEntrega.map((e) => e.cantidad.toFixed(3))))).estado !== "COMPLETA"
   ).length;
+  return { pendientes, ordenes: ordenes.length };
 }
 
 // ---------------------------------------------------------------------------

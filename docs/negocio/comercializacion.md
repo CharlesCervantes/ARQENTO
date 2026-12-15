@@ -112,6 +112,8 @@ Reglas propuestas esenciales:
 - No confundir costo de referencia con costo confirmado de compra. Si falta costo, mostrar resultado incompleto, no asumir costo cero.
 - Servidor valida y calcula totales con decimales adecuados; definir redondeo consistente por partida y documento. No confiar en importes enviados por navegador.
 
+**Listas de precio (confirmado por el usuario, 15 dic 2026):** cada producto tiene hasta tres precios de venta porque no se vende igual para una casa que para un edificio. Las tres listas tienen **nombre libre por empresa** («Precio A/B/C», «Casa», «Edificio»…). El precio de la lista 1 es obligatorio; los de las listas 2 y 3 pueden quedar **pendientes**, y un producto pendiente en una lista no se puede cotizar en ella. Al capturar se pueden calcular las listas 2 y 3 con un porcentaje hacia arriba o hacia abajo sobre la lista 1; el resultado se guarda como precio fijo y editable (el porcentaje no se guarda). **El vendedor sí elige la lista de su cotización** (confirmado); el precio lo pone el servidor desde el catálogo de esa lista, así que P2 se mantiene: el vendedor sigue sin capturar precios. Detalle en §20, «Listas de precio».
+
 **Confirmado P2:** el vendedor no puede modificar precios, descuentos ni importes calculados, ni mantener el catálogo. Solo Administrador puede ajustar el precio al cotizar. Validar en servidor: rechazar alteraciones de precio por API, importación o duplicación; no basta deshabilitar un campo. Conservar precios previamente autorizados por administración al editar otras partes de una cotización; no volver al precio de catálogo silenciosamente.
 
 ## 7. Perfiles y permisos
@@ -1283,6 +1285,29 @@ Solicitado por el usuario: definir condiciones debe ser más fácil y automátic
 - Varias cuotas iguales está disponible también para cobros y gastos (sustituye la limitación de captura manual). En compras, mensualidades de 3, 6, 12, 18 o 24 sin ajustar las sigue generando el servidor.
 - «Por atender» y el resumen abren la captura directamente. Se muestran las condiciones escritas en la cotización como referencia; no se interpretan.
 - Sin cambios en reglas del servidor: permisos, suma exacta, calendario fijo con movimientos, y guardar condiciones no registra dinero. Sin migración.
+
+### Listas de precio y nueva pantalla de Operaciones (15 de diciembre de 2026; rama `feature/comercializacion-listas-precio`, sin desplegar)
+
+Solicitado por el usuario: precios A, B y C por producto con nombre libre, captura sencilla (con opción de porcentaje o de dejar pendientes) y una pantalla principal más clara (propuesta visual aprobada).
+
+**Listas de precio** — migración `20261226090000_comercializacion_listas_precio` (aditiva):
+- `ListaPrecioComercial`: nombre de las listas 1, 2 y 3 por Empresa (1–40 caracteres, sin repetir). Sin registro se usan «Precio A/B/C». Solo administración las renombra desde Productos («Nombres de las listas»); el cambio queda en la bitácora (`ListaPrecioComercial`).
+- `ProductoComercial.precioVenta` es la lista 1 (obligatorio, como antes). Nuevos `precioLista2` y `precioLista3`, opcionales (null = pendiente, CHECK > 0). Los productos existentes quedan con 2 y 3 pendientes. Altas y ediciones registran los tres precios en el historial.
+- Formulario de producto: tres precios con el nombre de cada lista y «Calcular con %» (por ejemplo +10 y −5 sobre la lista 1, redondeo half-up al centavo). Aviso de cuántos productos activos tienen alguna lista pendiente.
+- El vendedor ve los tres precios en Productos (nunca el costo).
+- `CotizacionVenta.listaPrecio` (1–3, por omisión 1) y `listaPrecioNombre` (copia del nombre al elegirla). Las cotizaciones anteriores quedan en la lista 1 sin nombre guardado.
+- Al cotizar, administración y vendedor eligen la lista. Cada partida nueva toma su precio base de esa lista; si el producto está pendiente en ella, el servidor rechaza la partida y el buscador la muestra deshabilitada («Sin precio en …»).
+- Cambiar la lista de un borrador vuelve a tomar del catálogo vigente el precio de las partidas en la nueva lista. Un precio ajustado por administración se conserva (solo cambia su precio base). Si algún producto no tiene precio en la nueva lista, no se guarda nada.
+- Duplicar conserva la lista del original. Cambiar el catálogo o renombrar una lista no altera cotizaciones guardadas ni emitidas. El PDF del cliente no muestra el nombre de la lista (es clasificación interna); el detalle interno sí.
+
+**Pantalla de Operaciones:**
+- Encabezado con la fecha y un resumen del día (cuotas vencidas y OV por entregar).
+- Indicadores (solo administración): Por cobrar y Por pagar con barra de vencido/al corriente, Entregas pendientes con «X de Y OV vigentes entregadas» y la nueva tarjeta «Vendido (OV vigentes)». Vendido es la suma del importe de las cuentas por cobrar vigentes (una por OV) y lo cobrado son sus movimientos aplicados.
+- «Por atender» en cuatro bloques que abren el panel de pendientes: Vencidos, Vencen hoy, Próximos 3 días y Sin condiciones.
+- Atajos por estado con su conteo (mismos filtros y alcance que el listado). Reemplazan el selector de estado.
+- Tabla con iniciales del cliente, barras de avance de Entrega y Cobro (Cobro solo para administración) y una marca roja en las operaciones con cobro vencido. El menú lateral global no cambió (la propuesta lo mostraba, pero es del AppShell y está fuera del módulo).
+
+Verificación: 7 pruebas de integración nuevas (`comercializacion-listas-precio.test.ts`), unitarias del cálculo por porcentaje, pruebas de Comercialización existentes ajustadas a los nuevos campos y recorrido en navegador sobre la base local (1440 y 390 px; administración y vendedor; sin errores de consola).
 
 ## 21. Inventario del alcance pendiente (17 de noviembre de 2026; actualizado con B7, B8A y B8B)
 

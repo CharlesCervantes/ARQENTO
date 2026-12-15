@@ -127,7 +127,7 @@ describe("Catálogo sin datos fiscales", () => {
     assert.equal(p.tratamientoImpuesto, null);
     assert.equal(p.tasaIva, null);
     const venta = (await listarProductosParaVenta(vendedor)).find((x) => x.id === PIEZA)!;
-    assert.deepEqual(Object.keys(venta).sort(), ["codigo", "descripcion", "id", "precioVenta", "unidad"]);
+    assert.deepEqual(Object.keys(venta).sort(), ["codigo", "descripcion", "id", "precioLista2", "precioLista3", "precioVenta", "unidad"]);
   });
 });
 

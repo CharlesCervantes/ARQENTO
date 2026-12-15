@@ -4,6 +4,7 @@ import { evaluarAccesoComercial } from "@/lib/server/comercializacion/acceso";
 import { esAdministradorComercial } from "@/lib/server/permisos";
 import { listarClientesYObras } from "@/lib/server/comercializacion/clientes";
 import { listarProductosParaVenta } from "@/lib/server/comercializacion/productos";
+import { obtenerListasPrecio } from "@/lib/server/comercializacion/listas-precio";
 import { listarVendedoresElegibles, obtenerCotizacionVenta } from "@/lib/server/comercializacion/cotizaciones";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
 import { hoyNegocio } from "@/lib/comercializacion/fechas";
@@ -86,10 +87,11 @@ export default async function CotizacionPage(props: PageProps<"/comercializacion
     );
   }
 
-  const [{ clientes, obras }, productos, vendedores] = await Promise.all([
+  const [{ clientes, obras }, productos, vendedores, listas] = await Promise.all([
     listarClientesYObras(usuario),
     listarProductosParaVenta(usuario),
     listarVendedoresElegibles(usuario),
+    obtenerListasPrecio(usuario),
   ]);
   // El vendedor guardado puede ya no ser elegible (p. ej. perdió la función):
   // se conserva como opción para no reasignarlo en silencio.
@@ -114,6 +116,7 @@ export default async function CotizacionPage(props: PageProps<"/comercializacion
         obrasIniciales={obras}
         vendedores={opcionesVendedor}
         productos={productos}
+        listas={listas}
         hoy={hoy}
         cotizacion={cotizacion}
         accionesEncabezado={esAdmin && cotizacion.estatus === "BORRADOR" ? <AccionesBorrador cotizacionId={cotizacion.id} folio={cotizacion.folio} /> : null}

@@ -37,7 +37,10 @@ export type ProductoParaVenta = {
   codigo: string;
   descripcion: string;
   unidad: string;
-  precioVenta: string; // canónico "1234.50", sin IVA
+  precioVenta: string; // canónico "1234.50", sin IVA — lista 1
+  // Listas 2 y 3 (dic-2026): null = precio pendiente en esa lista.
+  precioLista2: string | null;
+  precioLista3: string | null;
 };
 
 export type ProductoAdministracion = ProductoParaVenta & {
@@ -52,6 +55,8 @@ const SELECT_VENTA = {
   descripcion: true,
   unidad: true,
   precioVenta: true,
+  precioLista2: true,
+  precioLista3: true,
 } as const satisfies Prisma.ProductoComercialSelect;
 
 const SELECT_ADMINISTRACION = {
@@ -71,6 +76,8 @@ function aVenta(p: Prisma.ProductoComercialGetPayload<{ select: typeof SELECT_VE
     descripcion: p.descripcion,
     unidad: p.unidad,
     precioVenta: dec(p.precioVenta),
+    precioLista2: decONulo(p.precioLista2),
+    precioLista3: decONulo(p.precioLista3),
   };
 }
 
@@ -127,6 +134,8 @@ const esquemaCaptura = z.object({
   descripcion: textoObligatorio("La descripción", 300),
   unidad: textoObligatorio("La unidad", 20),
   precioVenta: z.unknown(),
+  precioLista2: z.unknown().optional(),
+  precioLista3: z.unknown().optional(),
   costoReferencia: z.unknown().optional(),
 });
 
@@ -135,6 +144,8 @@ type DatosProducto = {
   descripcion: string;
   unidad: string;
   precioVenta: string;
+  precioLista2: string | null;
+  precioLista3: string | null;
   costoReferencia: string | null;
 };
 
@@ -146,6 +157,15 @@ export function validarDatosProducto(datosCrudos: unknown): DatosProducto {
   if (!precioVenta) {
     throw new ValidacionError("El precio de venta debe ser un importe mayor que 0 con máximo 2 decimales.");
   }
+  // Listas 2 y 3: vacías = pendiente; si se capturan, mayores que 0.
+  const opcional = (v: unknown, lista: number) => {
+    if (vacio(v)) return null;
+    const precio = normalizarImporte(v, { permitirCero: false });
+    if (!precio) throw new ValidacionError(`El precio de la lista ${lista} debe ser mayor que 0 con máximo 2 decimales, o quedar vacío (pendiente).`);
+    return precio;
+  };
+  const precioLista2 = opcional(d.precioLista2, 2);
+  const precioLista3 = opcional(d.precioLista3, 3);
   let costoReferencia: string | null = null;
   if (!vacio(d.costoReferencia)) {
     costoReferencia = normalizarImporte(d.costoReferencia, { permitirCero: true });
@@ -158,6 +178,8 @@ export function validarDatosProducto(datosCrudos: unknown): DatosProducto {
     descripcion: d.descripcion,
     unidad: d.unidad,
     precioVenta,
+    precioLista2,
+    precioLista3,
     costoReferencia,
   };
 }
@@ -168,6 +190,8 @@ function instantanea(p: {
   descripcion: string;
   unidad: string;
   precioVenta: Prisma.Decimal | string;
+  precioLista2: Prisma.Decimal | string | null;
+  precioLista3: Prisma.Decimal | string | null;
   costoReferencia: Prisma.Decimal | string | null;
 }): Record<string, string | null> {
   const t = (v: Prisma.Decimal | string | null) => (v === null ? null : typeof v === "string" ? v : v.toFixed(2));
@@ -176,6 +200,8 @@ function instantanea(p: {
     descripcion: p.descripcion,
     unidad: p.unidad,
     precioVenta: t(p.precioVenta),
+    precioLista2: t(p.precioLista2),
+    precioLista3: t(p.precioLista3),
     costoReferencia: t(p.costoReferencia),
   };
 }
