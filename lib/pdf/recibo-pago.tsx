@@ -13,86 +13,109 @@ import type { DatosPdfRecibo } from "@/lib/server/control-de-obra/recibos";
 // recibe"/"fecha de recepción" (Contratistas: Control Contractual +
 // Estimaciones, septiembre 2026).
 
+// Formato compacto (diciembre 2026): se imprime en carta y debe salir en una
+// hoja, máximo dos. Letra mínima: 7 pt en la parte legal, 7.5 pt en la
+// descripción de los conceptos y 8 pt en cantidades e importes; no bajar de
+// ahí, deja de ser legible impreso.
+
 const styles = StyleSheet.create({
-  page: { padding: 36, fontSize: 10, fontFamily: "Helvetica", color: "#111827" },
+  page: { paddingTop: 26, paddingBottom: 28, paddingHorizontal: 32, fontSize: 8.5, fontFamily: "Helvetica", color: "#111827" },
   encabezado: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    marginBottom: 20,
-    paddingBottom: 12,
+    marginBottom: 8,
+    paddingBottom: 6,
     borderBottom: "1pt solid #111827",
   },
   identidadEmpresa: { flexDirection: "row", alignItems: "center", gap: 10 },
-  logo: { width: 130, height: 56, objectFit: "contain" },
+  logo: { width: 96, height: 38, objectFit: "contain" },
   razonSocial: { fontSize: 13, fontWeight: 700 },
-  titulo: { fontSize: 11, marginTop: 2, color: "#374151" },
+  titulo: { fontSize: 10, marginTop: 1, color: "#374151" },
   // El identificador PRINCIPAL es "Estimación No. X" (contractual/
   // cronológico) — el folio oficial (REC-000045) es secundario, más pequeño y
   // debajo, para que nunca compitan visualmente (decisión de sesión,
   // septiembre 2026).
-  numeroEstimacion: { fontSize: 13, fontWeight: 700, textAlign: "right" },
-  folio: { fontSize: 8.5, color: "#6b7280", textAlign: "right", marginTop: 1 },
-  fecha: { fontSize: 9, color: "#6b7280", textAlign: "right", marginTop: 2 },
-  filaDatos: { flexDirection: "row", marginBottom: 3 },
-  etiquetaDato: { width: 110, color: "#6b7280" },
-  valorDato: { fontWeight: 700 },
-  seccion: { marginTop: 16 },
+  numeroEstimacion: { fontSize: 12, fontWeight: 700, textAlign: "right" },
+  folio: { fontSize: 8, color: "#6b7280", textAlign: "right", marginTop: 1 },
+  fecha: { fontSize: 8, color: "#6b7280", textAlign: "right", marginTop: 1 },
+  // Datos en dos columnas: obra y contratista | semana y corte.
+  datos: { flexDirection: "row", gap: 16 },
+  datosIzquierda: { flex: 3 },
+  datosDerecha: { flex: 2 },
+  filaDatos: { flexDirection: "row", marginBottom: 2 },
+  etiquetaDato: { width: 62, color: "#6b7280" },
+  valorDato: { flex: 1, fontWeight: 700 },
+  seccion: { marginTop: 8 },
   seccionTitulo: {
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: 700,
     color: "#6b7280",
-    marginBottom: 6,
+    marginBottom: 3,
     textTransform: "uppercase",
   },
-  resumenGrid: { flexDirection: "row", flexWrap: "wrap" },
-  resumenCelda: { width: "33%", marginBottom: 8 },
-  resumenEtiqueta: { fontSize: 8, color: "#6b7280" },
-  resumenValor: { fontSize: 10.5, fontWeight: 700, marginTop: 1 },
+  resumenGrid: { flexDirection: "row", gap: 6 },
+  resumenCelda: { flex: 1 },
+  resumenEtiqueta: { fontSize: 7.5, color: "#6b7280" },
+  resumenValor: { fontSize: 9, fontWeight: 700, marginTop: 1 },
   tablaEncabezado: {
     flexDirection: "row",
     backgroundColor: "#f3f4f6",
-    paddingVertical: 5,
-    paddingHorizontal: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 3,
+    fontSize: 8,
     fontWeight: 700,
   },
   tablaFila: {
     flexDirection: "row",
-    paddingVertical: 5,
-    paddingHorizontal: 4,
+    paddingVertical: 2,
+    paddingHorizontal: 3,
+    fontSize: 8,
     borderBottom: "0.5pt solid #e5e7eb",
   },
-  colDescripcion: { flex: 3 },
-  colUnidad: { flex: 1, textAlign: "center" },
-  colCantidad: { flex: 1, textAlign: "right" },
-  colPU: { flex: 1, textAlign: "right" },
-  colImporte: { flex: 1, textAlign: "right" },
+  // Cantidades e importes con ancho fijo: todo lo que sobra es para la
+  // descripción, que es lo que hace crecer el recibo.
+  colDescripcion: { flex: 1, paddingRight: 6 },
+  descripcion: { fontSize: 7.5, lineHeight: 1.1 },
+  colUnidad: { width: 34, textAlign: "center" },
+  colCantidad: { width: 48, textAlign: "right" },
+  colEstaSemana: { width: 56, textAlign: "right" },
+  colPU: { width: 54, textAlign: "right" },
+  colImporte: { width: 62, textAlign: "right" },
   filaTotal: {
     flexDirection: "row",
     justifyContent: "flex-end",
-    marginTop: 8,
-    paddingTop: 8,
+    marginTop: 4,
+    paddingTop: 4,
     borderTop: "1pt solid #111827",
   },
-  totalEtiqueta: { fontSize: 11, fontWeight: 700, marginRight: 12 },
-  totalValor: { fontSize: 13, fontWeight: 700 },
+  totalEtiqueta: { fontSize: 10, fontWeight: 700, marginRight: 12 },
+  totalValor: { fontSize: 12, fontWeight: 700 },
   // Bloque de pago (diciembre 2026): lo realmente pagado con este recibo.
-  pagoBloque: { marginTop: 10, marginLeft: "auto", width: 300, padding: 8, backgroundColor: "#f3f4f6" },
-  pagoFila: { flexDirection: "row", justifyContent: "space-between", marginBottom: 3 },
-  pagoEtiqueta: { fontSize: 9.5, color: "#374151" },
-  pagoValor: { fontSize: 9.5 },
-  pagoPrincipalEtiqueta: { fontSize: 11, fontWeight: 700 },
-  pagoPrincipalValor: { fontSize: 12, fontWeight: 700 },
-  pagoNota: { fontSize: 8, color: "#6b7280", marginTop: 2 },
+  pagoBloque: { marginTop: 5, marginLeft: "auto", width: 280, padding: 5, backgroundColor: "#f3f4f6" },
+  pagoFila: { flexDirection: "row", justifyContent: "space-between", marginBottom: 2 },
+  pagoEtiqueta: { fontSize: 8.5, color: "#374151" },
+  pagoValor: { fontSize: 8.5 },
+  pagoPrincipalEtiqueta: { fontSize: 10, fontWeight: 700 },
+  pagoPrincipalValor: { fontSize: 11, fontWeight: 700 },
+  pagoNota: { fontSize: 7.5, color: "#6b7280", marginTop: 1 },
   marcaSaldo: { fontSize: 9, fontWeight: 700, color: "#b45309", textAlign: "right", marginTop: 2 },
-  leyendaTitulo: { marginTop: 20, fontSize: 9, fontWeight: 700, color: "#374151" },
-  leyenda: { marginTop: 6, fontSize: 8.5, color: "#4b5563", lineHeight: 1.4 },
-  firmas: { flexDirection: "row", marginTop: 48, gap: 24 },
+  leyendaTitulo: { marginTop: 10, fontSize: 8, fontWeight: 700, color: "#374151" },
+  leyendaColumnas: { flexDirection: "row", gap: 14, marginTop: 3 },
+  leyendaColumna: { flex: 1 },
+  leyenda: { fontSize: 7, color: "#374151", lineHeight: 1.2 },
+  leyendaParrafo: { marginBottom: 3 },
+  // El espacio de arriba es para firmar a mano: no reducirlo.
+  firmas: { flexDirection: "row", marginTop: 12, gap: 32 },
   firmaBloque: { flex: 1 },
-  firmaLinea: { borderTop: "1pt solid #111827", marginTop: 36, paddingTop: 4 },
-  firmaEtiqueta: { fontSize: 9, fontWeight: 700, color: "#374151" },
-  firmaNombre: { fontSize: 8.5, color: "#6b7280", marginTop: 2 },
+  firmaLinea: { borderTop: "1pt solid #111827", marginTop: 36, paddingTop: 3 },
+  firmaEtiqueta: { fontSize: 8, fontWeight: 700, color: "#374151" },
+  firmaNombre: { fontSize: 8, color: "#6b7280", marginTop: 1 },
+  pie: { position: "absolute", bottom: 12, left: 32, right: 32, fontSize: 7, color: "#6b7280", textAlign: "right" },
 });
+
+// No partir palabras con guion al final del renglón.
+const sinGuiones = (palabra: string) => [palabra];
 
 function formatMoney(n: number): string {
   return `$${n.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -173,8 +196,44 @@ function BloquePago({ pago }: { pago: NonNullable<DatosPdfRecibo["pago"]> }) {
   );
 }
 
+// La parte legal en dos columnas de largo parecido, sin partir párrafos. Una
+// leyenda mucho más larga que la actual (configurable por empresa) ya no cabe
+// junto con las firmas: fluye a una columna para no recortar el texto.
+const MAX_LEYENDA_COLUMNAS = 6000;
+
+function Leyenda({ titulo, texto }: { titulo: string; texto: string }) {
+  const parrafos = texto.split(/\r?\n/).map((p) => p.trim()).filter(Boolean);
+  const total = parrafos.reduce((s, p) => s + p.length, 0);
+  const columnas: string[][] = [[], []];
+  if (total > MAX_LEYENDA_COLUMNAS) columnas[0] = parrafos;
+  else {
+    let acumulado = 0;
+    for (const p of parrafos) {
+      columnas[acumulado + p.length / 2 <= total / 2 ? 0 : 1].push(p);
+      acumulado += p.length;
+    }
+  }
+  return (
+    <View>
+      <Text style={styles.leyendaTitulo}>{titulo}</Text>
+      <View style={styles.leyendaColumnas}>
+        {columnas.filter((c) => c.length > 0).map((columna, i) => (
+          <View key={i} style={styles.leyendaColumna}>
+            {columna.map((p, j) => (
+              <Text key={j} style={[styles.leyenda, styles.leyendaParrafo]} hyphenationCallback={sinGuiones}>
+                {p}
+              </Text>
+            ))}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function PaginaRecibo({ recibo }: { recibo: DatosPdfRecibo }) {
   const { configuracion, resumenContractual } = recibo;
+  const leyenda = configuracion.mostrarLeyenda ? configuracion.leyenda : null;
   return (
     <Page size="LETTER" style={styles.page}>
       <View style={styles.encabezado}>
@@ -201,34 +260,34 @@ function PaginaRecibo({ recibo }: { recibo: DatosPdfRecibo }) {
         </View>
       </View>
 
-      <View>
-        <View style={styles.filaDatos}>
-          <Text style={styles.etiquetaDato}>Proyecto</Text>
-          <Text style={styles.valorDato}>
-            {recibo.proyectoNombre}
-            {recibo.proyectoNumeroContrato ? ` — Contrato ${recibo.proyectoNumeroContrato}` : ""}
-          </Text>
+      <View style={styles.datos}>
+        <View style={styles.datosIzquierda}>
+          <View style={styles.filaDatos}>
+            <Text style={styles.etiquetaDato}>Proyecto</Text>
+            <Text style={styles.valorDato} hyphenationCallback={sinGuiones}>
+              {recibo.proyectoNombre}
+              {recibo.proyectoNumeroContrato ? ` — Contrato ${recibo.proyectoNumeroContrato}` : ""}
+            </Text>
+          </View>
+          <View style={styles.filaDatos}>
+            <Text style={styles.etiquetaDato}>Contratista</Text>
+            <Text style={styles.valorDato} hyphenationCallback={sinGuiones}>
+              {recibo.contratistaNombre}
+              {recibo.especialidadContratista ? ` — ${recibo.especialidadContratista}` : ""}
+            </Text>
+          </View>
         </View>
-        <View style={styles.filaDatos}>
-          <Text style={styles.etiquetaDato}>Contratista</Text>
-          <Text style={styles.valorDato}>
-            {recibo.contratistaNombre}
-            {recibo.especialidadContratista ? ` — ${recibo.especialidadContratista}` : ""}
-          </Text>
-        </View>
-        <View style={styles.filaDatos}>
-          <Text style={styles.etiquetaDato}>Semana</Text>
-          <Text style={styles.valorDato}>
-            Semana {recibo.semanaNumero} · {recibo.semanaAnio}
-          </Text>
-        </View>
-        <View style={styles.filaDatos}>
-          <Text style={styles.etiquetaDato}>Periodo</Text>
-          <Text style={styles.valorDato}>{formatPeriodo(recibo.semanaFechaInicio, recibo.semanaFechaFin)}</Text>
-        </View>
-        <View style={styles.filaDatos}>
-          <Text style={styles.etiquetaDato}>Fecha de corte</Text>
-          <Text style={styles.valorDato}>{formatFecha(recibo.fechaCorte)}</Text>
+        <View style={styles.datosDerecha}>
+          <View style={styles.filaDatos}>
+            <Text style={styles.etiquetaDato}>Semana</Text>
+            <Text style={styles.valorDato}>
+              {recibo.semanaNumero} · {formatPeriodo(recibo.semanaFechaInicio, recibo.semanaFechaFin)}
+            </Text>
+          </View>
+          <View style={styles.filaDatos}>
+            <Text style={styles.etiquetaDato}>Fecha de corte</Text>
+            <Text style={styles.valorDato}>{formatFecha(recibo.fechaCorte)}</Text>
+          </View>
         </View>
       </View>
 
@@ -253,17 +312,19 @@ function PaginaRecibo({ recibo }: { recibo: DatosPdfRecibo }) {
             <Text style={styles.colDescripcion}>Concepto</Text>
             <Text style={styles.colUnidad}>Unidad</Text>
             <Text style={styles.colCantidad}>Contratada</Text>
-            <Text style={styles.colCantidad}>Esta semana</Text>
+            <Text style={styles.colEstaSemana}>Esta semana</Text>
             <Text style={styles.colCantidad}>Acumulada</Text>
             {configuracion.mostrarPU && <Text style={styles.colPU}>P.U.</Text>}
             <Text style={styles.colImporte}>Importe</Text>
           </View>
           {recibo.detalle.map((linea, i) => (
-            <View style={styles.tablaFila} key={i}>
-              <Text style={styles.colDescripcion}>{linea.descripcion}</Text>
+            <View style={styles.tablaFila} key={i} wrap={false}>
+              <Text style={[styles.colDescripcion, styles.descripcion]} hyphenationCallback={sinGuiones}>
+                {linea.descripcion}
+              </Text>
               <Text style={styles.colUnidad}>{linea.unidad}</Text>
               <Text style={styles.colCantidad}>{formatCantidad(linea.cantidadContratada)}</Text>
-              <Text style={styles.colCantidad}>{formatCantidad(linea.cantidad)}</Text>
+              <Text style={styles.colEstaSemana}>{formatCantidad(linea.cantidad)}</Text>
               <Text style={styles.colCantidad}>{formatCantidad(linea.cantidadAcumulada)}</Text>
               {configuracion.mostrarPU && (
                 <Text style={styles.colPU}>{formatMoney(linea.precioUnitario)}</Text>
@@ -284,41 +345,39 @@ function PaginaRecibo({ recibo }: { recibo: DatosPdfRecibo }) {
         {recibo.pago && <BloquePago pago={recibo.pago} />}
       </View>
 
-      {configuracion.mostrarLeyenda && configuracion.leyenda && (
-        // `break` fuerza que el bloque legal siempre empiece en una hoja
-        // nueva, sin importar cuánto haya ocupado ya la tabla de trabajos —
-        // nunca queda "pegado" justo debajo del total (decisión de sesión,
-        // septiembre 2026). El texto en sí puede seguir fluyendo a más de una
-        // hoja si es muy largo — solo se fuerza el INICIO, nunca se recorta.
-        <View break>
-          <Text style={styles.leyendaTitulo}>{configuracion.tituloLeyenda}</Text>
-          <Text style={styles.leyenda}>{configuracion.leyenda}</Text>
-        </View>
-      )}
+      {/* La parte legal va enseguida del total (antes empezaba siempre en hoja
+          nueva y todo recibo gastaba dos). Se mantiene junta con las firmas:
+          si no cabe, pasan completas a la segunda hoja. */}
+      <View wrap={!!leyenda && leyenda.length > MAX_LEYENDA_COLUMNAS}>
+        {leyenda && <Leyenda titulo={configuracion.tituloLeyenda} texto={leyenda} />}
 
-      {/* wrap={false}: las dos firmas se mantienen juntas como un solo
-          bloque — si no caben al final de la hoja donde terminó la parte
-          legal (o la tabla de trabajos, si no hay leyenda), @react-pdf las
-          mueve completas a una hoja nueva en vez de partir el bloque a la
-          mitad. Así las firmas siempre quedan al final de CUALQUIER hoja en
-          la que terminen, nunca separadas entre sí. */}
-      <View style={styles.firmas} wrap={false}>
-        <View style={styles.firmaBloque}>
-          <View style={styles.firmaLinea}>
-            <Text style={styles.firmaEtiqueta}>Contratista</Text>
-            <Text style={styles.firmaNombre}>{recibo.contratistaNombre}</Text>
+        <View style={styles.firmas} wrap={false}>
+          <View style={styles.firmaBloque}>
+            <View style={styles.firmaLinea}>
+              <Text style={styles.firmaEtiqueta}>Contratista</Text>
+              <Text style={styles.firmaNombre}>{recibo.contratistaNombre}</Text>
+            </View>
           </View>
-        </View>
-        <View style={styles.firmaBloque}>
-          <View style={styles.firmaLinea}>
-            <Text style={styles.firmaEtiqueta}>Supervisor</Text>
-            {/* Sin Supervisor asignado al proyecto: la línea queda sin nombre
-                impreso, nunca se sustituye por quien cerró/generó (ver
-                Proyecto.supervisorUsuarioId). */}
-            {recibo.supervisorNombre && <Text style={styles.firmaNombre}>{recibo.supervisorNombre}</Text>}
+          <View style={styles.firmaBloque}>
+            <View style={styles.firmaLinea}>
+              <Text style={styles.firmaEtiqueta}>Supervisor</Text>
+              {/* Sin Supervisor asignado al proyecto: la línea queda sin nombre
+                  impreso, nunca se sustituye por quien cerró/generó (ver
+                  Proyecto.supervisorUsuarioId). */}
+              {recibo.supervisorNombre && <Text style={styles.firmaNombre}>{recibo.supervisorNombre}</Text>}
+            </View>
           </View>
         </View>
       </View>
+
+      {/* Solo si el recibo usa más de una hoja: identifica la hoja de las firmas. */}
+      <Text
+        style={styles.pie}
+        fixed
+        render={({ subPageNumber, subPageTotalPages }) =>
+          subPageTotalPages > 1 ? `Folio ${recibo.folio} · ${recibo.contratistaNombre} · Total ${formatMoney(recibo.total)} · Hoja ${subPageNumber} de ${subPageTotalPages}` : ""
+        }
+      />
     </Page>
   );
 }

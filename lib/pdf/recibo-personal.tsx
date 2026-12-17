@@ -7,45 +7,49 @@ import type { DatosPdfReciboPersonal } from "@/lib/server/reporte-general/recibo
 // liquidados, aunque se hayan redondeado), igual que el sobre. Lo pendiente se
 // lista aparte y no suma.
 
+// Formato compacto (diciembre 2026): carta, una hoja y máximo dos. No bajar de
+// 8 pt: deja de ser legible impreso.
+
 const styles = StyleSheet.create({
-  page: { padding: 36, fontSize: 10, fontFamily: "Helvetica", color: "#111827" },
+  page: { paddingVertical: 26, paddingHorizontal: 32, fontSize: 8.5, fontFamily: "Helvetica", color: "#111827" },
   encabezado: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    marginBottom: 18,
-    paddingBottom: 12,
+    marginBottom: 8,
+    paddingBottom: 6,
     borderBottom: "1pt solid #111827",
   },
   identidad: { flexDirection: "row", alignItems: "center", gap: 10 },
-  logo: { width: 130, height: 56, objectFit: "contain" },
-  razonSocial: { fontSize: 13, fontWeight: 700 },
-  subtitulo: { fontSize: 9.5, marginTop: 2, color: "#374151" },
-  titulo: { fontSize: 14, fontWeight: 700, textAlign: "right" },
-  folio: { fontSize: 9, color: "#6b7280", textAlign: "right", marginTop: 2 },
+  logo: { width: 96, height: 38, objectFit: "contain" },
+  razonSocial: { fontSize: 11, fontWeight: 700 },
+  subtitulo: { fontSize: 8.5, marginTop: 1, color: "#374151" },
+  titulo: { fontSize: 12, fontWeight: 700, textAlign: "right" },
+  folio: { fontSize: 8, color: "#6b7280", textAlign: "right", marginTop: 1 },
   sustituido: { fontSize: 9, color: "#b91c1c", fontWeight: 700, textAlign: "right", marginTop: 2 },
-  filaDatos: { flexDirection: "row", marginBottom: 3 },
-  etiquetaDato: { width: 90, color: "#6b7280" },
+  filaDatos: { flexDirection: "row", marginBottom: 2 },
+  etiquetaDato: { width: 62, color: "#6b7280" },
   valorDato: { fontWeight: 700 },
-  seccion: { marginTop: 16 },
-  seccionTitulo: { fontSize: 9, fontWeight: 700, color: "#6b7280", marginBottom: 6, textTransform: "uppercase" },
-  tablaEncabezado: { flexDirection: "row", backgroundColor: "#f3f4f6", paddingVertical: 5, paddingHorizontal: 4, fontWeight: 700, fontSize: 9 },
-  tablaFila: { paddingVertical: 5, paddingHorizontal: 4, borderBottom: "0.5pt solid #e5e7eb" },
+  seccion: { marginTop: 8 },
+  seccionTitulo: { fontSize: 8, fontWeight: 700, color: "#6b7280", marginBottom: 3, textTransform: "uppercase" },
+  tablaEncabezado: { flexDirection: "row", backgroundColor: "#f3f4f6", paddingVertical: 3, paddingHorizontal: 4, fontWeight: 700 },
+  tablaFila: { paddingVertical: 2.5, paddingHorizontal: 4, borderBottom: "0.5pt solid #e5e7eb" },
   fila: { flexDirection: "row" },
-  nota: { fontSize: 8, color: "#6b7280", marginTop: 2 },
+  nota: { fontSize: 8, color: "#6b7280", marginTop: 1 },
   colObra: { flex: 2.2, paddingRight: 6 },
   colConcepto: { flex: 2.4, paddingRight: 8 },
   colSemana: { flex: 1.1 },
   colMonto: { flex: 1.3, textAlign: "right" },
-  filaTotal: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", marginTop: 10, paddingTop: 8, borderTop: "1pt solid #111827" },
-  totalEtiqueta: { fontSize: 11, fontWeight: 700, marginRight: 12 },
-  totalValor: { fontSize: 15, fontWeight: 700 },
-  leyenda: { marginTop: 18, fontSize: 9.5, color: "#374151", lineHeight: 1.4 },
-  firmas: { flexDirection: "row", marginTop: 56, gap: 24 },
+  filaTotal: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", marginTop: 4, paddingTop: 4, borderTop: "1pt solid #111827" },
+  totalEtiqueta: { fontSize: 10, fontWeight: 700, marginRight: 12 },
+  totalValor: { fontSize: 13, fontWeight: 700 },
+  leyenda: { marginTop: 10, fontSize: 8.5, color: "#374151", lineHeight: 1.3 },
+  // El espacio de arriba es para firmar a mano: no reducirlo.
+  firmas: { flexDirection: "row", marginTop: 44, gap: 32 },
   firmaBloque: { flex: 1 },
   firmaLinea: { borderTop: "1pt solid #111827", paddingTop: 4 },
-  firmaEtiqueta: { fontSize: 9, fontWeight: 700, color: "#374151" },
-  firmaNombre: { fontSize: 8.5, color: "#6b7280", marginTop: 2 },
+  firmaEtiqueta: { fontSize: 8, fontWeight: 700, color: "#374151" },
+  firmaNombre: { fontSize: 8, color: "#6b7280", marginTop: 1 },
 });
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -53,7 +57,8 @@ const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "
 function formatMoney(n: number): string {
   return `$${n.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
-const formatDiferencia = (n: number | null) => (n === null || n === 0 ? "—" : `${n > 0 ? "+" : "−"}${formatMoney(Math.abs(n))}`);
+// Guion normal: Helvetica no tiene el signo «−» y salía sin signo.
+const formatDiferencia = (n: number | null) => (n === null || n === 0 ? "—" : `${n > 0 ? "+" : "-"}${formatMoney(Math.abs(n))}`);
 
 function formatFecha(iso: string): string {
   const d = new Date(iso);
@@ -163,7 +168,7 @@ export function ReciboPersonalDocumento({ recibo }: { recibo: DatosPdfReciboPers
           descritos.
         </Text>
 
-        <View style={styles.firmas}>
+        <View style={styles.firmas} wrap={false}>
           <View style={styles.firmaBloque}>
             <View style={styles.firmaLinea}>
               <Text style={styles.firmaEtiqueta}>Recibe</Text>

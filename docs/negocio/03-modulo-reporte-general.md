@@ -195,6 +195,15 @@ Reparto de la administración de la estimación General entre personas de Admini
   - Administrador o Director decide en el Reporte General: **Es el mismo pago** (el automático se cancela; no se borra) o **Son pagos distintos** (pasa a Pendiente de pago). La decisión queda en bitácora y no se vuelve a marcar.
 - Fuera de esta entrega: la utilidad de Sergio y el importe a cobrar al cliente.
 
+### Formato impreso de los recibos (17-dic-2026)
+
+Los recibos de contratista y de Personal / Administración se imprimen en carta y deben salir en **una hoja, máximo dos** en el uso normal (petición del usuario, para ahorrar papel).
+
+- La parte legal va enseguida del total, en dos columnas y junto con las firmas. Ya **no** empieza siempre en hoja nueva (regla de septiembre 2026, sustituida).
+- Si no caben, la parte legal y las firmas pasan juntas a la segunda hoja, con folio, contratista, total y «Hoja 2 de 2» al pie.
+- Letra mínima: 7 pt en la parte legal, 7.5 pt en la descripción de los conceptos y 8 pt en cantidades e importes. No cambia ningún dato ni el texto legal.
+- Aplica también a los recibos ya generados al volver a descargarlos.
+
 ### 2.6.3 Recibo de Personal / Administración (diciembre 2026)
 
 Recibo por persona y semana para quien es Personal / Administración (beneficiario de tipo Administración), desde la vista **Por persona** del Reporte General. Esas personas aparecen hasta arriba, con la etiqueta «Personal / Administración» y el botón **Generar recibo** a la izquierda de su pendiente.
