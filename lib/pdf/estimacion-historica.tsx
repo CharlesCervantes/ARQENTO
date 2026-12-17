@@ -183,10 +183,6 @@ function PaginaControlContractual({ datos }: { datos: DatosDocumentoEstimacion }
         <View style={styles.grid}>
           <ItemGrid etiqueta="Monto del contrato" valor={formatMoney(cc.avanceContractual.montoContrato)} />
           <ItemGrid
-            etiqueta="Trabajos contractuales estimados"
-            valor={formatMoney(cc.avanceContractual.trabajosEstimados)}
-          />
-          <ItemGrid
             etiqueta="Saldo contractual por ejercer"
             valor={formatMoney(cc.avanceContractual.saldoPorEjercer)}
           />
@@ -201,6 +197,8 @@ function PaginaControlContractual({ datos }: { datos: DatosDocumentoEstimacion }
         <View style={styles.seccion}>
           <Text style={styles.seccionTitulo}>Situación financiera real</Text>
           <View style={styles.grid}>
+            {/* Total estimado − Total cubierto = Pendiente por cobrar (diciembre 2026). */}
+            <ItemGrid etiqueta="Total estimado" valor={formatMoney(cc.financiero.totalEstimado)} />
             <ItemGrid etiqueta="Total cubierto" valor={formatMoney(cc.financiero.totalCubierto)} />
             <ItemGrid etiqueta="Pendiente por cobrar" valor={formatMoney(cc.financiero.pendienteFinancieroReal)} />
             {cc.financiero.fondo && (
