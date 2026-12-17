@@ -286,6 +286,9 @@ export type ControlContractual = {
     porcentajeEjercido: number;
   };
   financiero: {
+    // Todo lo emitido de esta capa (trabajos + gastos cobrables + sus
+    // administraciones + IVA): la base de pendienteFinancieroReal.
+    totalEstimado: number;
     totalCubierto: number;
     pendienteFinancieroReal: number;
     fondo: { aportado: number; aplicado: number; disponible: number } | null;
@@ -623,6 +626,7 @@ export async function obtenerControlContractual(
     }
 
     financiero = {
+      totalEstimado: totalEmitidoCapa,
       totalCubierto,
       pendienteFinancieroReal: totalEmitidoCapa - totalCubierto,
       fondo: fondoCapa.aportado > 0 ? { aportado: fondoCapa.aportado, aplicado: fondoCapa.aplicado, disponible: fondoCapa.disponible } : null,

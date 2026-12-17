@@ -72,6 +72,10 @@ describe("Estimaciones emitidas antes de ARQENTO", () => {
     assert.deepEqual(doc.externas.map((e) => [e.numero, e.importe, e.iva, e.importeNeto]), [[1, 1500, 240, 1740]]);
     assert.equal(doc.controlContractual.avanceContractual.trabajosEstimados.toFixed(2), "2620.00"); // 1,500 + 1,120
     assert.equal(doc.controlContractual.financiero!.pendienteFinancieroReal.toFixed(2), "1120.00");
+    // Total estimado (PDF): sin las externas, igual que por cobrar; estimado − cubierto = por cobrar.
+    const fin = doc.controlContractual.financiero!;
+    assert.equal(fin.totalEstimado.toFixed(2), "1120.00");
+    assert.equal((fin.totalEstimado - fin.totalCubierto).toFixed(2), fin.pendienteFinancieroReal.toFixed(2));
     assert.equal(doc.historial.length, 1);
   });
 
