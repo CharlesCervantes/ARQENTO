@@ -130,6 +130,9 @@ function ItemGrid({ etiqueta, valor }: { etiqueta: string; valor: string }) {
 }
 
 function PaginaControlContractual({ datos }: { datos: DatosDocumentoEstimacion }) {
+  // En el documento privado, el avance contractual es del contrato privado:
+  // se dice en la etiqueta para que no se confunda con el General.
+  const sufijoCapa = datos.capa === "privado" ? " (Privado)" : "";
   const { externas } = datos;
   const ultimaExterna = externas.at(-1)?.numero ?? 0;
   const desde = ultimaExterna + 1;
@@ -181,13 +184,13 @@ function PaginaControlContractual({ datos }: { datos: DatosDocumentoEstimacion }
       <View style={styles.seccion}>
         <Text style={styles.seccionTitulo}>Avance contractual</Text>
         <View style={styles.grid}>
-          <ItemGrid etiqueta="Monto del contrato" valor={formatMoney(cc.avanceContractual.montoContrato)} />
+          <ItemGrid etiqueta={`Monto del contrato${sufijoCapa}`} valor={formatMoney(cc.avanceContractual.montoContrato)} />
           <ItemGrid
-            etiqueta="Trabajos contractuales estimados"
+            etiqueta={`Trabajos contractuales estimados${sufijoCapa}`}
             valor={formatMoney(cc.avanceContractual.trabajosEstimados)}
           />
           <ItemGrid
-            etiqueta="Saldo contractual por ejercer"
+            etiqueta={`Saldo contractual por ejercer${sufijoCapa}`}
             valor={formatMoney(cc.avanceContractual.saldoPorEjercer)}
           />
           <ItemGrid
@@ -195,6 +198,11 @@ function PaginaControlContractual({ datos }: { datos: DatosDocumentoEstimacion }
             valor={`${cc.avanceContractual.porcentajeEjercido.toLocaleString("es-MX", { maximumFractionDigits: 1 })}%`}
           />
         </View>
+        {datos.capa === "privado" && (
+          <Text style={styles.notaExternas}>
+            Los trabajos estimados suman los trabajos y su administración de las estimaciones privadas emitidas. No incluyen los gastos cobrables ni su administración, que sí forman parte del importe de cada estimación en el historial.
+          </Text>
+        )}
       </View>
 
       {cc.financiero && (
