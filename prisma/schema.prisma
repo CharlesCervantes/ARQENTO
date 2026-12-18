@@ -749,6 +749,8 @@ model Proyecto {
   estimacionesCliente    EstimacionCliente[]
   movimientosFinancieros MovimientoFinancieroCliente[]
   gastosObra             GastoObra[]
+  // Gastos de otras obras que esta obra pagó (préstamo entre obras, diciembre 2026).
+  gastosPrestados        GastoObra[]                   @relation("GastoObraPrestamista")
   reposicionesGastos     ReposicionGastos[]
   ordenesCompra          OrdenCompra[]
   requisiciones          Requisicion[]
@@ -1328,10 +1330,10 @@ model ContratoContratista {
   createdAt              DateTime             @default(now())
   updatedAt              DateTime             @updatedAt
 
-  conceptos   ContratoConcepto[]
-  movimientos MovimientoSemanal[]
+  conceptos           ContratoConcepto[]
+  movimientos         MovimientoSemanal[]
   // Conceptos por aprobar del Supervisor que lo proponen (diciembre 2026).
-  conceptosPropuestos Concepto[] @relation("ConceptoContratoPropuesto")
+  conceptosPropuestos Concepto[]          @relation("ConceptoContratoPropuesto")
 
   @@index([beneficiarioProyectoId])
   @@map("contratos_contratista")
@@ -2245,8 +2247,13 @@ model GastoObra {
   // reposición para nadie). No-null = beneficiario personal a reponerle (es
   // el mismo campo para "quién pagó" y "a quién reponer": son la misma
   // persona por definición).
-  pagador               Beneficiario? @relation("GastoPagador", fields: [pagadorBeneficiarioId], references: [id])
+  pagador               Beneficiario?       @relation("GastoPagador", fields: [pagadorBeneficiarioId], references: [id])
   pagadorBeneficiarioId String?
+  // Lo pagó otra obra (diciembre 2026): sin reposición; al aprobarse se crea
+  // el préstamo de esa obra a esta (MovimientoPrestamo.gastoObraId).
+  obraPrestamista       Proyecto?           @relation("GastoObraPrestamista", fields: [obraPrestamistaId], references: [id])
+  obraPrestamistaId     String?
+  prestamo              MovimientoPrestamo?
 
   // A quién se le pagó — opcional, Beneficiario tipo PROVEEDOR existente.
   proveedor               Beneficiario? @relation("GastoProveedor", fields: [proveedorBeneficiarioId], references: [id])
@@ -3340,7 +3347,7 @@ model ProductoComercial {
   // Precio de venta autorizado, sin IVA. Solo Administrador/Director lo
   // modifican (el vendedor lo consulta, nunca lo edita). Es el precio de la
   // lista 1 (por omisión «Precio A»), obligatorio.
-  precioVenta Decimal @db.Decimal(14, 2)
+  precioVenta  Decimal  @db.Decimal(14, 2)
   // Listas 2 y 3 (dic-2026; nombres en ListaPrecioComercial). Opcionales:
   // null = precio pendiente; un producto sin precio en una lista no puede
   // agregarse a una cotización de esa lista. CHECK > 0 en la migración.
@@ -4488,6 +4495,7 @@ enum TipoMovimientoPrestamo {
 enum OrigenMovimientoPrestamo {
   MANUAL
   REPORTE_GENERAL // desde «Registrar préstamos de esta obra»
+  GASTO // al aprobar un gasto que pagó otra obra (diciembre 2026)
   SALDO_INICIAL // saldo al arrancar el módulo
 }
 
@@ -4531,6 +4539,10 @@ model MovimientoPrestamo {
   createdAt       DateTime @default(now())
 
   pagos PrestamoPagoReporte[]
+
+  // Préstamo creado al aprobar un gasto pagado por otra obra (origen GASTO).
+  gastoObra   GastoObra? @relation(fields: [gastoObraId], references: [id])
+  gastoObraId String?    @unique
 
   // LIQUIDACION que abona a un préstamo en particular (opcional). Sin él, la
   // liquidación abona al par y cubre primero los préstamos más antiguos.
