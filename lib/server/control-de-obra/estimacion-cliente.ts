@@ -1761,3 +1761,72 @@ export async function emitirEstimacion(
     return { ...actualizada, general };
   });
 }
+
+// ---------------------------------------------------------------------------
+// «Por emitir» en Proyectos (diciembre 2026): semanas CERRADAS cuya
+// estimación sigue en borrador con importe. Mismo criterio que
+// semanaAnteriorSinEmitir: un borrador sin importe nunca se puede emitir, así
+// que no se avisa. Una semana cerrada sin nada que estimar no tiene
+// EstimacionCliente (asegurarFisicoYCapas devuelve SIN_AVANCE) y una semana
+// histórica importada tampoco: ninguna de las dos aparece, ni una obra con
+// estimaciones bloqueadas. Sin incluirPrivado
+// solo se revisa la General.
+// ---------------------------------------------------------------------------
+
+export type SemanaPorEmitir = { numero: number; anio: number; capas: CapaEstimacion[] };
+
+export async function semanasPorEmitirPorProyecto(
+  empresaId: string,
+  proyectoIds: string[],
+  incluirPrivado: boolean
+): Promise<Map<string, SemanaPorEmitir[]>> {
+  const resultado = new Map<string, SemanaPorEmitir[]>();
+  if (proyectoIds.length === 0) return resultado;
+  const capas = await db.estimacionClienteCapa.findMany({
+    where: {
+      estatus: "BORRADOR",
+      capa: incluirPrivado ? undefined : "OPERATIVO",
+      estimacionCliente: { empresaId, proyectoId: { in: proyectoIds } },
+    },
+    include: { estimacionCliente: { include: { detalle: true, semana: { select: { id: true, fechaInicio: true, numero: true, anio: true } } } } },
+    orderBy: [{ estimacionCliente: { semana: { fechaInicio: "asc" } } }, { capa: "asc" }],
+  });
+  if (capas.length === 0) return resultado;
+
+  const cierres = await db.cierreSemanaProyecto.findMany({
+    where: { empresaId, proyectoId: { in: proyectoIds }, estatus: "CERRADA", historicoImportado: false },
+    select: { proyectoId: true, semanaId: true },
+  });
+  const cerradas = new Set(cierres.map((c) => `${c.proyectoId}|${c.semanaId}`));
+  // null: obra con estimaciones bloqueadas (no se puede emitir, no se avisa).
+  const contextos = new Map<string, Awaited<ReturnType<typeof obtenerContextoProyecto>> | null>();
+
+  for (const c of capas) {
+    const { proyectoId, semana } = c.estimacionCliente;
+    if (!cerradas.has(`${proyectoId}|${semana.id}`)) continue;
+    if (!contextos.has(proyectoId)) {
+      const bloqueada = await motivoBloqueoEstimaciones(db, proyectoId);
+      contextos.set(proyectoId, bloqueada ? null : await obtenerContextoProyecto(db, proyectoId));
+    }
+    const contexto = contextos.get(proyectoId);
+    if (!contexto) continue;
+    const { totales } = await valorizarCapaEnVivo(db, {
+      capa: c.capa,
+      capaId: c.id,
+      proyectoId,
+      semana,
+      detalleFisico: c.estimacionCliente.detalle.map(detalleFisicoDesdeConcepto),
+      esquemaContractual: contexto.esquemaContractual,
+      porcentajesDefault: contexto.porcentajesDefault,
+      aplicaIVA: c.aplicaIVA,
+      porcentajeIVA: numOrNull(c.porcentajeIVA),
+    });
+    if (!(totales.total > 0)) continue;
+    const lista = resultado.get(proyectoId) ?? [];
+    const existente = lista.find((s) => s.numero === semana.numero && s.anio === semana.anio);
+    if (existente) existente.capas.push(c.capa);
+    else lista.push({ numero: semana.numero, anio: semana.anio, capas: [c.capa] });
+    resultado.set(proyectoId, lista);
+  }
+  return resultado;
+}

@@ -2,15 +2,20 @@ import { requireSession } from "@/lib/server/auth/dal";
 import {
   empresaTieneModulo,
   puedeAdministrarProyectos,
+  puedeAprobarGastos,
   puedeAsignarObras,
   puedeEliminarProyectos,
+  puedeEmitirEstimacionCliente,
   puedeVerContabilidad,
+  puedeVerInformacionPrivada,
   puedeVerInicio,
 } from "@/lib/server/permisos";
 import { listarProyectos } from "@/lib/server/control-de-obra/proyectos";
 import { semanasConCierrePendiente } from "@/lib/server/control-de-obra/cierres-pendientes";
 import { db } from "@/lib/server/db";
 import { contarPendientesPorProyecto } from "@/lib/server/control-de-obra/avance";
+import { contarGastosPendientesRevisionPorProyecto } from "@/lib/server/control-de-obra/gastos";
+import { semanasPorEmitirPorProyecto, type SemanaPorEmitir } from "@/lib/server/control-de-obra/estimacion-cliente";
 import { obtenerResumenEjecutivo, type FilaProyectoDashboard } from "@/lib/server/dashboard";
 import {
   aBusqueda,
@@ -78,7 +83,17 @@ export default async function ControlDeObraPage({
 
   // Obras con avance aprobado en una semana que aún no se cierra (lo ve
   // también el Supervisor: solo de las obras que él ve).
-  const cierresPendientes = await semanasConCierrePendiente(usuario.empresa.id, proyectos.map((p) => p.id));
+  const proyectoIds = proyectos.map((p) => p.id);
+  const [cierresPendientes, gastosPorAprobar, porEmitir] = await Promise.all([
+    semanasConCierrePendiente(usuario.empresa.id, proyectoIds),
+    // «Gastos por aprobar» y «Por emitir» (diciembre 2026): solo a quien puede
+    // actuar sobre ellos (Administrador/Director). La Privada solo entra con
+    // Vista privada activa.
+    puedeAprobarGastos(usuario) ? contarGastosPendientesRevisionPorProyecto(usuario.empresa.id) : Promise.resolve(new Map<string, number>()),
+    puedeEmitirEstimacionCliente(usuario)
+      ? semanasPorEmitirPorProyecto(usuario.empresa.id, proyectoIds, puedeVerInformacionPrivada(usuario))
+      : Promise.resolve(new Map<string, SemanaPorEmitir[]>()),
+  ]);
   const filas = new Map<string, FilaProyectoDashboard>((resumen?.proyectos ?? []).map((f) => [f.id, f]));
   const todos: (ProyectoListado & { rangoSalud: number | null })[] = proyectos.map((p) => {
     const fila = filas.get(p.id) ?? null;
@@ -90,6 +105,8 @@ export default async function ControlDeObraPage({
       estatus: p.estatus,
       pendientesAprobar: pendientesPorProyecto.get(p.id) ?? 0,
       cierrePendiente: cierresPendientes.get(p.id) ?? [],
+      gastosPorAprobar: gastosPorAprobar.get(p.id) ?? 0,
+      porEmitir: porEmitir.get(p.id) ?? [],
       fila,
       rangoSalud: fila && p.estatus === "ACTIVO" && !esSupervisor ? RANGO_SALUD[fila.salud] : null,
     };
