@@ -1943,7 +1943,7 @@ Reglas:
 Decisión de Charles, a raíz de un gasto de gasolina en CIENEGA que se aprobó sin indicar que lo había pagado Andrés.
 
 - **Supervisor:** todo gasto que registra lo pagó él. No elige quién pagó; el sistema lo pone a su beneficiario de pago vinculado y, al aprobarse, entra a su reposición. Sin beneficiario vinculado no puede registrar gastos hasta que un Administrador lo vincule en Catálogos.
-- **Administrador y Director:** siguen eligiendo entre la empresa, ellos mismos u otra persona.
+- **Administrador y Director:** siguen eligiendo entre la empresa, ellos mismos u otra persona. Desde diciembre 2026, quien ve Préstamos entre obras también puede elegir **«Otra obra (préstamo)»** (ver [10-prestamos-entre-obras.md](10-prestamos-entre-obras.md), «Gasto pagado por otra obra»).
 - **Cancelar un gasto aprobado:** solo Administrador o Director, con motivo. El gasto no se borra: queda «Cancelado» con su motivo, conserva quién lo aprobó y todo queda en bitácora. Quien lo capturó lo vuelve a subir bien.
   - Si estaba en una reposición sin pagar, sale de ella y su pago pendiente en Reporte General se recalcula. Si la reposición se queda sin gastos, queda rechazada y su movimiento cancelado en $0; un gasto aprobado después abre una reposición nueva.
   - Si estaba en una estimación al cliente en borrador, se desliga de ella.

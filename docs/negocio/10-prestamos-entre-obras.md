@@ -98,6 +98,26 @@ préstamos de esta obra»** (solo Director y Administrador con el módulo):
   la carga inicial), se avisa para no registrarlos dos veces.
 - La tarjeta de la obra muestra el resumen («2 pagos con préstamo · Villas $…»).
 
+## Gasto pagado por otra obra (diciembre 2026)
+
+Decisión de Charles, por el material de La Noria que Mezquital pagó para Villas.
+
+- Al registrar un gasto, en **«¿Quién pagó?»** está la opción **«Otra obra
+  (préstamo)»**. Solo la ven Director y Administrador con el módulo de
+  Préstamos. El Supervisor no elige: su gasto siempre lo pagó él.
+- El gasto se registra en la obra que lo usa y se cobra a **su** cliente,
+  según su tratamiento (cobrable, solo Privado, no cobrable). No genera
+  reposición para nadie.
+- **Al aprobarlo** se crea el préstamo de la obra que pagó a la obra del gasto,
+  por el mismo monto y con la fecha del gasto. Su origen es «Gasto», y su
+  concepto, la descripción del gasto.
+- El préstamo no se cancela por separado: **se cancela el gasto** y con él su
+  préstamo, con bitácora. Si el préstamo ya tiene liquidaciones, no se cancela
+  el gasto hasta cancelarlas.
+- No aplica a la misma obra, a la oficina ni a gastos de empresa.
+- Los préstamos de La Noria anteriores a esta opción se capturaron a mano.
+  No se vuelven a generar.
+
 ## Carga inicial (3-dic-2026)
 
 - **Saldo al corte del 13-nov-2026** (hoja «P.I. S-44 - 46»), un saldo por par.

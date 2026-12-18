@@ -9,7 +9,9 @@ import { puedeRegistrarGastoFueraDeCorte,
   puedeAprobarGastos,
   puedeCapturarCategoriaGasto,
   puedeVerGastosEmpresaSensibles,
+  puedeVerPrestamos,
 } from "@/lib/server/permisos";
+import { cancelarPrestamoDeGastoTx, crearPrestamoDeGastoTx } from "@/lib/server/prestamos";
 import type { UsuarioSesion } from "@/lib/server/session";
 import { CATEGORIAS_GASTO, CATEGORIA_GASTO_SENSIBLE } from "@/lib/control-de-obra/categorias-gasto";
 import { TRATAMIENTOS_CLIENTE, esCobrable, tratamientoAGuardar, tratamientoVisible } from "@/lib/control-de-obra/tratamiento-cliente";
@@ -88,9 +90,12 @@ const DatosGastoSchema = z.object({
   // "YO" nunca confía en pagadorBeneficiarioId del cliente — se resuelve
   // server-side contra el Usuario de la sesión (ver resolverPagadorBeneficiarioId).
   // "OTRO" sí usa pagadorBeneficiarioId (quien captura no necesariamente
-  // pagó). "EMPRESA" = sin reposición para nadie.
-  quienPagoModo: z.enum(["YO", "OTRO", "EMPRESA"]).default("OTRO"),
+  // pagó). "EMPRESA" = sin reposición para nadie. "OBRA" = lo pagó otra obra
+  // (obraPrestamistaId): sin reposición; al aprobarse se registra el préstamo
+  // de esa obra a esta (diciembre 2026).
+  quienPagoModo: z.enum(["YO", "OTRO", "EMPRESA", "OBRA"]).default("OTRO"),
   pagadorBeneficiarioId: z.string().trim().optional().nullable(),
+  obraPrestamistaId: z.string().trim().optional().nullable(),
   proveedorBeneficiarioId: z.string().trim().optional().nullable(),
   comentario: z.string().trim().optional().nullable(),
   requiereFactura: z.coerce.boolean().default(false),
@@ -184,6 +189,29 @@ export async function verificarVersionGasto(usuario: UsuarioSesion, gastoId: str
 // nunca se toma de un id que venga en el FormData (decisión de sesión,
 // agosto 2026: la semántica "yo pagué" no puede depender de un valor que el
 // cliente podría manipular).
+// Obra que pagó el gasto (quienPagoModo "OBRA", diciembre 2026). Solo quien
+// ve Préstamos entre obras la elige; tiene que ser otra obra de la empresa
+// (no Gastos de empresa) y el gasto tiene que ser de una obra. null en
+// cualquier otro modo (el Supervisor nunca la elige).
+async function resolverObraPrestamista(
+  usuario: UsuarioSesion,
+  empresaId: string,
+  proyectoId: string,
+  datos: Pick<DatosGasto, "quienPagoModo" | "obraPrestamistaId">
+): Promise<string | null> {
+  if (capturaSoloGastosPropios(usuario) || datos.quienPagoModo !== "OBRA") return null;
+  if (!puedeVerPrestamos(usuario)) throw new SinPermisoError();
+  if (!datos.obraPrestamistaId) throw new ValidacionError("Elige la obra que pagó el gasto.");
+  if (datos.obraPrestamistaId === proyectoId) throw new ValidacionError("La obra que pagó debe ser distinta a la obra del gasto.");
+  const [obra, destino] = await Promise.all([
+    db.proyecto.findFirst({ where: { id: datos.obraPrestamistaId, empresaId, tipo: { not: "OFICINA" } }, select: { id: true } }),
+    db.proyecto.findFirst({ where: { id: proyectoId, empresaId }, select: { tipo: true } }),
+  ]);
+  if (!obra) throw new ValidacionError("La obra que pagó no existe.");
+  if (!destino || destino.tipo === "OFICINA") throw new ValidacionError("Un gasto de empresa no puede quedar como préstamo de una obra.");
+  return obra.id;
+}
+
 async function resolverPagadorBeneficiarioId(
   usuario: UsuarioSesion,
   empresaId: string,
@@ -192,7 +220,7 @@ async function resolverPagadorBeneficiarioId(
   // El Supervisor no elige: todo gasto que registra lo pagó él (se ignora lo
   // que mande el formulario).
   const modo = capturaSoloGastosPropios(usuario) ? "YO" : datos.quienPagoModo;
-  if (modo === "EMPRESA") return null;
+  if (modo === "EMPRESA" || modo === "OBRA") return null;
 
   if (modo === "YO") {
     const usuarioConBeneficiario = await db.usuario.findFirst({
@@ -261,6 +289,7 @@ export async function crearGasto(
   });
 
   const pagadorBeneficiarioId = await resolverPagadorBeneficiarioId(usuario, empresaId, datos);
+  const obraPrestamistaId = await resolverObraPrestamista(usuario, empresaId, proyectoId, datos);
   const tieneDetalle = (datos.detalle?.length ?? 0) > 0;
   const monto = tieneDetalle ? totalDetalleGasto(datos.detalle!) : datos.monto;
   const descripcion = datos.descripcion || (tieneDetalle ? descripcionDesdeDetalle(datos.detalle!) : "");
@@ -281,6 +310,7 @@ export async function crearGasto(
         monto,
         metodoPago: datos.metodoPago,
         pagadorBeneficiarioId,
+        obraPrestamistaId,
         proveedorBeneficiarioId: datos.proveedorBeneficiarioId || null,
         comentario: datos.comentario || null,
         requiereFactura: datos.requiereFactura,
@@ -379,6 +409,7 @@ export async function editarGasto(usuario: UsuarioSesion, gastoId: string, datos
     if (!ESTATUS_EDITABLES.includes(anterior.estatus as (typeof ESTATUS_EDITABLES)[number])) {
       throw new ValidacionError("Este gasto ya no se puede editar — su revisión ya avanzó.");
     }
+    const obraPrestamistaId = await resolverObraPrestamista(usuario, empresaId, anterior.proyectoId, datos);
 
     const tratamientoCliente = tratamientoAGuardar(
       datos.tratamientoCliente,
@@ -396,6 +427,7 @@ export async function editarGasto(usuario: UsuarioSesion, gastoId: string, datos
         monto,
         metodoPago: datos.metodoPago,
         pagadorBeneficiarioId,
+        obraPrestamistaId,
         proveedorBeneficiarioId: datos.proveedorBeneficiarioId || null,
         comentario: datos.comentario || null,
         requiereFactura: datos.requiereFactura,
@@ -526,6 +558,12 @@ export async function aprobarGasto(usuario: UsuarioSesion, gastoId: string) {
         beneficiarioId: gasto.pagadorBeneficiarioId,
         gastoId: gasto.id,
       });
+    }
+
+    // Lo pagó otra obra (diciembre 2026): se registra el préstamo de esa obra
+    // a esta, por el monto del gasto, ligado a él.
+    if (gasto.obraPrestamistaId) {
+      await crearPrestamoDeGastoTx(tx, { empresaId, usuarioId: usuario.id }, { ...gasto, obraPrestamistaId: gasto.obraPrestamistaId });
     }
 
     // Reclamo por capa — un gasto cobrable que se aprueba se reclama de
@@ -740,6 +778,10 @@ export async function cancelarGastoAprobado(usuario: UsuarioSesion, gastoId: str
       reposicionAfectada = { id: reposicion.id, folio: reposicion.folio, quedoVacia: restantes.length === 0 };
     }
 
+    // Préstamo de otra obra ligado al gasto: se cancela junto (si ya tiene
+    // liquidaciones, no se cancela nada).
+    const prestamoCancelado = await cancelarPrestamoDeGastoTx(tx, { empresaId, usuarioId: usuario.id }, gasto.id, motivo);
+
     // Una capa en BORRADOR todavía no congeló nada (el snapshot solo se toma
     // al emitir): basta con desligar el gasto.
     const actualizado = await tx.gastoObra.update({
@@ -769,6 +811,7 @@ export async function cancelarGastoAprobado(usuario: UsuarioSesion, gastoId: str
         estatus: "CANCELADO",
         motivo,
         ...(reposicionAfectada ? { reposicion: reposicionAfectada.folio, reposicionSinGastos: reposicionAfectada.quedoVacia } : {}),
+        ...(prestamoCancelado ? { prestamoCancelado } : {}),
       },
     });
 
@@ -820,6 +863,9 @@ export type FilaGasto = {
   metodoPago: string;
   pagadorBeneficiarioId: string | null;
   pagadorNombre: string | null;
+  // Obra que pagó el gasto (préstamo entre obras, diciembre 2026).
+  obraPrestamistaId: string | null;
+  obraPrestamistaNombre: string | null;
   proveedorBeneficiarioId: string | null;
   proveedorNombre: string | null;
   comentario: string | null;
@@ -844,6 +890,7 @@ export type FilaGasto = {
 
 const SELECT_FILA_GASTO = {
   pagador: { select: { nombre: true } },
+  obraPrestamista: { select: { nombre: true } },
   proveedor: { select: { nombre: true } },
   capturadoPor: { select: { nombre: true } },
   revisadoPor: { select: { nombre: true } },
@@ -863,6 +910,8 @@ function aFilaGasto(usuario: UsuarioSesion, g: GastoObraConRelaciones): FilaGast
     metodoPago: g.metodoPago,
     pagadorBeneficiarioId: g.pagadorBeneficiarioId,
     pagadorNombre: g.pagador?.nombre ?? null,
+    obraPrestamistaId: g.obraPrestamistaId,
+    obraPrestamistaNombre: g.obraPrestamista?.nombre ?? null,
     proveedorBeneficiarioId: g.proveedorBeneficiarioId,
     proveedorNombre: g.proveedor?.nombre ?? null,
     comentario: g.comentario,
@@ -1136,4 +1185,17 @@ export async function obtenerResumenGastosEmpresaPorCategoria(
     total: categorias.reduce((t, c) => t + c.monto, 0),
     categorias,
   };
+}
+
+// Obras que pueden quedar como «la que pagó» un gasto (diciembre 2026): las
+// obras de la empresa que no están canceladas, sin Gastos de empresa. Vacío
+// para quien no ve Préstamos entre obras (entonces no se ofrece la opción).
+export async function listarObrasPrestamistas(usuario: UsuarioSesion): Promise<{ id: string; nombre: string }[]> {
+  if (!puedeVerPrestamos(usuario) || capturaSoloGastosPropios(usuario)) return [];
+  const empresaId = requerirEmpresa(usuario);
+  return db.proyecto.findMany({
+    where: { empresaId, tipo: { not: "OFICINA" }, estatus: { not: "CANCELADO" } },
+    select: { id: true, nombre: true },
+    orderBy: { nombre: "asc" },
+  });
 }

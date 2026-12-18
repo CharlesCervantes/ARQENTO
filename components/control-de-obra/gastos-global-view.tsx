@@ -36,6 +36,7 @@ export function GastosGlobalView({
   proyectosDisponibles,
   beneficiarios,
   beneficiarioVinculado,
+  obrasPrestamistas = [],
   verPrivado,
   pagadorFijo,
   corte,
@@ -45,6 +46,7 @@ export function GastosGlobalView({
   proyectosDisponibles: { id: string; nombre: string }[];
   beneficiarios: { id: string; nombre: string; tipo: string }[];
   beneficiarioVinculado: { id: string; nombre: string } | null;
+  obrasPrestamistas?: { id: string; nombre: string }[];
   verPrivado: boolean;
   pagadorFijo: boolean;
   corte: CorteGastos | null;
@@ -93,6 +95,7 @@ export function GastosGlobalView({
                     · {formatearFecha(new Date(g.fecha))} ·{" "}
                     {CATEGORIA_GASTO_LABEL[g.categoria as keyof typeof CATEGORIA_GASTO_LABEL] ?? g.categoria}
                     {g.pagadorNombre && ` · Pagó: ${g.pagadorNombre}`}
+                    {g.obraPrestamistaNombre && ` · Pagó: ${g.obraPrestamistaNombre} (préstamo)`}
                   </p>
                   {g.estatus === "PENDIENTE_REVISION" || g.estatus === "BORRADOR" ? (
                     <button
@@ -118,6 +121,7 @@ export function GastosGlobalView({
           proyectosDisponibles={proyectosDisponibles}
           beneficiarios={beneficiarios}
           beneficiarioVinculado={beneficiarioVinculado}
+          obrasPrestamistas={obrasPrestamistas}
           pagadorFijo={pagadorFijo}
           gasto={gastoEditando}
           verPrivado={verPrivado}

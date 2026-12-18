@@ -53,7 +53,7 @@ const METODOS_PAGO = [
 // corto ya existente en vez de duplicarlo: mismos campos, mismo <form>, un
 // solo submit al final; los pasos ocultos con `hidden` para que el HTML
 // nativo no los valide hasta que sean visibles).
-type QuienPagoModo = "YO" | "OTRO" | "EMPRESA";
+type QuienPagoModo = "YO" | "OTRO" | "EMPRESA" | "OBRA";
 type Paso = "destino" | "gasto" | "quien" | "evidencia";
 
 export function FormularioGasto({
@@ -62,6 +62,7 @@ export function FormularioGasto({
   proyectosDisponibles,
   beneficiarios,
   beneficiarioVinculado,
+  obrasPrestamistas = [],
   gasto,
   verPrivado,
   pagadorFijo = false,
@@ -81,6 +82,9 @@ export function FormularioGasto({
   proyectosDisponibles?: { id: string; nombre: string }[];
   beneficiarios: { id: string; nombre: string; tipo: string }[];
   beneficiarioVinculado: { id: string; nombre: string } | null;
+  // «Otra obra (préstamo)», diciembre 2026: obras que pueden haber pagado el
+  // gasto. Vacío = no se ofrece (solo quien ve Préstamos entre obras).
+  obrasPrestamistas?: { id: string; nombre: string }[];
   gasto: FilaGasto | null;
   verPrivado: boolean;
   // Supervisor: no elige quién pagó — todo gasto que registra lo pagó él
@@ -136,6 +140,10 @@ export function FormularioGasto({
   const [proyectoElegidoId, setProyectoElegidoId] = useState("");
   const ambito: AmbitoGasto = esGlobal && destino === "empresa" ? "empresa" : "obra";
   const categoriasDisponibles = categoriasParaAmbito(ambito);
+  // La obra que pagó nunca es la misma obra del gasto; gastos de empresa no aplican.
+  const obraDelGastoId = proyectoId ?? gasto?.proyectoId ?? proyectoElegidoId;
+  const obrasDisponibles =
+    ambito === "obra" ? obrasPrestamistas.filter((o) => o.id !== obraDelGastoId) : [];
 
   const pasos: Paso[] = esGlobal && !gasto ? ["destino", "gasto", "quien", "evidencia"] : ["gasto", "quien", "evidencia"];
   const [pasoIndex, setPasoIndex] = useState(0);
@@ -156,6 +164,7 @@ export function FormularioGasto({
     // Al registrar, por omisión «Yo pagué» (diciembre 2026), si el usuario
     // tiene beneficiario de pago vinculado; si no, «La empresa».
     if (!gasto) return beneficiarioVinculado ? "YO" : "EMPRESA";
+    if (gasto.obraPrestamistaId) return "OBRA";
     if (!gasto.pagadorBeneficiarioId) return "EMPRESA";
     if (beneficiarioVinculado && gasto.pagadorBeneficiarioId === beneficiarioVinculado.id) {
       return "YO";
@@ -437,7 +446,35 @@ export function FormularioGasto({
                 <BotonModo activo={quienPagoModo === "OTRO"} onClick={() => setQuienPagoModo("OTRO")}>
                   Otro beneficiario
                 </BotonModo>
+                {obrasDisponibles.length > 0 && (
+                  <BotonModo activo={quienPagoModo === "OBRA"} onClick={() => setQuienPagoModo("OBRA")}>
+                    Otra obra (préstamo)
+                  </BotonModo>
+                )}
               </div>
+              {quienPagoModo === "OBRA" && (
+                <>
+                  <select
+                    name="obraPrestamistaId"
+                    required={pasoActual === "quien"}
+                    defaultValue={gasto?.obraPrestamistaId ?? ""}
+                    className="mt-1.5 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+                  >
+                    <option value="" disabled>
+                      ¿Qué obra lo pagó?
+                    </option>
+                    {obrasDisponibles.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.nombre}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1.5 text-xs text-[var(--muted)]">
+                    Sin reposición para nadie. Al aprobar el gasto se registra el préstamo de esa obra a esta en
+                    Préstamos entre obras, por el mismo monto. Si se cancela el gasto, se cancela el préstamo.
+                  </p>
+                </>
+              )}
 
               {quienPagoModo === "YO" && beneficiarioVinculado && (
                 <p className="mt-1.5 text-xs text-[var(--muted)]">

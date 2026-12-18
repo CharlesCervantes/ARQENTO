@@ -16,6 +16,7 @@ import {
   obtenerGastos,
   calcularDashboardGastos,
   listarBeneficiariosParaGasto,
+  listarObrasPrestamistas,
   obtenerVersionGastosSemana,
 } from "@/lib/server/control-de-obra/gastos";
 import { AutoActualizarGastos } from "@/components/control-de-obra/auto-actualizar";
@@ -63,13 +64,14 @@ export default async function ReposicionesPage({
   await asegurarGastosRecurrentesGenerados(usuario.empresa.id, semana.id);
 
   const automatica = actualizacionAutomatica();
-  const [gastos, reposiciones, beneficiarios, beneficiarioVinculado, corte, version] = await Promise.all([
+  const [gastos, reposiciones, beneficiarios, beneficiarioVinculado, corte, version, obrasPrestamistas] = await Promise.all([
     obtenerGastos(usuario, id, semana.id),
     obtenerReposiciones(usuario, id, semana.id),
     listarBeneficiariosParaGasto(usuario),
     obtenerBeneficiarioVinculado(usuario),
     vistaPreviaCorteGastos(usuario.empresa.id),
     automatica ? obtenerVersionGastosSemana(usuario, id, semana.id) : Promise.resolve(null),
+    listarObrasPrestamistas(usuario),
   ]);
   const dashboard = calcularDashboardGastos(gastos);
 
@@ -108,6 +110,7 @@ export default async function ReposicionesPage({
         reposiciones={reposiciones}
         beneficiarios={beneficiarios}
         beneficiarioVinculado={beneficiarioVinculado}
+        obrasPrestamistas={obrasPrestamistas.filter((o) => o.id !== id)}
         dashboard={dashboard}
         puedeAprobar={puedeAprobarGastos(usuario)}
         pagadorFijo={capturaSoloGastosPropios(usuario)}

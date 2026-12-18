@@ -115,7 +115,7 @@ export async function crearPartePrestamo(usuario: UsuarioSesion, datosCrudos: un
 export type FilaMovimientoPrestamo = {
   id: string;
   tipo: "PRESTAMO" | "LIQUIDACION";
-  origen: "MANUAL" | "REPORTE_GENERAL" | "SALDO_INICIAL";
+  origen: "MANUAL" | "REPORTE_GENERAL" | "SALDO_INICIAL" | "GASTO";
   fecha: string;
   monto: number;
   concepto: string;
@@ -389,10 +389,22 @@ export async function cancelarMovimientoPrestamo(usuario: UsuarioSesion, movimie
   return db.$transaction(async (tx) => {
     const mov = await tx.movimientoPrestamo.findFirst({
       where: { id: movimientoId, empresaId },
-      select: { id: true, estatus: true, _count: { select: { liquidaciones: { where: { estatus: "VIGENTE" } } } } },
+      select: {
+        id: true,
+        estatus: true,
+        gastoObra: { select: { estatus: true, descripcion: true, proyecto: { select: { nombre: true } } } },
+        _count: { select: { liquidaciones: { where: { estatus: "VIGENTE" } } } },
+      },
     });
     if (!mov) throw new ValidacionError("El movimiento no existe.");
     if (mov.estatus === "CANCELADO") throw new ValidacionError("El movimiento ya está cancelado.");
+    // Préstamo de un gasto pagado por otra obra: se quita cancelando el gasto,
+    // para que gasto y préstamo nunca digan cosas distintas.
+    if (mov.gastoObra && mov.gastoObra.estatus === "APROBADO") {
+      throw new ValidacionError(
+        `Este préstamo viene del gasto «${mov.gastoObra.descripcion}» de ${mov.gastoObra.proyecto.nombre}. Para quitarlo, cancela ese gasto.`
+      );
+    }
     if (mov._count.liquidaciones > 0) throw new ValidacionError("Este préstamo tiene liquidaciones: cancélalas primero.");
     await cancelarTx(tx, usuario, empresaId, mov.id, motivo);
   });
@@ -412,6 +424,80 @@ async function cancelarTx(tx: Tx, usuario: UsuarioSesion, empresaId: string, id:
     valorAnterior: { estatus: "VIGENTE" },
     valorNuevo: { estatus: "CANCELADO", motivoCancelacion: motivo },
   });
+}
+
+// Gasto pagado por otra obra (diciembre 2026) --------------------------------
+// Al aprobar un gasto cuya obraPrestamistaId está llena se registra el préstamo
+// de esa obra a la obra del gasto, por el monto del gasto, ligado a él
+// (gastoObraId, origen GASTO). Al cancelar el gasto se cancela el préstamo.
+
+async function parteDeObraTx(tx: Tx, empresaId: string, proyectoId: string): Promise<string> {
+  const parte = await tx.partePrestamo.upsert({
+    where: { proyectoId },
+    create: { empresaId, tipo: "OBRA", proyectoId },
+    update: {},
+    select: { id: true },
+  });
+  return parte.id;
+}
+
+export async function crearPrestamoDeGastoTx(
+  tx: Tx,
+  ctx: { empresaId: string; usuarioId: string },
+  gasto: { id: string; proyectoId: string; obraPrestamistaId: string; semanaId: string; fecha: Date; monto: unknown; descripcion: string }
+) {
+  const existente = await tx.movimientoPrestamo.findUnique({ where: { gastoObraId: gasto.id }, select: { id: true } });
+  if (existente) return existente;
+  const datos = {
+    tipo: "PRESTAMO" as const,
+    origen: "GASTO" as const,
+    acreedorId: await parteDeObraTx(tx, ctx.empresaId, gasto.obraPrestamistaId),
+    deudorId: await parteDeObraTx(tx, ctx.empresaId, gasto.proyectoId),
+    fecha: new Date(`${fechaIso(gasto.fecha)}T00:00:00Z`),
+    monto: Number(gasto.monto),
+    concepto: `Gasto: ${gasto.descripcion}`.slice(0, 300),
+    semanaId: gasto.semanaId,
+  };
+  if (datos.acreedorId === datos.deudorId) throw new ValidacionError("La obra que pagó debe ser distinta a la obra del gasto.");
+  const mov = await tx.movimientoPrestamo.create({
+    data: { empresaId: ctx.empresaId, ...datos, gastoObraId: gasto.id, registradoPorId: ctx.usuarioId },
+    select: { id: true },
+  });
+  await registrarAuditoriaTx(tx, {
+    empresaId: ctx.empresaId,
+    usuarioId: ctx.usuarioId,
+    entidad: "MovimientoPrestamo",
+    entidadId: mov.id,
+    accion: "CREAR",
+    valorNuevo: { ...datos, gastoObraId: gasto.id },
+  });
+  return mov;
+}
+
+export async function cancelarPrestamoDeGastoTx(tx: Tx, ctx: { empresaId: string; usuarioId: string }, gastoId: string, motivo: string) {
+  const mov = await tx.movimientoPrestamo.findUnique({
+    where: { gastoObraId: gastoId },
+    select: { id: true, estatus: true, _count: { select: { liquidaciones: { where: { estatus: "VIGENTE" } } } } },
+  });
+  if (!mov || mov.estatus === "CANCELADO") return null;
+  if (mov._count.liquidaciones > 0) {
+    throw new ValidacionError("El préstamo de este gasto ya tiene liquidaciones en Préstamos entre obras. Cancélalas primero. No se canceló el gasto.");
+  }
+  const motivoPrestamo = `Se canceló el gasto: ${motivo}`.slice(0, 300);
+  await tx.movimientoPrestamo.update({
+    where: { id: mov.id },
+    data: { estatus: "CANCELADO", motivoCancelacion: motivoPrestamo, canceladoPorId: ctx.usuarioId, canceladoEn: new Date() },
+  });
+  await registrarAuditoriaTx(tx, {
+    empresaId: ctx.empresaId,
+    usuarioId: ctx.usuarioId,
+    entidad: "MovimientoPrestamo",
+    entidadId: mov.id,
+    accion: "CAMBIAR_ESTATUS",
+    valorAnterior: { estatus: "VIGENTE" },
+    valorNuevo: { estatus: "CANCELADO", motivoCancelacion: motivoPrestamo, gastoObraId: gastoId },
+  });
+  return mov.id;
 }
 
 // Reporte General: préstamos de una obra en una semana ----------------------

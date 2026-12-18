@@ -26,7 +26,7 @@ const fechaCorta = (iso: string) => {
   return new Date(Date.UTC(a, m - 1, d)).toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 };
 const TIPO_PARTE: Record<string, string> = { OBRA: "", PERSONA: "persona", CLIENTE: "cliente", OBRA_EXTERNA: "obra fuera de ARQENTO" };
-const ORIGEN: Record<string, string> = { MANUAL: "Manual", REPORTE_GENERAL: "Reporte General", SALDO_INICIAL: "Saldo inicial" };
+const ORIGEN: Record<string, string> = { MANUAL: "Manual", REPORTE_GENERAL: "Reporte General", SALDO_INICIAL: "Saldo inicial", GASTO: "Gasto" };
 const TH = "px-3 py-2.5 text-left text-[11px] font-bold tracking-[0.04em] text-[var(--i-tinta-2)] uppercase";
 const TD = "px-3 py-2.5 text-sm";
 const NUM = "text-right tabular-nums whitespace-nowrap";

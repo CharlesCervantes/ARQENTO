@@ -61,6 +61,7 @@ export function GastosReposicionesView({
   reposiciones,
   beneficiarios,
   beneficiarioVinculado,
+  obrasPrestamistas = [],
   dashboard,
   puedeAprobar,
   pagadorFijo,
@@ -81,6 +82,8 @@ export function GastosReposicionesView({
   reposiciones: FilaReposicion[];
   beneficiarios: { id: string; nombre: string; tipo: string }[];
   beneficiarioVinculado: { id: string; nombre: string } | null;
+  // Obras que pueden haber pagado el gasto (préstamo entre obras); vacío = no se ofrece.
+  obrasPrestamistas?: { id: string; nombre: string }[];
   dashboard: DashboardGastos;
   puedeAprobar: boolean;
   // Supervisor: sus gastos siempre quedan pagados por él (lo fija el servidor).
@@ -158,6 +161,7 @@ export function GastosReposicionesView({
                         g.categoria}{" "}
                       · {METODO_PAGO_LABEL[g.metodoPago] ?? g.metodoPago}
                       {g.pagadorNombre && ` · Pagó: ${g.pagadorNombre}`}
+                      {g.obraPrestamistaNombre && ` · Pagó: ${g.obraPrestamistaNombre} (préstamo)`}
                       {g.proveedorNombre && ` · Proveedor: ${g.proveedorNombre}`}
                     </p>
                     {g.comentario && (
@@ -379,6 +383,7 @@ export function GastosReposicionesView({
           semanaId={semanaId}
           beneficiarios={beneficiarios}
           beneficiarioVinculado={beneficiarioVinculado}
+          obrasPrestamistas={obrasPrestamistas}
           gasto={gastoEditando}
           verPrivado={verPrivado}
           pagadorFijo={pagadorFijo}
@@ -599,6 +604,7 @@ function ModalCancelarGasto({ proyectoId, gasto, onClose }: { proyectoId: string
         <p className="mt-1 text-sm text-[var(--foreground)]">
           {gasto.descripcion} · <span className="tabular-nums">{formatMoney(gasto.monto)}</span>
           {gasto.pagadorNombre && ` · Pagó: ${gasto.pagadorNombre}`}
+          {gasto.obraPrestamistaNombre && ` · Pagó: ${gasto.obraPrestamistaNombre} (préstamo)`}
         </p>
         <p className="mt-2 text-xs text-[var(--muted)]">
           El gasto no se borra: queda «Cancelado» con este motivo. Si estaba en una reposición sin pagar, sale de
