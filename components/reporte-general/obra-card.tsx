@@ -1,6 +1,7 @@
 import { Table, Thead, Tr, Th, Td } from "@/components/ui/table";
 import { EstadoPagoBadge } from "./estado-pago-badge";
 import { BotonLiquidar } from "./boton-liquidar";
+import { BotonCancelarLiquidacion } from "./boton-cancelar-liquidacion";
 import { CeldaRecibo } from "./celda-recibo";
 import { RevisionCoincidencia } from "./revision-coincidencia";
 import { GRID_PROYECTOS } from "./grid-proyectos";
@@ -87,6 +88,9 @@ export function CeldaEstado({
         <p className="mt-0.5 text-[11px] text-[var(--muted)]">Saldo de {fila.pago.saldoDe.semana}</p>
       )}
       {fila.estatusPago === "LIQUIDADO" && <DetallePago pago={fila.pago} />}
+      {fila.estatusPago === "LIQUIDADO" && puedeLiquidar && fila.movimientoId && reposicion === null && (
+        <BotonCancelarLiquidacion movimientoId={fila.movimientoId} montoPagado={fila.pago.montoPagado} />
+      )}
       {conAbonosParciales && (
         <p className="mt-0.5 text-[11px] text-[var(--muted)]">
           Abonado {formatMoney(reposicion.abonado)} · Saldo {formatMoney(reposicion.saldoPendiente)}

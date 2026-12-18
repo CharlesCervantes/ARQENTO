@@ -1,7 +1,7 @@
 import "server-only";
 import * as z from "zod";
 import { db } from "@/lib/server/db";
-import type { Prisma } from "@/lib/generated/prisma/client";
+import { Prisma } from "@/lib/generated/prisma/client";
 import { registrarAuditoria, registrarAuditoriaTx } from "@/lib/server/auditoria";
 import { puedeEmitirEstimacionCliente, puedeMaterializarEstimacionHistorica } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
@@ -1829,4 +1829,197 @@ export async function semanasPorEmitirPorProyecto(
     resultado.set(proyectoId, lista);
   }
   return resultado;
+}
+
+// ---------------------------------------------------------------------------
+// Cancelar emisión (diciembre 2026): regresa a BORRADOR una estimación emitida
+// por error, para completarla y volver a emitirla con el mismo folio.
+// - Solo la última emitida de su tipo (General o Privada): su folio regresa
+//   al contador, así que la siguiente emisión vuelve a tomarlo.
+// - No se puede si tiene cobros o fondo aplicado vigentes, o si ya está en
+//   Contabilidad: eso se corrige primero.
+// - Se borra lo congelado al emitir (precios y gastos de la capa) y se
+//   conserva completo en la bitácora, junto con el motivo. La semana sigue
+//   cerrada; ya sin nada emitido se puede reabrir.
+// - Al cancelar la Privada se puede cancelar también la General de la misma
+//   semana (emitir la Privada la emite sola). Todo o nada.
+// - Si se cancela una General, la administración interna de la semana vuelve
+//   a su base preliminar (sincronizarAdministracionInternaSemanaTx).
+// ---------------------------------------------------------------------------
+
+const MotivoCancelarEmisionSchema = z
+  .string({ error: "Escribe el motivo." })
+  .trim()
+  .min(3, "Escribe el motivo (al menos 3 letras).")
+  .max(500, "El motivo es demasiado largo.");
+
+async function cancelarEmisionCapaTx(
+  tx: Cliente,
+  ctx: { empresaId: string; usuarioId: string },
+  capaId: string,
+  motivo: string
+) {
+  await tx.$queryRaw`SELECT id FROM estimacion_cliente_capas WHERE id = ${capaId} FOR UPDATE`;
+  const c = await tx.estimacionClienteCapa.findFirst({
+    where: { id: capaId, estimacionCliente: { empresaId: ctx.empresaId } },
+    include: {
+      detalle: true,
+      gastos: { include: { detalle: true } },
+      movimientosFinancieros: { where: { estatus: "VIGENTE" }, select: { id: true } },
+      estimacionCliente: { select: { proyectoId: true, semanaId: true } },
+    },
+  });
+  if (!c) throw new RegistroNoEncontradoError("La estimación");
+  const nombre = c.capa === "PRIVADO" ? "Privada" : "General";
+  if (c.estatus !== "EMITIDA") throw new ValidacionError(`La estimación ${nombre} de esta semana no está emitida.`);
+  if (c.movimientosFinancieros.length > 0) {
+    throw new ValidacionError(`La estimación ${nombre} ${c.numero} tiene cobros o fondo aplicado. Cancélalos primero en Control contractual. No se cambió nada.`);
+  }
+  if (c.incluidoEnContabilidad) {
+    throw new ValidacionError(`La estimación ${nombre} ${c.numero} ya está incluida en Contabilidad. Quítala de ahí primero. No se cambió nada.`);
+  }
+  const proyectoId = c.estimacionCliente.proyectoId;
+  const campoContador = c.capa === "OPERATIVO" ? "ultimoNumeroEstimacionOperativo" : "ultimoNumeroEstimacionPrivado";
+  const proyecto = await tx.proyecto.findUniqueOrThrow({
+    where: { id: proyectoId },
+    select: { ultimoNumeroEstimacionOperativo: true, ultimoNumeroEstimacionPrivado: true },
+  });
+  const ultimo = c.capa === "OPERATIVO" ? proyecto.ultimoNumeroEstimacionOperativo : proyecto.ultimoNumeroEstimacionPrivado;
+  const posterior = await tx.estimacionClienteCapa.count({
+    where: { capa: c.capa, estatus: "EMITIDA", numero: { gt: c.numero ?? 0 }, estimacionCliente: { proyectoId } },
+  });
+  if (c.numero === null || c.numero !== ultimo || posterior > 0) {
+    throw new ValidacionError(`Solo se puede cancelar la última estimación ${nombre} emitida (la ${ultimo}). No se cambió nada.`);
+  }
+
+  const anterior = {
+    estatus: c.estatus,
+    numero: c.numero,
+    emitidoEn: c.emitidoEn,
+    emitidoPorId: c.emitidoPorId,
+    subtotal: Number(c.subtotal),
+    montoAdministracionTrabajos: Number(c.montoAdministracionTrabajos),
+    subtotalGastosCobrables: Number(c.subtotalGastosCobrables),
+    porcentajeAdministracionGastos: numOrNull(c.porcentajeAdministracionGastos),
+    montoAdministracionGastos: Number(c.montoAdministracionGastos),
+    montoIVA: Number(c.montoIVA),
+    total: Number(c.total),
+    // Datos del documento, congelados la primera vez que se descargó.
+    fechaCorteDocumento: c.fechaCorteDocumento,
+    montoContratoCongelado: numOrNull(c.montoContratoCongelado),
+    brandingSnapshot: c.brandingSnapshot,
+    detalleCongelado: c.detalle,
+    gastosCongelados: c.gastos,
+  };
+  const gastoIds = c.gastos.map((g) => g.id);
+  await tx.estimacionClienteGastoDetalle.deleteMany({ where: { estimacionClienteGastoId: { in: gastoIds } } });
+  await tx.estimacionClienteGasto.deleteMany({ where: { id: { in: gastoIds } } });
+  await tx.estimacionClienteCapaConcepto.deleteMany({ where: { estimacionClienteCapaId: capaId } });
+  await tx.estimacionClienteCapa.update({
+    where: { id: capaId },
+    data: {
+      estatus: "BORRADOR",
+      numero: null,
+      emitidoEn: null,
+      emitidoPorId: null,
+      subtotal: 0,
+      montoAdministracionTrabajos: 0,
+      subtotalGastosCobrables: 0,
+      porcentajeAdministracionGastos: null,
+      montoAdministracionGastos: 0,
+      montoIVA: 0,
+      total: 0,
+      fechaCorteDocumento: null,
+      montoContratoCongelado: null,
+      brandingSnapshot: Prisma.DbNull,
+    },
+  });
+  await tx.proyecto.update({ where: { id: proyectoId }, data: { [campoContador]: c.numero - 1 } });
+  await registrarAuditoriaTx(tx, {
+    empresaId: ctx.empresaId,
+    usuarioId: ctx.usuarioId,
+    entidad: "EstimacionClienteCapa",
+    entidadId: capaId,
+    accion: "CAMBIAR_ESTATUS",
+    valorAnterior: anterior,
+    valorNuevo: { estatus: "BORRADOR", numero: null, motivo: `Emisión cancelada: ${motivo}`, [campoContador]: c.numero - 1 },
+  });
+  return { capa: c.capa, numero: c.numero, proyectoId, semanaId: c.estimacionCliente.semanaId };
+}
+
+export async function cancelarEmisionEstimacion(
+  usuario: UsuarioSesion,
+  estimacionClienteCapaId: string,
+  datos: { motivo: unknown; incluirGeneral?: boolean }
+) {
+  if (!puedeEmitirEstimacionCliente(usuario)) throw new SinPermisoError();
+  const empresaId = requerirEmpresa(usuario);
+  const leido = MotivoCancelarEmisionSchema.safeParse(datos.motivo);
+  if (!leido.success) throw new ValidacionError(leido.error.issues[0]?.message ?? "Escribe el motivo.");
+  const motivo = leido.data;
+
+  const referencia = await db.estimacionClienteCapa.findFirst({
+    where: { id: estimacionClienteCapaId, estimacionCliente: { empresaId } },
+    select: { capa: true, estimacionClienteId: true, estimacionCliente: { select: { proyectoId: true } } },
+  });
+  if (!referencia) throw new RegistroNoEncontradoError("La estimación");
+
+  return db.$transaction(async (tx) => {
+    // Mismo orden de bloqueo que emitir: proyecto primero, luego la capa.
+    await tx.$queryRaw`SELECT id FROM proyectos WHERE id = ${referencia.estimacionCliente.proyectoId} FOR UPDATE`;
+    const ctx = { empresaId, usuarioId: usuario.id };
+    const canceladas = [await cancelarEmisionCapaTx(tx, ctx, estimacionClienteCapaId, motivo)];
+    if (referencia.capa === "PRIVADO" && datos.incluirGeneral) {
+      const general = await tx.estimacionClienteCapa.findFirst({
+        where: { estimacionClienteId: referencia.estimacionClienteId, capa: "OPERATIVO", estatus: "EMITIDA" },
+        select: { id: true },
+      });
+      if (general) canceladas.push(await cancelarEmisionCapaTx(tx, ctx, general.id, motivo));
+    }
+    if (canceladas.some((c) => c.capa === "OPERATIVO")) {
+      const { sincronizarAdministracionInternaSemanaTx } = await import("@/lib/server/reporte-general/administracion-interna");
+      await sincronizarAdministracionInternaSemanaTx(tx, ctx, canceladas[0].proyectoId, canceladas[0].semanaId);
+    }
+    return canceladas.map(({ capa, numero }) => ({ capa, numero }));
+  });
+}
+
+// Para la ventana de Cancelar emisión: si la estimación se puede cancelar y,
+// en la Privada, si la General de la semana está emitida (y es cancelable).
+export async function puedeCancelarseEmision(
+  usuario: UsuarioSesion,
+  estimacionClienteCapaId: string
+): Promise<{ cancelable: boolean; motivo: string | null; general: { numero: number; cancelable: boolean } | null }> {
+  if (!puedeEmitirEstimacionCliente(usuario)) return { cancelable: false, motivo: null, general: null };
+  const empresaId = requerirEmpresa(usuario);
+  const revisar = async (capaId: string): Promise<string | null> => {
+    const c = await db.estimacionClienteCapa.findFirst({
+      where: { id: capaId, estimacionCliente: { empresaId } },
+      include: {
+        movimientosFinancieros: { where: { estatus: "VIGENTE" }, select: { id: true } },
+        estimacionCliente: { select: { proyecto: { select: { ultimoNumeroEstimacionOperativo: true, ultimoNumeroEstimacionPrivado: true } } } },
+      },
+    });
+    if (!c || c.estatus !== "EMITIDA") return "No está emitida.";
+    if (c.movimientosFinancieros.length > 0) return "Tiene cobros o fondo aplicado: cancélalos primero.";
+    if (c.incluidoEnContabilidad) return "Está incluida en Contabilidad: quítala de ahí primero.";
+    const p = c.estimacionCliente.proyecto;
+    const ultimo = c.capa === "OPERATIVO" ? p.ultimoNumeroEstimacionOperativo : p.ultimoNumeroEstimacionPrivado;
+    if (c.numero !== ultimo) return `Solo se puede cancelar la última emitida (la ${ultimo}).`;
+    return null;
+  };
+  const motivo = await revisar(estimacionClienteCapaId);
+  const capa = await db.estimacionClienteCapa.findFirst({
+    where: { id: estimacionClienteCapaId, estimacionCliente: { empresaId } },
+    select: { capa: true, estimacionClienteId: true },
+  });
+  let general: { numero: number; cancelable: boolean } | null = null;
+  if (capa?.capa === "PRIVADO") {
+    const g = await db.estimacionClienteCapa.findFirst({
+      where: { estimacionClienteId: capa.estimacionClienteId, capa: "OPERATIVO", estatus: "EMITIDA" },
+      select: { id: true, numero: true },
+    });
+    if (g?.numero != null) general = { numero: g.numero, cancelable: (await revisar(g.id)) === null };
+  }
+  return { cancelable: motivo === null, motivo, general };
 }

@@ -1837,6 +1837,18 @@ Decisión del usuario (8-dic-2026). El folio se asigna al emitir, así que emiti
 - Al 8-dic-2026 solo CIÉNEGA tiene una General anterior en borrador (semana 48, antes que la 49), así que su General 48 se emite antes que las siguientes.
 - Corrección de datos (8-dic-2026, autorizada por el usuario): en ASADOR GUADALUPE la General de la semana 47 pasó a Estimación 1 y la de la 49 a Estimación 2. Ninguna tenía pagos aplicados. Queda en bitácora. Respaldo previo: `prd-2026-12-08-antes-folios-asador.dump`.
 
+## 49.12.3 Cancelar emisión (diciembre 2026)
+
+Decisión del usuario (18-dic-2026), después de emitir por error VILLAS LA HERRADURA S51 y ASADOR GUADALUPE S51 (las dos se revirtieron a mano ese día, con respaldo y bitácora).
+
+- Botón **«Cancelar emisión»** en la estimación emitida (General o Privada). Solo Administrador y Director (quienes emiten). Pide **motivo**.
+- La estimación regresa a **borrador** y su folio regresa al contador: al volver a emitir toma **el mismo número**.
+- Solo la **última emitida** de su tipo. No se puede si tiene **cobros o fondo aplicado vigentes** (se cancelan antes en Control contractual) o si ya está **en Contabilidad**.
+- Al cancelar la **Privada** se puede cancelar también la **General** de la misma semana (casilla marcada por default; emitir la Privada la emite sola). Todo o nada.
+- Se borra lo congelado al emitir (precios, gastos de la capa) y los datos del documento congelados en la primera descarga (fecha de corte, monto de contrato, logo); todo queda completo en la bitácora con el motivo.
+- Si se cancela una General, la administración interna de la semana vuelve a su base preliminar del cierre; si ya estaba pagada, queda marcada para revisión (sin cambiar lo pagado).
+- La semana sigue **cerrada**; ya sin nada emitido se puede reabrir.
+
 ## 49.13 Gasto cobrable solo en Privado (noviembre 2026)
 
 Un gasto u orden de compra puede ser «Cobrable solo en Privado»: entra a la estimación privada con su administración y nunca a la General. Solo la elige quien ve información privada. Para el Supervisor el gasto no existe: tampoco su orden de compra, PDF, archivos, requisición o reposición, salvo lo que él capturó, solicitó o pagó (lo ve como no cobrable). Administrador o Director con Vista privada apagada lo ven como no cobrable, porque es un pago real de la empresa; si lo editan se conserva. Las órdenes de compra ahora también dejan elegir el tratamiento, que pasa al gasto que generan. «Cobrable en estimación» sigue entrando a las dos capas.

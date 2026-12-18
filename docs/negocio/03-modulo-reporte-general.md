@@ -271,6 +271,21 @@ con la etiqueta de su semana («de Semana 48 · 2026»).
 - Solo la semana en curso los recibe; al consultar una semana pasada se ve
   como siempre.
 
+### 3.2 Cancelar liquidación (diciembre 2026)
+
+Decisión del usuario (18-dic-2026). Debajo de un pago liquidado, el enlace
+**«Cancelar liquidación»** (quienes pueden liquidar; pide **motivo**) regresa el
+pago a **pendiente** para volver a liquidarlo, por ejemplo con otra cantidad.
+
+- El pago no se borra ni cambia su importe; la liquidación anterior (fecha,
+  método, monto pagado) queda completa en la bitácora.
+- Si al liquidar se pasó un **saldo a otra semana** y sigue pendiente, se
+  cancela junto. Si ese saldo ya se pagó, primero se cancela esa liquidación.
+- No aplica a **reposiciones** (se corrigen en Gastos → Reposiciones) ni a
+  pagos cubiertos por un **préstamo entre obras**.
+- Un recibo ya generado no se toca: al volver a generarlo, el anterior queda
+  reemplazado.
+
 ## 4. Reglas de negocio confirmadas (acumuladas de sesiones anteriores + esta sesión)
 
 1. Los montos pueden cambiar entre la estimación inicial (lunes) y el pago final (viernes).

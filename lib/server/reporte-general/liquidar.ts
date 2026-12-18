@@ -328,3 +328,111 @@ export async function liquidarMovimiento(
     return liquidarMovimientoTx(tx, { empresaId, usuarioId: usuario.id }, movimientoId, datos, monto);
   });
 }
+
+// ---------------------------------------------------------------------------
+// Cancelar liquidación (diciembre 2026): regresa un pago LIQUIDADO a
+// PENDIENTE_PAGO para volver a liquidarlo (por ejemplo, con otra cantidad).
+// El pago no se borra ni cambia su importe; la liquidación anterior queda
+// completa en la bitácora con el motivo.
+// - Si al liquidar se trasladó un saldo a otra semana y ese saldo sigue
+//   pendiente, se cancela junto; si ya se pagó, no se puede.
+// - No aplica a reposiciones (sus abonos se corrigen en Gastos →
+//   Reposiciones) ni a pagos cubiertos por un préstamo entre obras.
+// - Un recibo ya generado no se toca: al volver a generarlo, el anterior queda
+//   reemplazado (SUPERSEDIDO).
+// ---------------------------------------------------------------------------
+
+const MotivoCancelacionSchema = z
+  .string({ error: "Escribe el motivo." })
+  .trim()
+  .min(3, "Escribe el motivo (al menos 3 letras).")
+  .max(500, "El motivo es demasiado largo.");
+
+export async function cancelarLiquidacionTx(
+  tx: Cliente,
+  ctx: { empresaId: string; usuarioId: string },
+  movimientoId: string,
+  motivo: string
+) {
+  await tx.$queryRaw`SELECT id FROM movimientos_semanales WHERE id = ${movimientoId} FOR UPDATE`;
+  const movimiento = await tx.movimientoSemanal.findFirst({
+    where: { id: movimientoId, beneficiarioProyecto: { proyecto: { empresaId: ctx.empresaId } } },
+    include: {
+      saldosTrasladados: { select: { id: true, estatusPago: true, estatusAprobacion: true, montoFinSemana: true, montoEntreSemana: true } },
+    },
+  });
+  if (!movimiento) throw new RegistroNoEncontradoError("El movimiento");
+  if (movimiento.estatusPago !== "LIQUIDADO") throw new ValidacionError("Este pago no está liquidado.");
+  if (movimiento.origen === "REPOSICION_GASTOS") {
+    throw new ValidacionError("Una reposición se corrige desde Gastos → Reposiciones (sus abonos). No se cambió nada.");
+  }
+  const prestamos = await tx.prestamoPagoReporte.count({ where: { movimientoSemanalId: movimientoId } });
+  if (prestamos > 0) {
+    throw new ValidacionError("Este pago está cubierto por un préstamo entre obras. Corrígelo primero en Préstamos entre obras. No se cambió nada.");
+  }
+  const saldosVivos = movimiento.saldosTrasladados.filter((s) => s.estatusAprobacion !== "CANCELADO" && s.estatusAprobacion !== "RECHAZADO");
+  if (saldosVivos.some((s) => s.estatusPago !== "PENDIENTE_PAGO")) {
+    throw new ValidacionError("El saldo que se pasó a otra semana ya se pagó. Cancela primero esa liquidación. No se cambió nada.");
+  }
+
+  for (const s of saldosVivos) {
+    await tx.movimientoSemanal.update({ where: { id: s.id }, data: { estatusAprobacion: "CANCELADO" } });
+    await registrarAuditoriaTx(tx, {
+      empresaId: ctx.empresaId,
+      usuarioId: ctx.usuarioId,
+      entidad: "MovimientoSemanal",
+      entidadId: s.id,
+      accion: "CAMBIAR_ESTATUS",
+      valorAnterior: { estatusAprobacion: s.estatusAprobacion, estatusPago: s.estatusPago },
+      valorNuevo: { estatusAprobacion: "CANCELADO", motivo: `Se canceló la liquidación de la que salió este saldo: ${motivo}`, movimientoOrigenSaldoId: movimientoId },
+    });
+  }
+
+  const anterior = {
+    estatusPago: movimiento.estatusPago,
+    fechaPago: movimiento.fechaPago,
+    metodoPago: movimiento.metodoPago,
+    referenciaPago: movimiento.referenciaPago,
+    notasPago: movimiento.notasPago,
+    liquidadoPorId: movimiento.liquidadoPorId,
+    liquidadoEn: movimiento.liquidadoEn,
+    montoPagado: movimiento.montoPagado === null ? null : Number(movimiento.montoPagado),
+    resultadoLiquidacion: movimiento.resultadoLiquidacion,
+    saldoTrasladado: movimiento.saldoTrasladado === null ? null : Number(movimiento.saldoTrasladado),
+    saldosCancelados: saldosVivos.map((s) => s.id),
+  };
+  const actualizado = await tx.movimientoSemanal.update({
+    where: { id: movimientoId },
+    data: {
+      estatusPago: "PENDIENTE_PAGO",
+      fechaPago: null,
+      metodoPago: null,
+      referenciaPago: null,
+      notasPago: null,
+      liquidadoPorId: null,
+      liquidadoEn: null,
+      montoPagado: null,
+      resultadoLiquidacion: null,
+      saldoTrasladado: null,
+    },
+  });
+  await registrarAuditoriaTx(tx, {
+    empresaId: ctx.empresaId,
+    usuarioId: ctx.usuarioId,
+    entidad: "MovimientoSemanal",
+    entidadId: movimientoId,
+    accion: "CAMBIAR_ESTATUS",
+    valorAnterior: anterior,
+    valorNuevo: { estatusPago: "PENDIENTE_PAGO", motivo: `Liquidación cancelada: ${motivo}` },
+  });
+  return actualizado;
+}
+
+export async function cancelarLiquidacion(usuario: UsuarioSesion, movimientoId: string, motivoCrudo: unknown) {
+  if (!puedeLiquidarPagos(usuario)) throw new SinPermisoError();
+  if (!usuario.empresa) throw new SinPermisoError();
+  const empresaId = usuario.empresa.id;
+  const leido = MotivoCancelacionSchema.safeParse(motivoCrudo);
+  if (!leido.success) throw new ValidacionError(leido.error.issues[0]?.message ?? "Escribe el motivo.");
+  return db.$transaction((tx) => cancelarLiquidacionTx(tx, { empresaId, usuarioId: usuario.id }, movimientoId, leido.data));
+}
