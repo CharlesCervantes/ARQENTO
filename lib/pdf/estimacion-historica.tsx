@@ -7,6 +7,7 @@ import {
   sufijoTasa,
   tasaComun,
 } from "@/lib/control-de-obra/presentacion-estimacion-privada";
+import { etiquetaEsquemaContractual } from "@/lib/control-de-obra/etiqueta-esquema";
 import { aplanarGastosCobrables } from "@/lib/control-de-obra/lineas-gasto-estimacion";
 
 // Documento @react-pdf/renderer del historial documental — se renderiza en
@@ -170,7 +171,7 @@ function PaginaControlContractual({ datos }: { datos: DatosDocumentoEstimacion }
       <View style={styles.seccion}>
         <Text style={styles.seccionTitulo}>Información contractual</Text>
         <View style={styles.grid}>
-          <ItemGrid etiqueta="Esquema contractual" valor={cc.proyecto.esquemaContractual ?? "Sin definir"} />
+          <ItemGrid etiqueta="Esquema contractual" valor={etiquetaEsquemaContractual(cc.proyecto.esquemaContractual)} />
           <ItemGrid
             etiqueta="Fecha de inicio"
             valor={cc.proyecto.fechaInicio ? formatFecha(cc.proyecto.fechaInicio) : "—"}
