@@ -33,6 +33,10 @@ export type ProyectoListado = {
   pendientesAprobar: number;
   // Semanas con avance aprobado que aún no se cierran (diciembre 2026).
   cierrePendiente: { numero: number; anio: number }[];
+  // Gastos en revisión y semanas cerradas con estimación sin emitir
+  // (diciembre 2026). Vacíos para quien no puede aprobar ni emitir.
+  gastosPorAprobar: number;
+  porEmitir: { numero: number; anio: number; capas: ("OPERATIVO" | "PRIVADO")[] }[];
   // null: el proyecto no tiene cifras de Inicio (cerrado o cancelado, o la
   // Empresa no tiene el módulo Inicio).
   fila: FilaProyectoDashboard | null;
@@ -255,6 +259,43 @@ function CierrePendiente({ p }: { p: ProyectoListado }) {
   );
 }
 
+// «Por emitir»: semanas ya cerradas cuya estimación sigue en borrador con
+// importe. Lleva a la General si la primera semana la tiene pendiente; si no,
+// a la Privada.
+function PorEmitir({ p }: { p: ProyectoListado }) {
+  if (p.porEmitir.length === 0) return null;
+  const semanas = p.porEmitir.map((s) => `S${s.numero}`).join(", ");
+  const destino = p.porEmitir[0].capas.includes("OPERATIVO") ? "general" : "privado";
+  return (
+    <Link
+      href={`/control-de-obra/${p.id}/cliente/${destino}/estimacion`}
+      title="La semana ya se cerró y su estimación no se ha emitido"
+      className={cn(
+        "inline-flex w-fit items-center gap-1.5 rounded-full bg-sky-100 px-2.5 py-1 text-xs font-bold whitespace-nowrap text-sky-800 ring-1 ring-sky-300 hover:underline",
+        ANILLO_FOCO
+      )}
+    >
+      <span aria-hidden className="h-[7px] w-[7px] rounded-full bg-sky-500" />
+      Por emitir · {semanas}
+    </Link>
+  );
+}
+
+function GastosPorAprobar({ p }: { p: ProyectoListado }) {
+  if (p.gastosPorAprobar === 0) return null;
+  return (
+    <Link
+      href={`/control-de-obra/${p.id}/ejecucion/gastos`}
+      className={cn(
+        "inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--i-aviso-suave)] px-2.5 py-1 text-xs font-bold text-[var(--i-aviso)] hover:underline",
+        ANILLO_FOCO
+      )}
+    >
+      {p.gastosPorAprobar} gasto{p.gastosPorAprobar === 1 ? "" : "s"} por aprobar
+    </Link>
+  );
+}
+
 function PendientesAprobar({ p }: { p: ProyectoListado }) {
   if (p.pendientesAprobar === 0) return null;
   return (
@@ -328,10 +369,14 @@ function TarjetaProyecto({ p, esSupervisor, menu }: { p: ProyectoListado; esSupe
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <Chip p={p} esSupervisor={esSupervisor} />
           <CierrePendiente p={p} />
+          <PorEmitir p={p} />
         </div>
       </div>
       <LineaDetalle p={p} esSupervisor={esSupervisor} />
-      <PendientesAprobar p={p} />
+      <div className="flex flex-wrap gap-1.5 empty:hidden">
+        <PendientesAprobar p={p} />
+        <GastosPorAprobar p={p} />
+      </div>
       {p.fila && <Avance fila={p.fila} esSupervisor={esSupervisor} />}
       <div className="mt-auto flex items-center justify-between gap-3 border-t border-[var(--i-linea)] pt-3.5">
         <PorPagar fila={p.fila} />
@@ -369,7 +414,10 @@ function TablaProyectos({ proyectos, esSupervisor, menu }: { proyectos: Proyecto
               <td className="max-w-[320px] px-5 py-3.5">
                 <div className="truncate font-bold">{p.nombre}</div>
                 <LineaDetalle p={p} esSupervisor={esSupervisor} />
-                <div className="mt-1 empty:hidden"><PendientesAprobar p={p} /></div>
+                <div className="mt-1 flex flex-wrap gap-1.5 empty:hidden">
+                  <PendientesAprobar p={p} />
+                  <GastosPorAprobar p={p} />
+                </div>
               </td>
               <td className="px-3 py-3.5 text-[var(--i-tinta-2)]">{p.cliente ?? "Sin cliente"}</td>
               <td className="px-3 py-3.5">
@@ -388,6 +436,7 @@ function TablaProyectos({ proyectos, esSupervisor, menu }: { proyectos: Proyecto
                 <div className="flex flex-col items-start gap-1.5">
                   <Chip p={p} esSupervisor={esSupervisor} />
                   <CierrePendiente p={p} />
+                  <PorEmitir p={p} />
                 </div>
               </td>
               <td className="px-5 py-3.5">

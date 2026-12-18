@@ -62,6 +62,16 @@ pantallas. Sus rutas viejas (`/contrato/...`) redirigen a Avance de obra.
   avance aprobado en una semana (la actual o anteriores) que aún no se cierra.
   En tarjetas va debajo del estado; en lista, en la columna Estado. Lo ve
   también el Supervisor, en sus obras.
+- **Proyectos:** el indicador **«Por emitir · S48, S49»** marca las semanas
+  ya cerradas cuya estimación sigue en borrador con importe (un borrador sin
+  importe no se puede emitir y no se avisa; tampoco una obra con estimaciones
+  bloqueadas ni una semana histórica migrada). Va junto a «Cierre pendiente» y
+  lleva a la estimación General, o a la Privada si la primera semana solo
+  tiene pendiente la Privada. La Privada solo cuenta con Vista privada activa.
+  Solo lo ven Administrador y Director (quienes emiten). Diciembre 2026.
+- **Proyectos:** el indicador **«N gastos por aprobar»** va junto a «N avances
+  por aprobar», aunque la obra muestre otro motivo (por ejemplo, un pago
+  pendiente). Lleva a Gastos de la obra. Solo lo ven quienes aprueban gastos.
 - **Proyectos:** recuerda por usuario la última vista elegida (Tarjetas o
   Lista).
 - **Menú de la obra:** Avance de obra Priv. y Cliente Priv. van en naranja.

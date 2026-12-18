@@ -4,7 +4,7 @@ import { db } from "@/lib/server/db";
 import { cerrarSemana } from "@/lib/server/control-de-obra/cierre-semana";
 import { guardarAvanceSemanal, cambiarEstatusAprobacionAvance } from "@/lib/server/control-de-obra/avance";
 import { asignarConcepto, crearContratoContratista } from "@/lib/server/control-de-obra/estructura-contractual";
-import { emitirEstimacion, estatusEstimacionGeneral } from "@/lib/server/control-de-obra/estimacion-cliente";
+import { emitirEstimacion, estatusEstimacionGeneral, semanasPorEmitirPorProyecto } from "@/lib/server/control-de-obra/estimacion-cliente";
 import { EMPRESA, PROYECTO, SEMANA, admin, baseLimpiaConDatos } from "./apoyo/base";
 
 // Las estimaciones van en orden de semana (diciembre 2026): una semana no se
@@ -75,5 +75,36 @@ describe("Estimaciones en orden de semana", () => {
     assert.match(r.general && !r.general.emitida ? r.general.motivo : "", /semana 41/);
     assert.deepEqual([(await capa(S42, "PRIVADO")).estatus, (await capa(S42, "PRIVADO")).numero], ["EMITIDA", 2]);
     assert.equal((await capa(S42, "OPERATIVO")).estatus, "BORRADOR");
+  });
+});
+
+// «Por emitir» en Proyectos (diciembre 2026): semanas cerradas con
+// estimación en borrador con importe.
+describe("Semanas por emitir en Proyectos", () => {
+  beforeEach(() => baseLimpiaConDatos());
+
+  const porEmitir = async (incluirPrivado: boolean) => (await semanasPorEmitirPorProyecto(EMPRESA, [PROYECTO], incluirPrivado)).get(PROYECTO) ?? [];
+
+  test("solo semanas cerradas con importe; la Privada solo con incluirPrivado; desaparecen al emitir", async () => {
+    await dosSemanasCerradas({ generalA: 0 });
+    assert.deepEqual(await porEmitir(false), [{ numero: 42, anio: 2026, capas: ["OPERATIVO"] }], "la General 41 sin importe no se avisa");
+    assert.deepEqual(await porEmitir(true), [
+      { numero: 41, anio: 2026, capas: ["PRIVADO"] },
+      { numero: 42, anio: 2026, capas: ["OPERATIVO", "PRIVADO"] },
+    ]);
+
+    await emitirEstimacion(admin, (await capa(SEMANA, "PRIVADO")).id, false);
+    await emitirEstimacion(admin, (await capa(S42, "OPERATIVO")).id, false);
+    assert.deepEqual(await porEmitir(true), [{ numero: 42, anio: 2026, capas: ["PRIVADO"] }]);
+    await emitirEstimacion(admin, (await capa(S42, "PRIVADO")).id, false);
+    assert.deepEqual(await porEmitir(true), []);
+  });
+
+  test("una semana abierta o una obra con estimaciones bloqueadas no se avisa", async () => {
+    await dosSemanasCerradas();
+    await db.cierreSemanaProyecto.updateMany({ where: { proyectoId: PROYECTO, semanaId: S42 }, data: { estatus: "ABIERTA" } });
+    assert.deepEqual((await porEmitir(false)).map((s) => s.numero), [41]);
+    await db.proyecto.update({ where: { id: PROYECTO }, data: { motivoBloqueoEstimaciones: "Migración en revisión" } });
+    assert.deepEqual(await porEmitir(true), []);
   });
 });
