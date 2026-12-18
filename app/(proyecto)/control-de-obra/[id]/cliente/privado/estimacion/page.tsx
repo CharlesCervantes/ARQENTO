@@ -26,6 +26,7 @@ import { iconosDePartidas } from "@/lib/server/control-de-obra/estructura-contra
 import { ResumenEstimacionPrivada } from "@/components/control-de-obra/resumen-estimacion";
 import { ConfigurarIvaEstimacion } from "@/components/control-de-obra/configurar-iva-estimacion";
 import { EmitirEstimacion } from "@/components/control-de-obra/emitir-estimacion";
+import { puedeCancelarseEmision } from "@/lib/server/control-de-obra/estimacion-cliente";
 import { MaterializarEstimacionHistorica } from "@/components/control-de-obra/materializar-estimacion-historica";
 import { Card } from "@/components/ui/card";
 import { DetalleExterna } from "@/components/control-de-obra/estimaciones-externas";
@@ -230,6 +231,11 @@ export default async function ClientePrivadoEstimacionPage({
                 emitidoEn={congelado.estimacion.emitidoEn}
                 puedeEmitir={puedeEmitirEstimacionCliente(usuario) && !resumenCierre.motivoBloqueo}
                 fondoDisponible={fondoDisponible}
+                cancelacion={
+                  congelado.estimacion.estatus === "EMITIDA" && puedeEmitirEstimacionCliente(usuario)
+                    ? await puedeCancelarseEmision(usuario, congelado.estimacion.id)
+                    : null
+                }
                 emiteGeneral={
                   congelado.estimacion.estatus === "BORRADOR" &&
                   (await estatusEstimacionGeneral(usuario, id, semana.id)) === "BORRADOR"

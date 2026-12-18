@@ -55,6 +55,7 @@ import {
 } from "@/lib/server/control-de-obra/recibos";
 import {
   emitirEstimacion,
+  cancelarEmisionEstimacion,
   configurarIvaEstimacion,
   materializarEstimacionHistorica,
 } from "@/lib/server/control-de-obra/estimacion-cliente";
@@ -873,6 +874,36 @@ export async function emitirEstimacionAction(
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/control-contractual`);
   revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/estimacion`);
   return { emitida: true, aviso };
+}
+
+export type CancelarEmisionFormState = { error?: string; cancelada?: boolean; aviso?: string } | undefined;
+
+// Cancelar emisión (diciembre 2026): la estimación regresa a borrador con su
+// folio; motivo obligatorio.
+export async function cancelarEmisionAction(
+  proyectoId: string,
+  estimacionId: string,
+  _state: CancelarEmisionFormState,
+  formData: FormData
+): Promise<CancelarEmisionFormState> {
+  const usuario = await requireSession();
+  let aviso: string;
+  try {
+    const canceladas = await cancelarEmisionEstimacion(usuario, estimacionId, {
+      motivo: formData.get("motivo"),
+      incluirGeneral: formData.get("incluirGeneral") === "on",
+    });
+    aviso = `Se canceló la emisión: ${canceladas.map((c) => `${c.capa === "PRIVADO" ? "Privada" : "General"} ${c.numero}`).join(" y ")}. Quedó en borrador; al volver a emitir toma el mismo número.`;
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/estimacion`);
+  revalidatePath(`/control-de-obra/${proyectoId}/cliente/general/control-contractual`);
+  revalidatePath(`/control-de-obra/${proyectoId}`, "layout");
+  revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/control-contractual`);
+  revalidatePath(`/control-de-obra/${proyectoId}/cliente/privado/estimacion`);
+  revalidatePath("/reporte-general");
+  return { cancelada: true, aviso };
 }
 
 export type EstimadoPrivadoFormState = { error?: string; guardado?: boolean } | undefined;

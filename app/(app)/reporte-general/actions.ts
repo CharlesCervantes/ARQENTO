@@ -3,7 +3,7 @@
 import * as z from "zod";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/server/auth/dal";
-import { liquidarMovimiento } from "@/lib/server/reporte-general/liquidar";
+import { cancelarLiquidacion, liquidarMovimiento } from "@/lib/server/reporte-general/liquidar";
 import { resolverCoincidenciaAdministracionInterna } from "@/lib/server/reporte-general/administracion-interna";
 import { generarRecibo, generarReciboSaldo } from "@/lib/server/control-de-obra/recibos";
 import { generarReciboPersonal } from "@/lib/server/reporte-general/recibos-personal";
@@ -54,6 +54,25 @@ export async function liquidarMovimientoAction(
   }
   revalidatePath("/reporte-general");
   return { guardado: true };
+}
+
+export type CancelarLiquidacionState = { error?: string; cancelada?: boolean } | undefined;
+
+// Cancelar liquidación (diciembre 2026): el pago regresa a pendiente para
+// volver a liquidarlo; motivo obligatorio.
+export async function cancelarLiquidacionAction(
+  movimientoId: string,
+  _state: CancelarLiquidacionState,
+  formData: FormData
+): Promise<CancelarLiquidacionState> {
+  const usuario = await requireSession();
+  try {
+    await cancelarLiquidacion(usuario, movimientoId, formData.get("motivo"));
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidatePath("/reporte-general");
+  return { cancelada: true };
 }
 
 export type GenerarReciboReporteState = { error?: string } | undefined;

@@ -7,13 +7,16 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/dinero";
 import {
+  cancelarEmisionAction,
   emitirEstimacionAction,
+  type CancelarEmisionFormState,
   type EmitirEstimacionFormState,
 } from "@/app/(proyecto)/control-de-obra/[id]/actions";
 
 // Bloque de estado/emisión de Cliente Priv. para una semana cerrada — mismo
-// patrón de modal propio (no window.confirm()) que CierreSemanaAbierta, ya
-// que es una acción irreversible (congela la estimación para siempre).
+// patrón de modal propio (no window.confirm()) que CierreSemanaAbierta: emitir
+// congela la estimación (desde diciembre 2026 se puede cancelar la emisión,
+// con motivo, mientras sea la última y no tenga cobros).
 export function EmitirEstimacion({
   proyectoId,
   estimacionId,
@@ -26,6 +29,7 @@ export function EmitirEstimacion({
   puedeEmitir,
   fondoDisponible,
   emiteGeneral = false,
+  cancelacion = null,
 }: {
   proyectoId: string;
   estimacionId: string;
@@ -40,8 +44,12 @@ export function EmitirEstimacion({
   // Solo Cliente Priv.: la General de la semana sigue en borrador y se
   // emitirá junto con esta.
   emiteGeneral?: boolean;
+  // Cancelar emisión (diciembre 2026): null = no se ofrece (no emitida o sin
+  // permiso). general: solo en la Privada, la General emitida de la semana.
+  cancelacion?: { cancelable: boolean; motivo: string | null; general: { numero: number; cancelable: boolean } | null } | null;
 }) {
   const [modalAbierto, setModalAbierto] = useState(false);
+  const [modalCancelar, setModalCancelar] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
 
   return (
@@ -85,6 +93,33 @@ export function EmitirEstimacion({
             </p>
           )}
         </div>
+      )}
+
+      {estatus === "EMITIDA" && cancelacion && (
+        <div className="mt-4">
+          <button
+            type="button"
+            disabled={!cancelacion.cancelable}
+            onClick={() => setModalCancelar(true)}
+            className="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-medium text-red-700 transition-colors duration-150 ease-out hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Cancelar emisión
+          </button>
+          {!cancelacion.cancelable && cancelacion.motivo && (
+            <p className="mt-2 text-xs text-[var(--muted)]">{cancelacion.motivo}</p>
+          )}
+        </div>
+      )}
+
+      {modalCancelar && cancelacion && numero !== null && (
+        <ModalCancelarEmision
+          proyectoId={proyectoId}
+          estimacionId={estimacionId}
+          numero={numero}
+          general={cancelacion.general}
+          onCancelada={setAviso}
+          onClose={() => setModalCancelar(false)}
+        />
       )}
 
       {modalAbierto && (
@@ -163,9 +198,9 @@ function ModalConfirmarEmision({
           {numero !== null ? `Emitir estimación ${numero}` : "Emitir estimación"}
         </h2>
         <p className="mt-2 text-sm text-[var(--muted)]">
-          Esto congela la estimación por {formatMoney(total)} para siempre — ninguna edición
-          posterior de precios ni una reapertura de la semana volverá a modificarla. Cualquier
-          corrección después de emitida se maneja aparte.
+          Esto congela la estimación por {formatMoney(total)}: ninguna edición posterior de
+          precios la vuelve a modificar. Si te equivocas, puedes cancelar la emisión mientras sea
+          la última, no tenga cobros ni fondo aplicado y no esté en Contabilidad.
         </p>
         {emiteGeneral && (
           <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -220,6 +255,103 @@ function ModalConfirmarEmision({
           >
             Cancelar
           </button>
+        </form>
+        {state?.error && <p className="mt-3 text-sm text-red-700">{state.error}</p>}
+      </Card>
+    </div>,
+    document.body
+  );
+}
+
+function ModalCancelarEmision({
+  proyectoId,
+  estimacionId,
+  numero,
+  general,
+  onCancelada,
+  onClose,
+}: {
+  proyectoId: string;
+  estimacionId: string;
+  numero: number;
+  general: { numero: number; cancelable: boolean } | null;
+  onCancelada: (aviso: string | null) => void;
+  onClose: () => void;
+}) {
+  const action = cancelarEmisionAction.bind(null, proyectoId, estimacionId);
+  const [state, formAction, pending] = useActionState<CancelarEmisionFormState, FormData>(action, undefined);
+  const [stateAnterior, setStateAnterior] = useState(state);
+  if (state !== stateAnterior) {
+    setStateAnterior(state);
+    if (state?.cancelada) {
+      onCancelada(state.aviso ?? null);
+      onClose();
+    }
+  }
+  const [incluirGeneral, setIncluirGeneral] = useState(general?.cancelable ?? false);
+
+  useEffect(() => {
+    function alTecla(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", alTecla);
+    return () => document.removeEventListener("keydown", alTecla);
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <Card className="enter w-full max-w-md p-6">
+        <h2 className="text-lg font-semibold text-[var(--foreground)]">Cancelar emisión de la estimación {numero}</h2>
+        <p className="mt-2 text-sm text-[var(--muted)]">
+          La estimación regresa a borrador para que la completes. Al volver a emitirla toma el mismo número ({numero}).
+          La semana sigue cerrada; si te falta avance, después la puedes reabrir. Queda registrado en la bitácora.
+        </p>
+        <form action={formAction} className="mt-4 space-y-3">
+          {general && (
+            <label className="flex items-start gap-2 text-sm text-[var(--foreground)]">
+              <input
+                type="checkbox"
+                name="incluirGeneral"
+                checked={incluirGeneral}
+                disabled={!general.cancelable}
+                onChange={(e) => setIncluirGeneral(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Cancelar también la estimación General {general.numero} de esta semana
+                {!general.cancelable && " (no se puede: tiene cobros, está en Contabilidad o ya hay una posterior)"}
+              </span>
+            </label>
+          )}
+          <label className="block text-sm text-[var(--foreground)]">
+            Motivo
+            <textarea
+              name="motivo"
+              required
+              minLength={3}
+              maxLength={500}
+              rows={3}
+              placeholder="Por ejemplo: se emitió antes de capturar los precios"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
+            />
+          </label>
+          <div className="flex items-center gap-3">
+            <Button type="submit" disabled={pending}>
+              {pending ? "Cancelando…" : "Sí, cancelar emisión"}
+            </Button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-sm text-[var(--muted)] transition-colors duration-150 ease-out hover:text-[var(--foreground)]"
+            >
+              No, regresar
+            </button>
+          </div>
         </form>
         {state?.error && <p className="mt-3 text-sm text-red-700">{state.error}</p>}
       </Card>
