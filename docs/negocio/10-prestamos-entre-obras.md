@@ -56,6 +56,25 @@ como gasto; aquí solo va el dinero prestado.
   cobrar, préstamos liquidados, liquidaciones o cancelados.
 - **Otras partes**.
 
+## Vista por obra y por cliente (diciembre 2026)
+
+Decisión de Charles: el panel tiene dos vistas, **Por obra** (la de siempre) y
+**Por cliente**. La de cliente empieza simple y se entra al detalle.
+
+- Cada obra pertenece a su cliente (Catálogos → Clientes). La parte «cliente»
+  de Préstamos (Sr. Arturo) se liga a su cliente y cuenta con sus obras.
+  Personas, obras fuera de ARQENTO y obras sin cliente aparecen solas.
+- **Posición de cada cliente**: una tarjeta por cliente con lo que le deben o
+  debe, sumando todas sus obras contra los demás. Si sus obras se deben entre
+  ellas, la tarjeta lo dice aparte («Entre sus obras»).
+- **Quién le debe a quién**: cliente contra cliente, ya compensado.
+- **Detalle del cliente** (clic en la tarjeta o «Ver detalle»): sus obras con
+  su saldo; lo que deben con otros, **obra por obra**, con Liquidar; lo que se
+  deben entre sus propias obras, con Liquidar; y «Ver todos sus movimientos».
+- Los préstamos entre obras del mismo cliente no cuentan contra otros
+  clientes, pero siguen existiendo y se liquidan obra por obra, igual que en
+  la vista Por obra. La liquidación siempre es entre dos partes concretas.
+
 ## Liquidar un préstamo en particular (diciembre 2026)
 
 Cada préstamo vigente muestra **«Por cobrar»**, **«Falta $…»** o **«Liquidado»**

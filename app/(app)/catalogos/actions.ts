@@ -13,6 +13,7 @@ import {
   cambiarEstatusBeneficiario,
   eliminarBeneficiario,
 } from "@/lib/server/catalogos";
+import { cambiarActivoClienteObra, crearClienteObra, editarClienteObra } from "@/lib/server/clientes-obra";
 import { SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
 
@@ -212,4 +213,46 @@ export async function eliminarBeneficiarioAction(
   }
   revalidatePath(`/catalogos/${ruta}`);
   return { eliminado: true };
+}
+
+// ---------------------------------------------------------------------------
+// Clientes de obra (diciembre 2026)
+// ---------------------------------------------------------------------------
+
+function datosClienteDesdeFormData(formData: FormData) {
+  return { nombre: formData.get("nombre"), razonSocial: opcional(formData.get("razonSocial")) };
+}
+
+function revalidarClientes() {
+  revalidatePath("/catalogos/clientes");
+  revalidatePath("/control-de-obra");
+  revalidatePath("/prestamos");
+}
+
+export async function crearClienteObraAction(_state: CatalogoFormState, formData: FormData): Promise<CatalogoFormState> {
+  const usuario = await requireSession();
+  try {
+    await crearClienteObra(usuario, datosClienteDesdeFormData(formData));
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidarClientes();
+  return { guardado: true };
+}
+
+export async function editarClienteObraAction(clienteId: string, _state: CatalogoFormState, formData: FormData): Promise<CatalogoFormState> {
+  const usuario = await requireSession();
+  try {
+    await editarClienteObra(usuario, clienteId, datosClienteDesdeFormData(formData));
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+  revalidarClientes();
+  return { guardado: true };
+}
+
+export async function cambiarActivoClienteObraAction(clienteId: string, activo: boolean): Promise<void> {
+  const usuario = await requireSession();
+  await cambiarActivoClienteObra(usuario, clienteId, activo);
+  revalidarClientes();
 }

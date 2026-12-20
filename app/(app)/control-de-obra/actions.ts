@@ -52,7 +52,10 @@ function datosDesdeFormData(formData: FormData) {
   return {
     nombre: formData.get("nombre"),
     tipo: formData.get("tipo") || "FORMAL",
-    cliente: opcional(formData.get("cliente")),
+    // Siempre viene el selector: vacío = sin cliente.
+    clienteObraId: (formData.get("clienteObraId") as string | null) ?? undefined,
+    clienteNuevoNombre: opcional(formData.get("clienteNuevoNombre")),
+    clienteNuevoRazonSocial: opcional(formData.get("clienteNuevoRazonSocial")),
     ubicacion: opcional(formData.get("ubicacion")),
     numeroContrato: opcional(formData.get("numeroContrato")),
     descripcion: opcional(formData.get("descripcion")),

@@ -32,7 +32,9 @@ const CAMPO_CLASE =
 type ValoresProyecto = {
   nombre: string;
   tipo: string;
-  cliente: string | null;
+  clienteObraId: string | null;
+  // Texto libre anterior, solo si la obra todavía no tiene cliente del catálogo.
+  clienteTexto?: string | null;
   ubicacion: string | null;
   numeroContrato: string | null;
   descripcion: string | null;
@@ -59,6 +61,7 @@ export function ProyectoForm({
   requiereConfirmacionEsquema = false,
   puedeVerPrivado = false,
   supervisoresDisponibles = [],
+  clientesDisponibles = [],
   administracionInterna = null,
 }: {
   action: (state: FormState, formData: FormData) => Promise<FormState>;
@@ -67,6 +70,8 @@ export function ProyectoForm({
   textoBoton: string;
   // Usuarios activos con rol Supervisor de la empresa. No obligatorio.
   supervisoresDisponibles?: { id: string; nombre: string }[];
+  // Catálogo de clientes de obra (diciembre 2026).
+  clientesDisponibles?: { id: string; nombre: string; razonSocial: string | null }[];
   // Solo aplica en modo "editar" — el proyecto ya tiene información
   // contractual y ya tenía un esquema definido: no se puede volver a tocar
   // (sección 4 del rediseño, agosto 2026).
@@ -116,7 +121,11 @@ export function ProyectoForm({
           </select>
         </div>
 
-        <Campo label="Cliente" name="cliente" defaultValue={valoresIniciales?.cliente ?? undefined} />
+        <CampoCliente
+          clientes={clientesDisponibles}
+          clienteObraId={valoresIniciales?.clienteObraId ?? null}
+          clienteTexto={valoresIniciales?.clienteTexto ?? null}
+        />
         <Campo label="Ubicación" name="ubicacion" defaultValue={valoresIniciales?.ubicacion ?? undefined} />
         <Campo
           label="Número de contrato"
@@ -313,6 +322,49 @@ function Seccion({
 
 function Etiqueta({ children }: { children: React.ReactNode }) {
   return <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">{children}</label>;
+}
+
+// Cliente de obra (diciembre 2026): se elige del catálogo o se da de alta aquí
+// mismo con «+ Cliente nuevo». Ya no es texto libre.
+const NUEVO_CLIENTE = "__nuevo__";
+
+function CampoCliente({
+  clientes,
+  clienteObraId,
+  clienteTexto,
+}: {
+  clientes: { id: string; nombre: string; razonSocial: string | null }[];
+  clienteObraId: string | null;
+  clienteTexto: string | null;
+}) {
+  const [valor, setValor] = useState(clienteObraId ?? "");
+  const esNuevo = valor === NUEVO_CLIENTE;
+  return (
+    <div>
+      <Etiqueta>Cliente</Etiqueta>
+      <input type="hidden" name="clienteObraId" value={esNuevo ? "" : valor} />
+      <select value={valor} onChange={(e) => setValor(e.target.value)} className={CAMPO_CLASE}>
+        <option value="">Sin cliente</option>
+        {clientes.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.razonSocial ? `${c.nombre} · ${c.razonSocial}` : c.nombre}
+          </option>
+        ))}
+        <option value={NUEVO_CLIENTE}>+ Cliente nuevo…</option>
+      </select>
+      {esNuevo && (
+        <div className="mt-2 space-y-2">
+          <Input name="clienteNuevoNombre" placeholder="Nombre (ej. Miguel Pérez)" required autoFocus />
+          <Input name="clienteNuevoRazonSocial" placeholder="Empresa o razón social (opcional)" />
+        </div>
+      )}
+      {!valor && clienteTexto && (
+        <p className="mt-1.5 text-xs text-[var(--muted)]">
+          Antes decía «{clienteTexto}». Elige el cliente del catálogo.
+        </p>
+      )}
+    </div>
+  );
 }
 
 function Campo({

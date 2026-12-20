@@ -14,6 +14,7 @@ import {
   ProyectoNoEncontradoError,
 } from "@/lib/server/control-de-obra/proyectos";
 import { Card } from "@/components/ui/card";
+import { opcionesClientesObra } from "@/lib/server/clientes-obra";
 import { ProyectoForm } from "@/components/control-de-obra/proyecto-form";
 import { editarProyectoAction } from "@/app/(app)/control-de-obra/actions";
 
@@ -56,9 +57,10 @@ export default async function EditarProyectoPage({
   // agosto 2026).
   const puedeVerPrivado = puedeVerContratoGeneralPrivado(usuario);
 
-  const [supervisoresDisponibles, administracionInterna] = await Promise.all([
+  const [supervisoresDisponibles, administracionInterna, clientesDisponibles] = await Promise.all([
     listarSupervisoresDisponibles(usuario),
     puedeGestionarAdministracionInterna(usuario) ? obtenerAdministracionInterna(usuario, id) : Promise.resolve(null),
+    opcionesClientesObra(usuario, proyecto.clienteObraId),
   ]);
 
   const accionConId = editarProyectoAction.bind(null, id);
@@ -87,11 +89,13 @@ export default async function EditarProyectoPage({
           requiereConfirmacionEsquema={requiereConfirmacionEsquema}
           puedeVerPrivado={puedeVerPrivado}
           supervisoresDisponibles={supervisoresDisponibles}
+          clientesDisponibles={clientesDisponibles}
           administracionInterna={administracionInterna}
           valoresIniciales={{
             nombre: proyecto.nombre,
             tipo: proyecto.tipo,
-            cliente: proyecto.cliente,
+            clienteObraId: proyecto.clienteObraId,
+            clienteTexto: proyecto.clienteObraId ? null : proyecto.cliente,
             ubicacion: proyecto.ubicacion,
             numeroContrato: proyecto.numeroContrato,
             descripcion: proyecto.descripcion,

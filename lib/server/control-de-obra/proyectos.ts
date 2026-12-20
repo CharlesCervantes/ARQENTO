@@ -39,7 +39,13 @@ export class ValidacionError extends Error {
 const DatosProyectoSchema = z.object({
   nombre: z.string().trim().min(1, "El nombre es obligatorio."),
   tipo: z.enum(["FORMAL", "MOMENTANEA", "OFICINA"]).default("FORMAL"),
-  cliente: z.string().trim().optional().nullable(),
+  // Cliente de obra (diciembre 2026): se elige del catálogo (clienteObraId) o
+  // se da de alta ahí mismo (clienteNuevoNombre). El texto libre «cliente» ya
+  // no se recibe: lo pone el servidor como copia del nombre.
+  // undefined = no tocar; "" o null = sin cliente.
+  clienteObraId: z.string().trim().optional().nullable(),
+  clienteNuevoNombre: z.string().trim().max(120, "Máximo 120 caracteres.").optional().nullable(),
+  clienteNuevoRazonSocial: z.string().trim().max(160, "Máximo 160 caracteres.").optional().nullable(),
   ubicacion: z.string().trim().optional().nullable(),
   numeroContrato: z.string().trim().optional().nullable(),
   descripcion: z.string().trim().optional().nullable(),
@@ -64,6 +70,46 @@ const DatosProyectoSchema = z.object({
 });
 
 export type DatosProyecto = z.infer<typeof DatosProyectoSchema>;
+
+/**
+ * Traduce lo que eligió el formulario a las columnas de la obra. Un cliente
+ * nuevo se crea dentro de la misma transacción (o se reutiliza si ya existe
+ * con ese nombre, sin importar mayúsculas). undefined = no tocar.
+ */
+async function resolverClienteObraTx(
+  tx: Prisma.TransactionClient,
+  ctx: { empresaId: string; usuarioId: string },
+  datos: Pick<DatosProyecto, "clienteObraId" | "clienteNuevoNombre" | "clienteNuevoRazonSocial">
+): Promise<{ clienteObraId: string | null; cliente: string | null } | undefined> {
+  const nuevo = datos.clienteNuevoNombre?.trim();
+  if (nuevo) {
+    if (nuevo.length < 2) throw new ValidacionError("Escribe el nombre del cliente nuevo.");
+    const existente = await tx.clienteObra.findFirst({
+      where: { empresaId: ctx.empresaId, nombre: { equals: nuevo, mode: "insensitive" } },
+      select: { id: true, nombre: true },
+    });
+    if (existente) return { clienteObraId: existente.id, cliente: existente.nombre };
+    const creado = await tx.clienteObra.create({
+      data: { empresaId: ctx.empresaId, nombre: nuevo, razonSocial: datos.clienteNuevoRazonSocial?.trim() || null },
+    });
+    await registrarAuditoriaTx(tx, { ...ctx, entidad: "ClienteObra", entidadId: creado.id, accion: "CREAR", valorNuevo: creado });
+    return { clienteObraId: creado.id, cliente: creado.nombre };
+  }
+  if (datos.clienteObraId === undefined) return undefined;
+  if (!datos.clienteObraId) return { clienteObraId: null, cliente: null };
+  const cliente = await tx.clienteObra.findFirst({
+    where: { id: datos.clienteObraId, empresaId: ctx.empresaId },
+    select: { id: true, nombre: true },
+  });
+  if (!cliente) throw new ValidacionError("El cliente elegido no existe.");
+  return { clienteObraId: cliente.id, cliente: cliente.nombre };
+}
+
+function sinCamposCliente(datos: DatosProyecto) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { clienteObraId, clienteNuevoNombre, clienteNuevoRazonSocial, ...resto } = datos;
+  return resto;
+}
 
 function requerirEmpresa(usuario: UsuarioSesion): string {
   if (!usuario.empresa) throw new SinPermisoError();
@@ -292,9 +338,11 @@ export async function crearProyecto(
     // Toda obra nace con la partida ADITIVAS, siempre al final
     // (lib/control-de-obra/partida-aditivas.ts); se crea junto con la obra.
     // Gastos de Empresa (OFICINA) no es una obra y no lleva partidas.
+    const cliente = await resolverClienteObraTx(tx, { empresaId, usuarioId: usuario.id }, datos);
     const { partidas, ...proyecto } = await tx.proyecto.create({
       data: {
-        ...datos,
+        ...sinCamposCliente(datos),
+        ...cliente,
         empresaId,
         ...(datos.tipo !== "OFICINA" && {
           partidas: { create: { nombre: NOMBRE_PARTIDA_ADITIVAS, orden: ORDEN_PARTIDA_ADITIVAS } },
@@ -378,9 +426,10 @@ export async function editarProyecto(
   }
 
   return db.$transaction(async (tx) => {
+    const cliente = await resolverClienteObraTx(tx, { empresaId, usuarioId: usuario.id }, datos);
     const proyecto = await tx.proyecto.update({
       where: { id },
-      data: datos,
+      data: { ...sinCamposCliente(datos), ...cliente },
     });
     // El responsable nuevo de la obra debe poder verla.
     if (datos.supervisorUsuarioId && datos.supervisorUsuarioId !== anterior.supervisorUsuarioId) {
