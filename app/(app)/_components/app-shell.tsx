@@ -28,7 +28,11 @@ export function AppShell({
       }
     >
       {sidebar}
-      <main className="h-full flex-1 overflow-y-auto">
+      {/* relative: los elementos absolute sin otro ancestro posicionado (p. ej.
+          los sr-only de las tablas) se quedan dentro del área con scroll; sin
+          esto se salían y la página entera crecía con un bloque en blanco
+          (diciembre 2026). */}
+      <main className="relative h-full flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1680px] px-6 py-8 lg:px-10 xl:px-12">
           {children}
         </div>
