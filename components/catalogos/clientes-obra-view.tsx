@@ -15,7 +15,7 @@ import type { FilaClienteObra } from "@/lib/server/clientes-obra";
 
 // Clientes de obra (diciembre 2026): quién es dueño de cada obra. La obra se
 // asigna a su cliente desde Editar proyecto; aquí se ven sus obras.
-export function ClientesObraView({ clientes }: { clientes: FilaClienteObra[] }) {
+export function ClientesObraView({ clientes, puedeVerEstadoCuenta = false }: { clientes: FilaClienteObra[]; puedeVerEstadoCuenta?: boolean }) {
   const [editando, setEditando] = useState<string | null>(null);
   const [creando, setCreando] = useState(false);
 
@@ -61,6 +61,11 @@ export function ClientesObraView({ clientes }: { clientes: FilaClienteObra[] }) 
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                {puedeVerEstadoCuenta && c.obras.length > 0 && (
+                  <Link href={`/catalogos/clientes/${c.id}`} className="text-sm font-medium text-[var(--brand)] hover:underline">
+                    Estado de cuenta
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={() => setEditando(c.id)}
