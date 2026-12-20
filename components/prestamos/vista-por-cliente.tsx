@@ -16,6 +16,9 @@ type Par = PanelPrestamos["pares"][number];
 type Grupo = PanelPrestamos["grupos"][number];
 
 const dinero = (n: number) => formatMoney(Math.abs(n) < 0.005 ? 0 : Math.abs(n));
+// Con signo (diciembre 2026): + le deben, − debe; así se ve que el total del
+// cliente es la suma de sus obras.
+const conSigno = (n: number) => (Math.abs(n) < 0.005 ? formatMoney(0) : `${n > 0 ? "+" : "−"}${formatMoney(Math.abs(n))}`);
 const TH = "px-3 py-2.5 text-left text-[11px] font-bold tracking-[0.04em] text-[var(--i-tinta-2)] uppercase";
 const TD = "px-3 py-2.5 text-sm";
 const NUM = "text-right tabular-nums whitespace-nowrap";
@@ -155,7 +158,10 @@ function DetalleGrupo({
   const posicion = new Map(panel.posiciones.map((p) => [p.parteId, p]));
   const conOtros = panel.pares.filter((p) => (grupoDe(p.deudorId) === gid) !== (grupoDe(p.acreedorId) === gid));
   const internos = panel.pares.filter((p) => grupoDe(p.deudorId) === gid && grupoDe(p.acreedorId) === gid);
-  const conSaldo = grupo.partes.filter((id) => posicion.has(id));
+  const conSaldo = grupo.partes.filter((id) => posicion.has(id)).sort((a, b) => posicion.get(b)!.saldo - posicion.get(a)!.saldo);
+  // Lo interno entre sus obras se compensa al sumar: la suma de sus partes es
+  // exactamente su saldo contra los demás.
+  const suma = conSaldo.map((id) => posicion.get(id)!);
 
   return (
     <>
@@ -170,6 +176,18 @@ function DetalleGrupo({
             <p className={cn("mt-2 text-2xl font-extrabold tabular-nums", grupo.saldo > 0 ? "text-[var(--i-ok)]" : grupo.saldo < 0 ? "text-[var(--i-alerta)]" : "")}>
               {dinero(grupo.saldo)} <span className="text-sm font-bold text-[var(--i-tinta-2)]"><TextoSaldo saldo={grupo.saldo} /></span>
             </p>
+            {suma.length > 1 && (
+              <p className="mt-1.5 max-w-3xl text-[13px] leading-6 text-[var(--i-tinta-2)] tabular-nums">
+                {suma.map((p, i) => (
+                  <span key={p.parteId}>
+                    {i > 0 && " "}
+                    {p.nombre} <span className={p.saldo > 0 ? "font-bold text-[var(--i-ok)]" : "font-bold text-[var(--i-alerta)]"}>{conSigno(p.saldo)}</span>
+                  </span>
+                ))}
+                {" = "}
+                <span className="font-bold text-[var(--i-tinta)]">{conSigno(grupo.saldo)}</span>
+              </p>
+            )}
           </div>
           <button type="button" onClick={() => onVerGrupo(grupo.partes, grupo.nombre)} className={cn(BOTON_CHICO, ANILLO_FOCO)}>
             Ver todos sus movimientos
@@ -182,8 +200,8 @@ function DetalleGrupo({
               return (
                 <div key={id} className={cn(PANEL, "p-4")}>
                   <p className="truncate text-[13px] font-bold">{p.nombre}</p>
-                  <p className={cn("mt-1 text-lg font-extrabold tabular-nums", p.saldo > 0 ? "text-[var(--i-ok)]" : "text-[var(--i-alerta)]")}>{dinero(p.saldo)}</p>
-                  <p className="text-xs text-[var(--i-tinta-2)]">{p.saldo > 0 ? "le deben" : "debe"} (incluye lo interno)</p>
+                  <p className={cn("mt-1 text-lg font-extrabold tabular-nums", p.saldo > 0 ? "text-[var(--i-ok)]" : "text-[var(--i-alerta)]")}>{conSigno(p.saldo)}</p>
+                  <p className="text-xs text-[var(--i-tinta-2)]">{p.saldo > 0 ? "le deben" : "debe"}{internos.length > 0 ? " (incluye lo interno)" : ""}</p>
                 </div>
               );
             })}
