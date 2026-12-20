@@ -2000,3 +2000,15 @@ Decisión de Charles, para ver Préstamos entre obras por cliente.
 - La obra conserva una copia del nombre en el campo anterior, para listados y búsquedas. Si el cliente cambia de nombre, la copia se actualiza.
 - Un cliente no se borra: se desactiva. Inactivo no sale para obras nuevas, pero la obra que ya lo tiene lo conserva.
 - Solo Administrador y Director administran clientes.
+
+## 49.21 Estado de cuenta del cliente (diciembre 2026)
+
+Decisión de Charles, por el fondo de Sr Arturo. En los Excel el fondo está anotado en Villas, pero se usa para todas sus obras y para lo que otros pagan por él.
+
+- **Dónde:** Catálogos → Clientes → «Estado de cuenta». Solo Administrador y Director con Vista privada, porque usa las estimaciones privadas.
+- **Lo que ha puesto:** las aportaciones de fondo de cualquiera de sus obras, incluido el fondo anterior a ARQENTO, más los pagos directos de estimaciones. El fondo se sigue capturando en una obra (Cliente Priv. → Aportaciones); el reporte lo junta.
+- **Lo cobrado:** las estimaciones **privadas** emitidas de todas sus obras, con administración y gastos cobrables, incluidas las de antes de ARQENTO. La General no cuenta.
+- **Otros cargos:** lo que otros pagaron por él en persona (su parte «cliente» en Préstamos), lo que siga pendiente. Si él paga de su bolsa, deja de contar. Si él puso dinero por otros, sale a su favor.
+- **Saldo** = lo que ha puesto − lo cobrado − otros cargos.
+- **Solo Dirección** (además, con el módulo de Préstamos): cuánto de su dinero está prestado a obras de otros clientes, o cuánto le han prestado, y cuánto debería haber en caja (saldo − neto prestado). Los préstamos entre sus propias obras no mueven su caja.
+- **PDF para el cliente:** lo que ha puesto, las estimaciones por obra, otros cargos y el saldo. Nunca lleva préstamos entre obras.
