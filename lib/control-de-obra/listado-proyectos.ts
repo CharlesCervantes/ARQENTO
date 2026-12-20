@@ -67,13 +67,14 @@ export function coincideBusqueda(proyecto: { nombre: string; cliente: string | n
 
 const ORDEN_ESTATUS: Record<EstatusListado, number> = { ACTIVO: 0, PAUSADO: 1, CERRADO: 2, CANCELADO: 3 };
 
-// Activos primero; dentro de cada estatus, primero lo que necesita atención
-// (rango de salud menor; sin dato de salud, al final) y luego por nombre.
-export function ordenarProyectos<T extends { nombre: string; estatus: EstatusListado; rangoSalud: number | null }>(proyectos: T[]): T[] {
+// Activos primero; dentro de cada estatus, primero lo que más movimiento ha
+// tenido en las últimas semanas (decisión de Charles, diciembre 2026: antes
+// era por salud) y luego por nombre.
+export function ordenarProyectos<T extends { nombre: string; estatus: EstatusListado; actividad: number }>(proyectos: T[]): T[] {
   return [...proyectos].sort(
     (a, b) =>
       ORDEN_ESTATUS[a.estatus] - ORDEN_ESTATUS[b.estatus] ||
-      (a.rangoSalud ?? 99) - (b.rangoSalud ?? 99) ||
+      b.actividad - a.actividad ||
       a.nombre.localeCompare(b.nombre, "es")
   );
 }

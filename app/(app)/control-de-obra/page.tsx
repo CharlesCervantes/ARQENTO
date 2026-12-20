@@ -12,6 +12,7 @@ import {
 } from "@/lib/server/permisos";
 import { listarProyectos } from "@/lib/server/control-de-obra/proyectos";
 import { semanasConCierrePendiente } from "@/lib/server/control-de-obra/cierres-pendientes";
+import { actividadRecientePorProyecto } from "@/lib/server/control-de-obra/actividad-obras";
 import { db } from "@/lib/server/db";
 import { contarPendientesPorProyecto } from "@/lib/server/control-de-obra/avance";
 import { contarGastosPendientesRevisionPorProyecto } from "@/lib/server/control-de-obra/gastos";
@@ -27,7 +28,6 @@ import {
   ordenarProyectos,
 } from "@/lib/control-de-obra/listado-proyectos";
 import { Card } from "@/components/ui/card";
-import { RANGO_SALUD } from "@/components/dashboard/inicio/obras";
 import { ProyectosView, type ProyectoListado } from "@/components/control-de-obra/proyectos-view";
 
 // Proyectos (diseño de tarjetas, noviembre 2026). Filtros por estatus
@@ -84,7 +84,7 @@ export default async function ControlDeObraPage({
   // Obras con avance aprobado en una semana que aún no se cierra (lo ve
   // también el Supervisor: solo de las obras que él ve).
   const proyectoIds = proyectos.map((p) => p.id);
-  const [cierresPendientes, gastosPorAprobar, porEmitir] = await Promise.all([
+  const [cierresPendientes, gastosPorAprobar, porEmitir, actividad] = await Promise.all([
     semanasConCierrePendiente(usuario.empresa.id, proyectoIds),
     // «Gastos por aprobar» y «Por emitir» (diciembre 2026): solo a quien puede
     // actuar sobre ellos (Administrador/Director). La Privada solo entra con
@@ -93,9 +93,11 @@ export default async function ControlDeObraPage({
     puedeEmitirEstimacionCliente(usuario)
       ? semanasPorEmitirPorProyecto(usuario.empresa.id, proyectoIds, puedeVerInformacionPrivada(usuario))
       : Promise.resolve(new Map<string, SemanaPorEmitir[]>()),
+    // Orden: lo que más se mueve arriba (diciembre 2026).
+    actividadRecientePorProyecto(usuario.empresa.id, proyectoIds),
   ]);
   const filas = new Map<string, FilaProyectoDashboard>((resumen?.proyectos ?? []).map((f) => [f.id, f]));
-  const todos: (ProyectoListado & { rangoSalud: number | null })[] = proyectos.map((p) => {
+  const todos: (ProyectoListado & { actividad: number })[] = proyectos.map((p) => {
     const fila = filas.get(p.id) ?? null;
     return {
       id: p.id,
@@ -108,7 +110,7 @@ export default async function ControlDeObraPage({
       gastosPorAprobar: gastosPorAprobar.get(p.id) ?? 0,
       porEmitir: porEmitir.get(p.id) ?? [],
       fila,
-      rangoSalud: fila && p.estatus === "ACTIVO" && !esSupervisor ? RANGO_SALUD[fila.salud] : null,
+      actividad: actividad.get(p.id) ?? 0,
     };
   });
 
