@@ -2000,3 +2000,13 @@ Decisión de Charles, para ver Préstamos entre obras por cliente.
 - La obra conserva una copia del nombre en el campo anterior, para listados y búsquedas. Si el cliente cambia de nombre, la copia se actualiza.
 - Un cliente no se borra: se desactiva. Inactivo no sale para obras nuevas, pero la obra que ya lo tiene lo conserva.
 - Solo Administrador y Director administran clientes.
+
+## 49.20 Orden de Proyectos por movimiento y aviso de datos faltantes (diciembre 2026)
+
+Decisión de Charles.
+
+- **Orden en Proyectos** (lista y tarjetas): primero por estatus, como antes (activos, pausados, cerrados, cancelados). Dentro de cada estatus va arriba la obra con más movimiento en las últimas 8 semanas, y en empate, por nombre. Antes el orden era por salud.
+- **Qué cuenta como movimiento:** avances capturados con cantidad, gastos no cancelados y pagos del Reporte General no cancelados.
+- **Aviso en Resumen de la obra** (solo Administrador y Director, que pueden completarlo): lista lo que falta y enlaza a Editar información general. Gastos de Empresa no lleva aviso.
+  - **Clave** (en rojo): esquema contractual; y % Administración cuando el esquema es Administración. Sin eso no se calculan bien los precios ni la estimación al cliente.
+  - **Recomendado** (en ámbar): cliente, supervisor responsable, número de contrato (sale en los recibos), ubicación y fecha de inicio.

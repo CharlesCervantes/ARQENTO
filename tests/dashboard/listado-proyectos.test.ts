@@ -14,13 +14,13 @@ import {
   type EstatusListado,
 } from "@/lib/control-de-obra/listado-proyectos";
 
-const p = (nombre: string, estatus: EstatusListado, rangoSalud: number | null = null, cliente: string | null = null) => ({ nombre, estatus, rangoSalud, cliente });
+const p = (nombre: string, estatus: EstatusListado, actividad = 0, cliente: string | null = null) => ({ nombre, estatus, actividad, cliente });
 
 const PROYECTOS = [
-  p("CIENEGA", "ACTIVO", 1),
-  p("MISSISSIPPI", "ACTIVO", 1),
-  p("Ladera del aura", "ACTIVO", 2, "Sr Arturo"),
-  p("ASADOR GUADALUPE", "ACTIVO", 2, "GERARDO ISLAS"),
+  p("CIENEGA", "ACTIVO", 39),
+  p("MISSISSIPPI", "ACTIVO", 113),
+  p("Ladera del aura", "ACTIVO", 6, "Sr Arturo"),
+  p("ASADOR GUADALUPE", "ACTIVO", 6, "GERARDO ISLAS"),
   p("MISSISSIPPI (Corte)", "PAUSADO"),
   p("Bodega", "CERRADO"),
   p("Casa vieja", "CANCELADO"),
@@ -60,9 +60,9 @@ describe("Proyectos: búsqueda, orden y enlaces", () => {
     assert.equal(aBusqueda("x".repeat(300)).length, 100);
   });
 
-  test("activos primero, lo que requiere atención antes y luego por nombre", () => {
+  test("activos primero, lo que más movimiento tiene antes y luego por nombre", () => {
     const orden = ordenarProyectos([...PROYECTOS].reverse()).map((x) => x.nombre);
-    assert.deepEqual(orden, ["CIENEGA", "MISSISSIPPI", "ASADOR GUADALUPE", "Ladera del aura", "MISSISSIPPI (Corte)", "Bodega", "Casa vieja"]);
+    assert.deepEqual(orden, ["MISSISSIPPI", "CIENEGA", "ASADOR GUADALUPE", "Ladera del aura", "MISSISSIPPI (Corte)", "Bodega", "Casa vieja"]);
   });
 
   test("la URL omite filtro y búsqueda por omisión; la vista va siempre (se recuerda por usuario)", () => {
