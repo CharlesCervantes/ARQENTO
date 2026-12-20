@@ -7,6 +7,7 @@ import { puedeVerPrestamos } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
 import { SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
 import { agruparAsignaciones, estadoPrestamos, posiciones, saldosPorPar, sugerirPagos } from "@/lib/prestamos/saldos";
+import { saldosPorGrupo } from "@/lib/prestamos/por-cliente";
 
 // ---------------------------------------------------------------------------
 // Préstamos entre obras (diciembre 2026). Una parte es una obra de ARQENTO
@@ -161,7 +162,10 @@ export async function obtenerPanelPrestamos(usuario: UsuarioSesion) {
       },
       orderBy: [{ fecha: "desc" }, { createdAt: "desc" }],
     }),
-    db.partePrestamo.findMany({ where: { empresaId }, select: SELECT_PARTE }),
+    db.partePrestamo.findMany({
+      where: { empresaId },
+      select: { ...SELECT_PARTE, clienteObra: { select: { id: true, nombre: true, razonSocial: true } }, proyecto: { select: { nombre: true, clienteObra: { select: { id: true, nombre: true, razonSocial: true } } } } },
+    }),
     opcionesPartes(empresaId),
   ]);
   const parte = new Map(partes.map((p) => [p.id, p]));
@@ -176,8 +180,44 @@ export async function obtenerPanelPrestamos(usuario: UsuarioSesion) {
   const conceptoDe = new Map(movimientos.map((m) => [m.id, m.concepto]));
   const pos = posiciones(pares);
   const tipoDe = (id: string) => parte.get(id)?.tipo ?? "OBRA";
+
+  // Vista Por cliente (diciembre 2026): cada parte cae en el grupo de su
+  // cliente (por su obra o por la parte cliente ligada); sin cliente, sola.
+  const grupoInfo = new Map<string, { nombre: string; razonSocial: string | null; esCliente: boolean; tipo: string }>();
+  const grupoDeParte: Record<string, string> = {};
+  for (const p of partes) {
+    const cliente = p.proyecto?.clienteObra ?? p.clienteObra;
+    const gid = cliente ? `cliente:${cliente.id}` : `parte:${p.id}`;
+    grupoDeParte[p.id] = gid;
+    if (!grupoInfo.has(gid)) {
+      grupoInfo.set(gid, cliente ? { nombre: cliente.nombre, razonSocial: cliente.razonSocial, esCliente: true, tipo: "CLIENTE" } : { nombre: nombreParte(p), razonSocial: null, esCliente: false, tipo: p.tipo });
+    }
+  }
+  const grupoDe = (id: string) => grupoDeParte[id] ?? `parte:${id}`;
+  const porGrupo = saldosPorGrupo(vigentes, grupoDe);
+  const nombreGrupo = (gid: string) => grupoInfo.get(gid)?.nombre ?? "—";
+  // Grupos con algo pendiente, con otros o entre sus propias partes.
+  const gruposActivos = new Set<string>([...porGrupo.posiciones.keys()]);
+  for (const x of pares) {
+    gruposActivos.add(grupoDe(x.deudorId));
+    gruposActivos.add(grupoDe(x.acreedorId));
+  }
+
   return {
     opciones,
+    grupoDeParte,
+    grupos: [...gruposActivos]
+      .map((gid) => ({
+        grupoId: gid,
+        nombre: nombreGrupo(gid),
+        razonSocial: grupoInfo.get(gid)?.razonSocial ?? null,
+        esCliente: grupoInfo.get(gid)?.esCliente ?? false,
+        tipo: grupoInfo.get(gid)?.tipo ?? "OBRA",
+        saldo: porGrupo.posiciones.get(gid) ?? 0,
+        partes: partes.filter((p) => grupoDe(p.id) === gid).map((p) => p.id),
+      }))
+      .sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre)),
+    paresGrupo: porGrupo.pares.map((x) => ({ ...x, deudor: nombreGrupo(x.deudorId), acreedor: nombreGrupo(x.acreedorId) })),
     posiciones: [...pos]
       .map(([id, saldo]) => ({ parteId: id, nombre: nombre(id), tipo: tipoDe(id), saldo }))
       .sort((a, b) => b.saldo - a.saldo),

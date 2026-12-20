@@ -14,6 +14,7 @@ import {
 } from "@/app/(app)/prestamos/actions";
 import { ANILLO_FOCO, PANEL } from "@/components/dashboard/inicio/comun";
 import { fuenteInicio } from "@/components/dashboard/inicio/fuente";
+import { VistaPorCliente } from "@/components/prestamos/vista-por-cliente";
 import { BOTON_BORDE, BOTON_OSCURO, BOTON_PILDORA, CAMPO, ETIQUETA, Mensaje } from "@/components/personal-obra/comun";
 
 // Préstamos entre obras (diciembre 2026): quién le debe a quién, captura
@@ -65,33 +66,43 @@ export function PanelPrestamosView({ panel, hoy }: { panel: PanelPrestamos; hoy:
   const [par, setPar] = useState<{ a: string; b: string; nombre: string } | null>(null);
   const [mes, setMes] = useState("");
   const [mostrar, setMostrar] = useState<Mostrar>("");
+  // Dos vistas (diciembre 2026): obra por obra o cliente por cliente.
+  const [vista, setVista] = useState<"obra" | "cliente">("obra");
+  const [grupo, setGrupo] = useState<{ partes: string[]; nombre: string } | null>(null);
   const meses = useMemo(() => [...new Set(panel.movimientos.map((m) => mesDe(m.fecha)))].sort().reverse(), [panel.movimientos]);
   const movimientos = useMemo(
     () =>
       panel.movimientos.filter(
         (m) =>
           (!filtro || m.acreedorId === filtro || m.deudorId === filtro) &&
+          (!grupo || grupo.partes.includes(m.acreedorId) || grupo.partes.includes(m.deudorId)) &&
           (!par || (m.acreedorId === par.a && m.deudorId === par.b) || (m.acreedorId === par.b && m.deudorId === par.a)) &&
           (!mes || mesDe(m.fecha) === mes) &&
           cumple(m, mostrar)
       ),
-    [filtro, par, mes, mostrar, panel.movimientos]
+    [filtro, par, grupo, mes, mostrar, panel.movimientos]
   );
   const porMes = useMemo(() => {
     const g = new Map<string, FilaMovimientoPrestamo[]>();
     for (const m of movimientos) g.set(mesDe(m.fecha), [...(g.get(mesDe(m.fecha)) ?? []), m]);
     return [...g];
   }, [movimientos]);
-  const hayFiltros = Boolean(filtro || par || mes || mostrar);
+  const hayFiltros = Boolean(filtro || par || grupo || mes || mostrar);
   const quitarFiltros = () => {
     setFiltro("");
     setPar(null);
+    setGrupo(null);
     setMes("");
     setMostrar("");
   };
   const verPar = (a: string, b: string, nombre: string) => {
     quitarFiltros();
     setPar({ a, b, nombre });
+    document.getElementById("movimientos")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const verGrupo = (partes: string[], nombre: string) => {
+    quitarFiltros();
+    setGrupo({ partes, nombre });
     document.getElementById("movimientos")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const partesEnMovimientos = useMemo(() => {
@@ -124,6 +135,39 @@ export function PanelPrestamosView({ panel, hoy }: { panel: PanelPrestamos; hoy:
           </div>
         </header>
 
+        <div role="tablist" aria-label="Vista" className="inline-flex w-fit rounded-full border border-[var(--i-linea)] bg-[var(--i-tarjeta)] p-1">
+          {(
+            [
+              ["obra", "Por obra"],
+              ["cliente", "Por cliente"],
+            ] as const
+          ).map(([v, t]) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={vista === v}
+              onClick={() => setVista(v)}
+              className={cn(
+                "min-h-9 rounded-full px-4 text-[13px] font-bold transition-colors",
+                vista === v ? "bg-[var(--i-tinta)] text-[var(--i-tarjeta)]" : "text-[var(--i-tinta-2)] hover:text-[var(--i-tinta)]",
+                ANILLO_FOCO
+              )}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+
+        {vista === "cliente" ? (
+          <VistaPorCliente
+            panel={panel}
+            onVerPar={verPar}
+            onVerGrupo={verGrupo}
+            onLiquidarPar={(p) => setModal({ tipo: "liquidar", paga: p.deudorValor, recibe: p.acreedorValor, saldo: p.saldo })}
+          />
+        ) : (
+        <>
         <section aria-label="Posición de cada parte" className="flex flex-col gap-3">
           <h2 className="text-base font-extrabold">Posición de cada parte</h2>
           {panel.posiciones.length === 0 ? (
@@ -221,11 +265,21 @@ export function PanelPrestamosView({ panel, hoy }: { panel: PanelPrestamos; hoy:
             </details>
           )}
         </section>
+        </>
+        )}
 
         <section id="movimientos" aria-label="Movimientos" className={cn(PANEL, "scroll-mt-4 overflow-hidden")}>
           <div className="flex flex-col gap-3 px-5 pt-4 pb-3">
             <h2 className="text-base font-extrabold">Movimientos</h2>
             <div className="flex flex-wrap items-center gap-3">
+              {grupo && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--i-suave)] py-1 pr-1.5 pl-3 text-[13px] font-bold">
+                  {grupo.nombre}
+                  <button type="button" onClick={() => setGrupo(null)} aria-label="Quitar filtro del cliente" className={cn("rounded-full p-1 hover:bg-[var(--i-linea)]", ANILLO_FOCO)}>
+                    <X size={14} aria-hidden />
+                  </button>
+                </span>
+              )}
               {par && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--i-suave)] py-1 pr-1.5 pl-3 text-[13px] font-bold">
                   {par.nombre}

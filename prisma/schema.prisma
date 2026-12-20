@@ -151,6 +151,7 @@ model Empresa {
   productosComerciales    ProductoComercial[]
   listasPrecioComerciales ListaPrecioComercial[]
   clientesComerciales     ClienteComercial[]
+  clientesObra            ClienteObra[]
   obrasComerciales        ObraComercial[]
   cotizacionesVenta       CotizacionVenta[]
   partidasCotizacionVenta PartidaCotizacionVenta[]
@@ -660,12 +661,16 @@ model Proyecto {
   fechaInicio DateTime?
   fechaCierre DateTime?
 
-  // Administración de proyectos (Control de Obra — Etapa 1). `cliente` es
-  // texto libre por ahora, sin catálogo propio todavía. `numeroContrato` es el
+  // Administración de proyectos (Control de Obra — Etapa 1). `cliente` fue
+  // texto libre; desde diciembre 2026 el cliente es `clienteObra` (catálogo)
+  // y `cliente` solo guarda una copia de su nombre (no se escribe a mano).
+  // `numeroContrato` es el
   // contrato principal del proyecto con el cliente — no el de los
   // contratistas (eso se resuelve después con ContratoContratista, ver
   // docs/negocio/04-modulo-control-de-obra.md sección 49).
   cliente              String?
+  clienteObra          ClienteObra?    @relation(fields: [clienteObraId], references: [id])
+  clienteObraId        String?
   ubicacion            String?
   numeroContrato       String?
   descripcion          String?
@@ -765,6 +770,7 @@ model Proyecto {
 
   @@index([empresaId])
   @@index([supervisorUsuarioId])
+  @@index([clienteObraId])
   @@map("proyectos")
 }
 
@@ -4468,6 +4474,27 @@ enum TipoPartePrestamo {
 
 // Quien presta o debe. Una obra de ARQENTO tiene a lo más una parte (se crea
 // al usarla por primera vez); las demás se dan de alta con nombre.
+// Cliente de obra (diciembre 2026): el dueño de una o varias obras (Sr Arturo:
+// Villas, Vistancias, Estanzuela…). Catálogo propio, distinto de
+// ClienteComercial (Comercialización). Nada se borra: se desactiva.
+model ClienteObra {
+  id          String   @id @default(cuid())
+  empresa     Empresa  @relation(fields: [empresaId], references: [id])
+  empresaId   String
+  nombre      String
+  // Empresa o razón social del cliente (Miguel Pérez → Láminas El Tigre).
+  razonSocial String?
+  activo      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  obras         Proyecto[]
+  partePrestamo PartePrestamo?
+
+  @@unique([empresaId, nombre])
+  @@map("clientes_obra")
+}
+
 model PartePrestamo {
   id         String            @id @default(cuid())
   empresaId  String
@@ -4476,6 +4503,10 @@ model PartePrestamo {
   nombre     String?
   proyecto   Proyecto?         @relation(fields: [proyectoId], references: [id])
   proyectoId String?           @unique
+  // Parte tipo CLIENTE ligada a su cliente de obra (diciembre 2026): sus
+  // préstamos salen en la vista Por cliente junto con sus obras.
+  clienteObra   ClienteObra? @relation(fields: [clienteObraId], references: [id])
+  clienteObraId String?      @unique
   activo     Boolean           @default(true)
   createdAt  DateTime          @default(now())
 

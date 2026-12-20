@@ -1989,3 +1989,14 @@ Decisión de Charles.
 - Una sola lectura averigua qué plantillas activas ya tienen su ocurrencia: de la semana si es semanal o quincenal, del mes si es mensual. Si todas la tienen, no se abre ninguna transacción.
 - Solo las que faltan pasan por la transacción con bloqueo de siempre, así que la protección contra duplicados no cambia.
 - Antes, cada plantilla semanal abría su transacción en cada apertura e intentaba crear la ocurrencia, y el índice único la rechazaba.
+
+## 49.19 Clientes de obra (diciembre 2026)
+
+Decisión de Charles, para ver Préstamos entre obras por cliente.
+
+- El cliente de una obra deja de ser texto libre. Ahora hay un catálogo: **Catálogos → Clientes**, con nombre y, opcional, empresa o razón social (Miguel Pérez · Láminas El Tigre). Ahí se ven sus obras.
+- En Nuevo y Editar proyecto, «Cliente» se elige del catálogo. «+ Cliente nuevo…» lo da de alta ahí mismo; si ya existe uno con ese nombre (sin importar mayúsculas), se usa ese.
+- Si una obra todavía no tiene cliente del catálogo, el formulario muestra lo que decía antes para elegir el correcto.
+- La obra conserva una copia del nombre en el campo anterior, para listados y búsquedas. Si el cliente cambia de nombre, la copia se actualiza.
+- Un cliente no se borra: se desactiva. Inactivo no sale para obras nuevas, pero la obra que ya lo tiene lo conserva.
+- Solo Administrador y Director administran clientes.

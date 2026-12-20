@@ -8,6 +8,7 @@ import {
 import { listarSupervisoresDisponibles } from "@/lib/server/control-de-obra/proyectos";
 import { obtenerOpcionesAdministracionInterna } from "@/lib/server/reporte-general/administracion-interna";
 import { Card } from "@/components/ui/card";
+import { opcionesClientesObra } from "@/lib/server/clientes-obra";
 import { ProyectoForm } from "@/components/control-de-obra/proyecto-form";
 import { crearProyectoAction } from "../actions";
 
@@ -22,9 +23,10 @@ export default async function NuevoProyectoPage() {
     );
   }
 
-  const [supervisoresDisponibles, opcionesAdministracion] = await Promise.all([
+  const [supervisoresDisponibles, opcionesAdministracion, clientesDisponibles] = await Promise.all([
     listarSupervisoresDisponibles(usuario),
     puedeGestionarAdministracionInterna(usuario) ? obtenerOpcionesAdministracionInterna(usuario) : Promise.resolve(null),
+    opcionesClientesObra(usuario),
   ]);
 
   return (
@@ -49,6 +51,7 @@ export default async function NuevoProyectoPage() {
           textoBoton="Crear proyecto"
           puedeVerPrivado={puedeVerContratoGeneralPrivado(usuario)}
           supervisoresDisponibles={supervisoresDisponibles}
+          clientesDisponibles={clientesDisponibles}
           administracionInterna={
             opcionesAdministracion ? { ...opcionesAdministracion, vigente: null, historial: [] } : null
           }
