@@ -18,6 +18,16 @@ export async function totalEstimadoExterno(proyectoId: string, capa: "OPERATIVO"
   return Number(r._sum.importe ?? 0);
 }
 
+// Lo que se le estimó al cliente antes de ARQENTO, con IVA (diciembre 2026):
+// la parte histórica de «Total estimado al cliente».
+export async function totalNetoEstimadoExterno(proyectoId: string, capa: "OPERATIVO" | "PRIVADO", hasta?: Date): Promise<number> {
+  const r = await db.estimacionExterna.aggregate({
+    where: { proyectoId, capa, ...(hasta && { semana: { fechaInicio: { lte: hasta } } }) },
+    _sum: { importeNeto: true },
+  });
+  return Number(r._sum.importeNeto ?? 0);
+}
+
 export type FilaEstimacionExterna = {
   id: string;
   numero: number;

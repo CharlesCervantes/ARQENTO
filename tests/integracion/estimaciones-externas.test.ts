@@ -76,6 +76,8 @@ describe("Estimaciones emitidas antes de ARQENTO", () => {
     const fin = doc.controlContractual.financiero!;
     assert.equal(fin.totalEstimado.toFixed(2), "1120.00");
     assert.equal((fin.totalEstimado - fin.totalCubierto).toFixed(2), fin.pendienteFinancieroReal.toFixed(2));
+    // Total estimado al cliente: lo emitido (1,120) + la externa con IVA (1,740).
+    assert.equal(fin.totalEstimadoCliente.toFixed(2), "2860.00");
     assert.equal(doc.historial.length, 1);
   });
 

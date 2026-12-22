@@ -53,6 +53,7 @@ export function ResumenControlContractual({
             {datos.financiero && " Cobrado y por cobrar no las incluyen: su cobro está por conciliar."}
           </p>
         )}
+        {datos.financiero && <TotalEstimadoCliente total={datos.financiero.totalEstimadoCliente} trabajos={datos.avanceContractual.trabajosEstimados} />}
       </Card>
 
       <Card className="enter p-5">
@@ -126,6 +127,27 @@ export function ResumenControlContractual({
           {datos.financiero.fondoHistorico && <FondoHistorico resumen={datos.financiero.fondoHistorico} />}
         </Card>
       )}
+    </div>
+  );
+}
+
+// Total estimado al cliente (diciembre 2026): lo que se le ha estimado en
+// total, gastos incluidos. «Estimado» arriba solo cuenta trabajos del
+// contrato porque es el que consume el contrato; este es el que sirve para
+// saber cuánto ha gastado el cliente. La diferencia se muestra aparte para que
+// las dos cifras siempre se puedan conciliar.
+function TotalEstimadoCliente({ total, trabajos }: { total: number; trabajos: number }) {
+  const otros = Math.round((total - trabajos) * 100) / 100;
+  return (
+    <div className="mt-4 border-t border-[var(--border)] pt-4">
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <Dato etiqueta="Total estimado al cliente" valor={formatMoney(total)} />
+        <Dato etiqueta="Trabajos del contrato" valor={formatMoney(trabajos)} />
+        <Dato etiqueta="Gastos cobrables, administración de gastos e IVA" valor={formatMoney(otros)} />
+      </dl>
+      <p className="mt-2 text-xs text-[var(--muted)]">
+        Suma completa de todas las estimaciones de esta pantalla (incluye las anteriores a ARQENTO). «Estimado» solo cuenta los trabajos del contrato.
+      </p>
     </div>
   );
 }

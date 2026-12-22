@@ -2022,3 +2022,10 @@ Decisión de Charles, por el fondo de Sr Arturo. En los Excel el fondo está ano
 - **Saldo** = lo que ha puesto − lo cobrado − otros cargos.
 - **Solo Dirección** (además, con el módulo de Préstamos): cuánto de su dinero está prestado a obras de otros clientes, o cuánto le han prestado, y cuánto debería haber en caja (saldo − neto prestado). Los préstamos entre sus propias obras no mueven su caja.
 - **PDF para el cliente:** lo que ha puesto, las estimaciones por obra, otros cargos y el saldo. Nunca lleva préstamos entre obras.
+
+## 49.22 Total estimado al cliente en Control contractual (diciembre 2026)
+
+- **Estimado** (arriba) y **Trabajos contractuales estimados** cuentan solo los trabajos del contrato con su administración, porque es lo que consume el contrato (avance y saldo por ejercer).
+- **Total estimado al cliente** suma todas las estimaciones de la pantalla: trabajos, gastos cobrables, administración de gastos e IVA, incluidas las de antes de ARQENTO con IVA. Es la cifra para saber cuánto ha gastado el cliente.
+- Se muestra la diferencia entre las dos (gastos cobrables, administración de gastos e IVA) para que siempre se puedan conciliar.
+- Solo la ve quien tiene permiso financiero de esa capa.
