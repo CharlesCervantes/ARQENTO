@@ -14,6 +14,7 @@ import {
   eliminarBeneficiario,
 } from "@/lib/server/catalogos";
 import { cambiarActivoClienteObra, crearClienteObra, editarClienteObra } from "@/lib/server/clientes-obra";
+import { configurarFondoCliente, pagarPendientesFondoCliente, registrarAbonoCliente } from "@/lib/server/fondo-cliente";
 import { SinPermisoError, ValidacionError } from "@/lib/server/control-de-obra/proyectos";
 import { RegistroNoEncontradoError } from "@/lib/server/control-de-obra/estructura-contractual";
 
@@ -255,4 +256,60 @@ export async function cambiarActivoClienteObraAction(clienteId: string, activo: 
   const usuario = await requireSession();
   await cambiarActivoClienteObra(usuario, clienteId, activo);
   revalidarClientes();
+}
+
+// ---------------------------------------------------------------------------
+// Fondo por cliente (diciembre 2026)
+// ---------------------------------------------------------------------------
+
+export type FondoClienteFormState = { error?: string; aviso?: string } | undefined;
+
+function revalidarFondoCliente(clienteId: string) {
+  revalidatePath(`/catalogos/clientes/${clienteId}`);
+  revalidatePath("/control-de-obra", "layout");
+  revalidatePath("/utilidades", "layout");
+}
+
+const resumenPagado = (r: { aplicado: number; estimaciones: number }) =>
+  r.estimaciones > 0
+    ? `Se pagaron ${r.estimaciones} estimaciones con su fondo por ${r.aplicado.toLocaleString("es-MX", { style: "currency", currency: "MXN" })}.`
+    : "No había estimaciones pendientes que pagar con su fondo.";
+
+export async function configurarFondoClienteAction(clienteId: string, _state: FondoClienteFormState, formData: FormData): Promise<FondoClienteFormState> {
+  const usuario = await requireSession();
+  const activo = formData.get("activo") === "on";
+  try {
+    const r = await configurarFondoCliente(usuario, clienteId, { activo, obraFondoId: opcional(formData.get("obraFondoId")) });
+    revalidarFondoCliente(clienteId);
+    return { aviso: activo ? `Fondo para todas sus obras activado. ${resumenPagado(r)}` : "Fondo para todas sus obras desactivado. Lo ya pagado no cambia." };
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+}
+
+export async function pagarPendientesFondoClienteAction(clienteId: string, _state: FondoClienteFormState): Promise<FondoClienteFormState> {
+  const usuario = await requireSession();
+  try {
+    const r = await pagarPendientesFondoCliente(usuario, clienteId);
+    revalidarFondoCliente(clienteId);
+    return { aviso: resumenPagado(r) };
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+}
+
+export async function registrarAbonoClienteAction(clienteId: string, _state: FondoClienteFormState, formData: FormData): Promise<FondoClienteFormState> {
+  const usuario = await requireSession();
+  try {
+    const r = await registrarAbonoCliente(usuario, clienteId, {
+      monto: formData.get("monto"),
+      fecha: formData.get("fecha"),
+      referencia: opcional(formData.get("referencia")),
+      notas: opcional(formData.get("notas")),
+    });
+    revalidarFondoCliente(clienteId);
+    return { aviso: `Abono registrado. ${resumenPagado(r)}` };
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
 }

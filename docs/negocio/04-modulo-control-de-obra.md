@@ -2029,3 +2029,16 @@ Decisión de Charles, por el fondo de Sr Arturo. En los Excel el fondo está ano
 - **Total estimado al cliente** suma todas las estimaciones de la pantalla: trabajos, gastos cobrables, administración de gastos e IVA, incluidas las de antes de ARQENTO con IVA. Es la cifra para saber cuánto ha gastado el cliente.
 - Se muestra la diferencia entre las dos (gastos cobrables, administración de gastos e IVA) para que siempre se puedan conciliar.
 - Solo la ve quien tiene permiso financiero de esa capa.
+
+## 49.23 Fondo por cliente (diciembre 2026)
+
+Confirmado por Administración el 21-dic-2026.
+
+- Un cliente puede tener **un solo fondo para todas sus obras** (Catálogos → Clientes → su estado de cuenta → «Fondo del cliente»). Ejemplo: el Sr Arturo dio su dinero en Villas, pero paga Estanzuela, Ladera, Fraile, etc.
+- Al activarlo se elige la obra donde se registran sus abonos. El fondo disponible se calcula con las aportaciones y aplicaciones de **todas** sus obras (también el fondo anterior a ARQENTO, que solo usa Privado).
+- **Al emitir**, la estimación de cualquiera de sus obras se paga sola con su fondo, se marque o no la casilla.
+- **Si no alcanza**, se paga lo que alcance y el resto queda por cobrar; la ficha del cliente lista lo pendiente y tiene «Pagar pendientes con su fondo».
+- **Al activarlo**, se pagan con su fondo las estimaciones importadas (antes de ARQENTO) y las emitidas que tengan saldo, en orden de semana. Cada aplicación lleva la fecha de emisión de su estimación.
+- **Abonos** desde la ficha del cliente: se registran como aportación normal en la obra del fondo y pagan lo pendiente. La cuenta receptora y el comprobante se completan desde Contabilidad.
+- Desactivarlo no deshace lo ya pagado. Una aportación usada por otra obra del cliente no se puede reducir ni cancelar sin cancelar antes esas aplicaciones.
+- Con esto, Utilidades (cobrado − pagado por obra) ya ve cobradas las estimaciones de sus obras sin registrar cada cobro.

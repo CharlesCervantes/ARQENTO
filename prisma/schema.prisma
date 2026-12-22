@@ -669,7 +669,9 @@ model Proyecto {
   // contratistas (eso se resuelve después con ContratoContratista, ver
   // docs/negocio/04-modulo-control-de-obra.md sección 49).
   cliente              String?
-  clienteObra          ClienteObra?    @relation(fields: [clienteObraId], references: [id])
+  clienteObra          ClienteObra?  @relation("ClienteDeObra", fields: [clienteObraId], references: [id])
+  // Clientes cuyo fondo compartido se registra en esta obra (diciembre 2026).
+  fondoDeClientes      ClienteObra[] @relation("ObraFondoCliente")
   clienteObraId        String?
   ubicacion            String?
   numeroContrato       String?
@@ -4488,7 +4490,14 @@ model ClienteObra {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  obras         Proyecto[]
+  // Fondo por cliente (diciembre 2026): su dinero paga las estimaciones de
+  // TODAS sus obras, no solo de la obra donde se depositó. Los abonos que se
+  // capturan desde la ficha del cliente se registran en obraFondo.
+  fondoCompartido Boolean   @default(false)
+  obraFondo       Proyecto? @relation("ObraFondoCliente", fields: [obraFondoId], references: [id])
+  obraFondoId     String?
+
+  obras         Proyecto[]     @relation("ClienteDeObra")
   partePrestamo PartePrestamo?
 
   @@unique([empresaId, nombre])
@@ -4496,19 +4505,19 @@ model ClienteObra {
 }
 
 model PartePrestamo {
-  id         String            @id @default(cuid())
-  empresaId  String
-  tipo       TipoPartePrestamo
+  id            String            @id @default(cuid())
+  empresaId     String
+  tipo          TipoPartePrestamo
   // Solo partes que no son obra de ARQENTO; la obra usa el nombre del proyecto.
-  nombre     String?
-  proyecto   Proyecto?         @relation(fields: [proyectoId], references: [id])
-  proyectoId String?           @unique
+  nombre        String?
+  proyecto      Proyecto?         @relation(fields: [proyectoId], references: [id])
+  proyectoId    String?           @unique
   // Parte tipo CLIENTE ligada a su cliente de obra (diciembre 2026): sus
   // préstamos salen en la vista Por cliente junto con sus obras.
-  clienteObra   ClienteObra? @relation(fields: [clienteObraId], references: [id])
-  clienteObraId String?      @unique
-  activo     Boolean           @default(true)
-  createdAt  DateTime          @default(now())
+  clienteObra   ClienteObra?      @relation(fields: [clienteObraId], references: [id])
+  clienteObraId String?           @unique
+  activo        Boolean           @default(true)
+  createdAt     DateTime          @default(now())
 
   comoAcreedor MovimientoPrestamo[] @relation("PrestamoAcreedor")
   comoDeudor   MovimientoPrestamo[] @relation("PrestamoDeudor")

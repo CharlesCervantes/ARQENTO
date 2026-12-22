@@ -104,10 +104,12 @@ export function ResumenControlContractual({
       {datos.financiero?.fondo && (
         <Card className="enter p-5">
           <p className="text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">
-            Fondo disponible del proyecto
+            {datos.financiero.fondoCliente ? `Fondo del cliente · ${datos.financiero.fondoCliente}` : "Fondo disponible del proyecto"}
           </p>
           <p className="mt-0.5 text-xs text-[var(--muted)]">
-            {datos.financiero.fondoHistorico
+            {datos.financiero.fondoCliente
+              ? "Un solo fondo para todas las obras del cliente: lo que deposita en cualquiera de ellas paga las estimaciones de todas. Al emitir, la estimación se paga sola con este fondo hasta donde alcance."
+              : datos.financiero.fondoHistorico
               ? "Incluye el fondo recibido antes de ARQENTO, que solo existe en Privado. Las aportaciones normales se comparten con General."
               : "Efectivo real del proyecto — compartido entre General y Privado, nunca partido entre capas."}
           </p>
