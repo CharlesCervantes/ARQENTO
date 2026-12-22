@@ -29,7 +29,9 @@ import {
 import { fondoCubierto, situacionFondo } from "@/lib/control-de-obra/fondo-cliente";
 import {
   aMovimientoFondo,
+  alcanceFondoTx,
   aplicarFondoHistoricoTx,
+  bloquearFondoClienteTx,
   movimientosFondoTx,
   resumenFondoHistoricoTx,
   situacionFondoTx,
@@ -133,7 +135,10 @@ export async function aplicarFondoAEstimacionTx(
   ctx: { empresaId: string; proyectoId: string; usuarioId: string },
   estimacionClienteCapaId: string,
   // undefined = aplicar el máximo posible; con valor = tope adicional.
-  montoSolicitado?: number
+  montoSolicitado?: number,
+  // Fecha del movimiento; por defecto hoy. Pagar pendientes con el fondo del
+  // cliente usa la fecha de emisión de cada estimación.
+  fecha?: Date
 ): Promise<{ aplicado: number }> {
   // Aislamiento multiempresa — la capa debe pertenecer a la Empresa y al
   // proyecto del contexto, aunque los llamadores ya lo validen (función
@@ -146,6 +151,8 @@ export async function aplicarFondoAEstimacionTx(
   // el fondo normal es compartido por ambas capas, como siempre; el fondo
   // histórico (recibido antes de ARQENTO) solo existe para Privado, así que
   // General nunca lo consume aunque se emita primero (diciembre 2026).
+  // Fondo por cliente: el disponible es el de todas sus obras, bajo su lock.
+  await bloquearFondoClienteTx(tx, ctx.proyectoId);
   const fondo = await situacionFondoTx(tx, ctx.proyectoId, { empresaId: ctx.empresaId });
   const disponible = capaRow.capa === "PRIVADO" ? fondo.privado.disponible : fondo.operativo.disponible;
   if (disponible <= 0) return { aplicado: 0 };
@@ -175,7 +182,7 @@ export async function aplicarFondoAEstimacionTx(
       proyectoId: ctx.proyectoId,
       tipo: "APLICACION_ESTIMACION",
       monto: aplicar,
-      fecha: new Date(),
+      fecha: fecha ?? new Date(),
       estimacionClienteCapaId,
       registradoPorId: ctx.usuarioId,
     },
@@ -189,6 +196,44 @@ export async function aplicarFondoAEstimacionTx(
     valorNuevo: { tipo: "APLICACION_ESTIMACION", monto: aplicar, estimacionClienteCapaId },
   });
   return { aplicado: aplicar };
+}
+
+// ---------------------------------------------------------------------------
+// Fondo por cliente (diciembre 2026): paga con el fondo del cliente todas las
+// estimaciones emitidas de sus obras que tengan saldo, en orden de semana,
+// hasta donde alcance (lo que no alcanza queda por cobrar). Cada aplicación
+// lleva la fecha de emisión de su estimación. Repetible: lo ya cubierto no se
+// vuelve a aplicar. Las obras deben estar bloqueadas por el llamador (en
+// orden de id) antes de tomar el lock del cliente.
+// ---------------------------------------------------------------------------
+
+export async function pagarPendientesConFondoTx(
+  tx: Cliente,
+  ctx: { empresaId: string; usuarioId: string },
+  proyectoIds: string[]
+): Promise<{ aplicado: number; estimaciones: number }> {
+  const capas = await tx.estimacionClienteCapa.findMany({
+    where: { estatus: "EMITIDA", estimacionCliente: { empresaId: ctx.empresaId, proyectoId: { in: proyectoIds } } },
+    select: { id: true, capa: true, emitidoEn: true, estimacionCliente: { select: { proyectoId: true, semana: { select: { fechaInicio: true } } } } },
+  });
+  capas.sort(
+    (a, b) =>
+      a.estimacionCliente.semana.fechaInicio.getTime() - b.estimacionCliente.semana.fechaInicio.getTime() ||
+      a.estimacionCliente.proyectoId.localeCompare(b.estimacionCliente.proyectoId) ||
+      (a.capa === "PRIVADO" ? -1 : 1)
+  );
+  let aplicado = 0;
+  let estimaciones = 0;
+  for (const c of capas) {
+    // aplicarFondoAEstimacionTx ya ignora la capa que no es la real y la que
+    // no tiene saldo.
+    const r = await aplicarFondoAEstimacionTx(tx, { ...ctx, proyectoId: c.estimacionCliente.proyectoId }, c.id, undefined, c.emitidoEn ?? undefined);
+    if (r.aplicado > 0) {
+      aplicado += r.aplicado;
+      estimaciones++;
+    }
+  }
+  return { aplicado: Math.round(aplicado * 100) / 100, estimaciones };
 }
 
 const MontoAplicacionSchema = z.coerce.number().positive("El monto debe ser mayor a cero.").optional();
@@ -296,6 +341,9 @@ export type ControlContractual = {
     totalCubierto: number;
     pendienteFinancieroReal: number;
     fondo: { aportado: number; aplicado: number; disponible: number } | null;
+    // Fondo por cliente: nombre del cliente cuyo fondo (de todas sus obras)
+    // es el que se muestra y se aplica; null si el fondo es solo de la obra.
+    fondoCliente: string | null;
     // Solo Privado: fondo recibido antes de ARQENTO y cuánto cubrió del
     // histórico importado (diciembre 2026).
     fondoHistorico: ResumenFondoHistorico | null;
@@ -636,6 +684,7 @@ export async function obtenerControlContractual(
       totalCubierto,
       pendienteFinancieroReal: totalEmitidoCapa - totalCubierto,
       fondo: fondoCapa.aportado > 0 ? { aportado: fondoCapa.aportado, aplicado: fondoCapa.aplicado, disponible: fondoCapa.disponible } : null,
+      fondoCliente: (await alcanceFondoTx(db, proyectoId)).cliente?.nombre ?? null,
       fondoHistorico:
         capaEnum === "PRIVADO" && situacion.historico.modalidad
           ? await resumenFondoHistoricoTx(db, proyectoId, corte?.fechaCorte)
@@ -1260,6 +1309,7 @@ export async function editarMontoAportacionFondo(usuario: UsuarioSesion, movimie
 
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM proyectos WHERE id = ${movimiento.proyectoId} FOR UPDATE`;
+    await bloquearFondoClienteTx(tx, movimiento.proyectoId);
     const movimientosProyecto = await movimientosFondoTx(tx, movimiento.proyectoId);
     const conNuevoMonto = movimientosProyecto.map((m) => (m.id === movimientoId ? { ...aMovimientoFondo(m), monto: nuevoMonto } : aMovimientoFondo(m)));
     if (!fondoCubierto(conNuevoMonto)) {
@@ -1320,6 +1370,7 @@ export async function cancelarMovimientoFinancieroCliente(
     // el mismo motivo). Se bloquea si el fondo ya cubrió estimaciones nuevas.
     let aplicacionesHistoricas: string[] = [];
     if (movimiento.tipo === "APORTACION_FONDO") {
+      await bloquearFondoClienteTx(tx, movimiento.proyectoId);
       const movimientosProyecto = await movimientosFondoTx(tx, movimiento.proyectoId);
       if (movimiento.modalidadHistorica === "FONDO_TOTAL_HISTORICO") {
         aplicacionesHistoricas = movimientosProyecto.filter((m) => m.estimacionExternaId).map((m) => m.id);

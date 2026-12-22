@@ -2,6 +2,8 @@ import Link from "next/link";
 import { requireSession } from "@/lib/server/auth/dal";
 import { empresaTieneModulo, puedeAdministrarCatalogos, puedeVerInformacionPrivada } from "@/lib/server/permisos";
 import { obtenerEstadoCuentaCliente } from "@/lib/server/estado-cuenta-cliente";
+import { obtenerFondoCliente } from "@/lib/server/fondo-cliente";
+import { FondoClienteCard } from "@/components/catalogos/fondo-cliente-card";
 import { Card } from "@/components/ui/card";
 import { formatMoney } from "@/lib/dinero";
 
@@ -16,7 +18,7 @@ export default async function EstadoCuentaClientePage({ params }: PageProps<"/ca
   if (!puedeVerInformacionPrivada(usuario)) {
     return <Card className="p-6 text-sm text-[var(--muted)]">El estado de cuenta usa las estimaciones privadas: activa la Vista privada para verlo.</Card>;
   }
-  const e = await obtenerEstadoCuentaCliente(usuario, id);
+  const [e, fondo] = await Promise.all([obtenerEstadoCuentaCliente(usuario, id), obtenerFondoCliente(usuario, id)]);
   const t = e.totales;
   const fecha = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" });
   const TH = "px-3 py-2 text-left text-xs font-medium text-[var(--muted)]";
@@ -58,6 +60,8 @@ export default async function EstadoCuentaClientePage({ params }: PageProps<"/ca
           </Card>
         ))}
       </div>
+
+      <FondoClienteCard clienteId={e.cliente.id} vista={fondo} />
 
       {e.interno && (
         <Card className="border-amber-200 bg-amber-50 p-5">

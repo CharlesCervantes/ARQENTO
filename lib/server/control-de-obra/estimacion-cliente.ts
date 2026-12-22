@@ -1711,7 +1711,12 @@ export async function emitirEstimacion(
     const actualizada = await emitirCapaTx(tx, ctx, capaRow);
     if (!actualizada) throw new ValidacionError("No se puede emitir una estimación sin importe.");
 
-    if (aplicarFondo) {
+    // Fondo por cliente (diciembre 2026): si el cliente tiene fondo
+    // compartido, la estimación se paga sola con su fondo, se marque o no la
+    // casilla (hasta donde alcance; el resto queda por cobrar).
+    const { alcanceFondoTx } = await import("./fondo-historico");
+    const fondoDelCliente = (await alcanceFondoTx(tx, proyectoId)).cliente !== null;
+    if (aplicarFondo || fondoDelCliente) {
       const { aplicarFondoAEstimacionTx } = await import("./financiero-cliente");
       await aplicarFondoAEstimacionTx(tx, { empresaId, proyectoId, usuarioId: usuario.id }, actualizada.id);
     }

@@ -51,11 +51,42 @@ export function aMovimientoFondo(m: FilaMovimientoFondo): MovimientoFondo {
   };
 }
 
-/** Movimientos VIGENTES del proyecto (opcionalmente hasta un corte de documento). */
-export function movimientosFondoTx(cliente: Cliente, proyectoId: string, opciones: { empresaId?: string; hasta?: Date } = {}) {
+// ---------------------------------------------------------------------------
+// Fondo por cliente (diciembre 2026): si el cliente de la obra tiene
+// fondoCompartido, su fondo es UNO para todas sus obras. Todo cálculo de
+// fondo (disponible, aplicar, emitir, editar o cancelar aportaciones, fondo
+// histórico) se hace sobre los movimientos de todas sus obras. Sin fondo
+// compartido, el alcance es la obra sola, exactamente como antes.
+// ---------------------------------------------------------------------------
+
+export type AlcanceFondo = { proyectoIds: string[]; cliente: { id: string; nombre: string } | null };
+
+export async function alcanceFondoTx(cliente: Cliente, proyectoId: string): Promise<AlcanceFondo> {
+  const p = await cliente.proyecto.findUnique({
+    where: { id: proyectoId },
+    select: { clienteObra: { select: { id: true, nombre: true, fondoCompartido: true, obras: { select: { id: true } } } } },
+  });
+  const c = p?.clienteObra;
+  if (!c?.fondoCompartido) return { proyectoIds: [proyectoId], cliente: null };
+  return { proyectoIds: c.obras.map((o) => o.id), cliente: { id: c.id, nombre: c.nombre } };
+}
+
+/**
+ * Bloquea el fondo del cliente (fila de clientes_obra) cuando es compartido:
+ * dos obras distintas del mismo cliente nunca aplican el mismo dinero a la
+ * vez. Siempre DESPUÉS del lock de la obra (mismo orden en todas las rutas).
+ */
+export async function bloquearFondoClienteTx(tx: Cliente, proyectoId: string): Promise<void> {
+  const alcance = await alcanceFondoTx(tx, proyectoId);
+  if (alcance.cliente) await tx.$queryRaw`SELECT id FROM clientes_obra WHERE id = ${alcance.cliente.id} FOR UPDATE`;
+}
+
+/** Movimientos VIGENTES del fondo de la obra —o de todas las obras del cliente si su fondo es compartido— (opcionalmente hasta un corte de documento). */
+export async function movimientosFondoTx(cliente: Cliente, proyectoId: string, opciones: { empresaId?: string; hasta?: Date } = {}) {
+  const { proyectoIds } = await alcanceFondoTx(cliente, proyectoId);
   return cliente.movimientoFinancieroCliente.findMany({
     where: {
-      proyectoId,
+      proyectoId: { in: proyectoIds },
       estatus: "VIGENTE",
       ...(opciones.empresaId && { empresaId: opciones.empresaId }),
       ...(opciones.hasta && { createdAt: { lte: opciones.hasta } }),
@@ -77,16 +108,24 @@ export async function aplicarFondoHistoricoTx(
   tx: Cliente,
   ctx: { empresaId: string; proyectoId: string; usuarioId: string }
 ): Promise<{ aplicado: number; estimaciones: number }> {
+  await bloquearFondoClienteTx(tx, ctx.proyectoId);
+  const { proyectoIds } = await alcanceFondoTx(tx, ctx.proyectoId);
   const movimientos = await movimientosFondoTx(tx, ctx.proyectoId, { empresaId: ctx.empresaId });
   const situacion = situacionFondo(movimientos.map(aMovimientoFondo));
   const disponible = disponibleParaHistorico(situacion);
   if (disponible <= 0) return { aplicado: 0, estimaciones: 0 };
 
   const aportacion = movimientos.find((m) => m.modalidadHistorica === "FONDO_TOTAL_HISTORICO")!;
-  const externas = await tx.estimacionExterna.findMany({
-    where: { proyectoId: ctx.proyectoId, empresaId: ctx.empresaId, capa: "PRIVADO" },
-    select: { id: true, numero: true, importeNeto: true },
+  // Con fondo compartido entran las importadas de todas las obras del
+  // cliente, en orden de semana (y de folio dentro de la obra).
+  const importadas = await tx.estimacionExterna.findMany({
+    where: { proyectoId: { in: proyectoIds }, empresaId: ctx.empresaId, capa: "PRIVADO" },
+    select: { id: true, numero: true, importeNeto: true, proyectoId: true, proyecto: { select: { nombre: true } } },
+    orderBy: [{ semana: { fechaInicio: "asc" } }, { proyectoId: "asc" }, { numero: "asc" }],
   });
+  const datosExterna = new Map(importadas.map((e) => [e.id, e]));
+  const varias = proyectoIds.length > 1;
+  const externas = importadas.map((e, i) => ({ id: e.id, numero: varias ? i + 1 : e.numero, importeNeto: e.importeNeto }));
   const aplicadoPorExterna = new Map<string, number>();
   for (const m of movimientos)
     if (m.estimacionExternaId) aplicadoPorExterna.set(m.estimacionExternaId, (aplicadoPorExterna.get(m.estimacionExternaId) ?? 0) + Number(m.monto));
@@ -97,15 +136,21 @@ export async function aplicarFondoHistoricoTx(
   );
   let aplicado = 0;
   for (const p of pendientes) {
+    const externa = datosExterna.get(p.estimacionExternaId)!;
     const movimiento = await tx.movimientoFinancieroCliente.create({
       data: {
         empresaId: ctx.empresaId,
-        proyectoId: ctx.proyectoId,
+        // La aplicación vive en la obra de la estimación (con fondo
+        // compartido puede ser otra obra del cliente).
+        proyectoId: externa.proyectoId,
         tipo: "APLICACION_ESTIMACION",
         monto: p.monto,
         fecha: aportacion.fecha,
         estimacionExternaId: p.estimacionExternaId,
-        notas: `Fondo total histórico aplicado a la Est. ${p.numero} privada (emitida antes de ARQENTO).`,
+        notas:
+          externa.proyectoId === ctx.proyectoId
+            ? `Fondo total histórico aplicado a la Est. ${externa.numero} privada (emitida antes de ARQENTO).`
+            : `Fondo del cliente aplicado a la Est. ${externa.numero} privada de ${externa.proyecto.nombre} (emitida antes de ARQENTO).`,
         registradoPorId: ctx.usuarioId,
       },
     });
@@ -115,7 +160,7 @@ export async function aplicarFondoHistoricoTx(
       entidad: "MovimientoFinancieroCliente",
       entidadId: movimiento.id,
       accion: "CREAR",
-      valorNuevo: { tipo: "APLICACION_ESTIMACION", monto: p.monto, estimacionExternaId: p.estimacionExternaId, numero: p.numero, fondoHistorico: true },
+      valorNuevo: { tipo: "APLICACION_ESTIMACION", monto: p.monto, estimacionExternaId: p.estimacionExternaId, numero: externa.numero, proyectoId: externa.proyectoId, fondoHistorico: true },
     });
     aplicado += p.monto;
   }
@@ -155,8 +200,9 @@ export async function resumenFondoHistoricoTx(cliente: Cliente, proyectoId: stri
   const movimientos = await movimientosFondoTx(cliente, proyectoId, { hasta });
   const situacion = situacionFondo(movimientos.map(aMovimientoFondo));
   if (!situacion.historico.modalidad) return null;
+  const { proyectoIds } = await alcanceFondoTx(cliente, proyectoId);
   const externas = await cliente.estimacionExterna.findMany({
-    where: { proyectoId, capa: "PRIVADO" },
+    where: { proyectoId: { in: proyectoIds }, capa: "PRIVADO" },
     select: { id: true, importeNeto: true },
   });
   const aplicado = new Map<string, number>();

@@ -28,6 +28,7 @@ export function EmitirEstimacion({
   emitidoEn,
   puedeEmitir,
   fondoDisponible,
+  fondoCliente = null,
   emiteGeneral = false,
   cancelacion = null,
 }: {
@@ -41,6 +42,9 @@ export function EmitirEstimacion({
   emitidoEn: string | null;
   puedeEmitir: boolean;
   fondoDisponible: number;
+  // Fondo por cliente: nombre del cliente si su fondo paga todas sus obras.
+  // Entonces la estimación se paga sola con el fondo (sin casilla).
+  fondoCliente?: string | null;
   // Solo Cliente Priv.: la General de la semana sigue en borrador y se
   // emitirá junto con esta.
   emiteGeneral?: boolean;
@@ -129,6 +133,7 @@ export function EmitirEstimacion({
           numero={numero}
           total={total}
           fondoDisponible={fondoDisponible}
+          fondoCliente={fondoCliente}
           emiteGeneral={emiteGeneral}
           onEmitida={setAviso}
           onClose={() => setModalAbierto(false)}
@@ -144,6 +149,7 @@ function ModalConfirmarEmision({
   numero,
   total,
   fondoDisponible,
+  fondoCliente,
   emiteGeneral,
   onEmitida,
   onClose,
@@ -153,6 +159,7 @@ function ModalConfirmarEmision({
   numero: number | null;
   total: number;
   fondoDisponible: number;
+  fondoCliente: string | null;
   emiteGeneral: boolean;
   onEmitida: (aviso: string | null) => void;
   onClose: () => void;
@@ -174,7 +181,9 @@ function ModalConfirmarEmision({
   // Activada por default cuando hay fondo disponible — normalmente sí se
   // usa (ajuste de sesión, agosto 2026: Administrador/Director decide en
   // este momento, no automático).
-  const [aplicarFondo, setAplicarFondo] = useState(fondoDisponible > 0);
+  // Con fondo por cliente siempre se aplica (el servidor también lo fuerza).
+  const [aplicarFondoElegido, setAplicarFondo] = useState(fondoDisponible > 0);
+  const aplicarFondo = fondoCliente ? fondoDisponible > 0 : aplicarFondoElegido;
   const fondoQueSeAplicara = aplicarFondo ? Math.min(fondoDisponible, total) : 0;
   const pendienteDespues = total - fondoQueSeAplicara;
 
@@ -211,16 +220,21 @@ function ModalConfirmarEmision({
         {fondoDisponible > 0 && (
           <div className="mt-4 rounded-lg border border-[var(--border)] bg-black/[0.02] p-3.5">
             <p className="text-sm text-[var(--foreground)]">
-              Fondo disponible: <strong>{formatMoney(fondoDisponible)}</strong>
+              {fondoCliente ? `Fondo del cliente (${fondoCliente}): ` : "Fondo disponible: "}
+              <strong>{formatMoney(fondoDisponible)}</strong>
             </p>
-            <label className="mt-2 flex items-center gap-2 text-sm text-[var(--foreground)]">
-              <input
-                type="checkbox"
-                checked={aplicarFondo}
-                onChange={(e) => setAplicarFondo(e.target.checked)}
-              />
-              Aplicar fondo disponible a esta estimación
-            </label>
+            {fondoCliente ? (
+              <p className="mt-2 text-sm text-[var(--muted)]">Se paga sola con el fondo del cliente, hasta donde alcance.</p>
+            ) : (
+              <label className="mt-2 flex items-center gap-2 text-sm text-[var(--foreground)]">
+                <input
+                  type="checkbox"
+                  checked={aplicarFondo}
+                  onChange={(e) => setAplicarFondo(e.target.checked)}
+                />
+                Aplicar fondo disponible a esta estimación
+              </label>
+            )}
 
             <dl className="mt-3 space-y-1 border-t border-[var(--border)] pt-2.5 text-sm">
               <div className="flex justify-between">

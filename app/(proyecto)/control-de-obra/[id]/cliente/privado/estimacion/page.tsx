@@ -231,6 +231,7 @@ export default async function ClientePrivadoEstimacionPage({
                 emitidoEn={congelado.estimacion.emitidoEn}
                 puedeEmitir={puedeEmitirEstimacionCliente(usuario) && !resumenCierre.motivoBloqueo}
                 fondoDisponible={fondoDisponible}
+                fondoCliente={controlContractual.financiero?.fondoCliente ?? null}
                 cancelacion={
                   congelado.estimacion.estatus === "EMITIDA" && puedeEmitirEstimacionCliente(usuario)
                     ? await puedeCancelarseEmision(usuario, congelado.estimacion.id)

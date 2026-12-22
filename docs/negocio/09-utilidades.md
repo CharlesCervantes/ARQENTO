@@ -88,3 +88,7 @@ su detalle («¿Esta obra tuvo cobros o pagos antes de ARQENTO?»).
 
 - Elegir un corte a una semana pasada (hoy siempre es al día).
 - PDF/Excel del resumen.
+
+## Fondo por cliente (diciembre 2026)
+
+Si el cliente tiene **fondo para todas sus obras** (doc 04 §49.23), sus estimaciones se pagan solas con su fondo al emitir. Así cuentan como cobradas en la utilidad de cada obra sin registrar el cobro una por una.

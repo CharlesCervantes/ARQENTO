@@ -40,7 +40,10 @@ function coincide(fila: Fila, where: Fila | undefined): boolean {
       return (e.empresaId === undefined || e.empresaId === EMPRESA) && (e.proyectoId === undefined || e.proyectoId === PROYECTO);
     }
     if (llave === "empresaId") return esperado === EMPRESA;
-    if (llave === "proyectoId") return esperado === PROYECTO;
+    if (llave === "proyectoId") {
+      const op = esperado as { in?: unknown[] } | string;
+      return typeof op === "object" && op?.in ? op.in.includes(PROYECTO) : esperado === PROYECTO;
+    }
     const valor = fila[llave];
     if (esperado !== null && typeof esperado === "object" && !(esperado instanceof Date)) {
       const op = esperado as { in?: unknown[]; not?: unknown };
@@ -104,6 +107,8 @@ export function crearBdEnMemoria(inicial: { capas: CapaSimulada[]; movimientos: 
     // Un solo proyecto, de la Empresa simulada (ver obtenerProyecto).
     proyecto: {
       findFirst: async ({ where }: { where?: Fila }) => (await ceder(), coincide({ id: PROYECTO }, sinAlcance(where)) ? { id: PROYECTO, empresaId: EMPRESA, nombre: "Obra Prueba" } : null),
+      // Fondo por cliente: la obra simulada no tiene cliente (fondo de la obra sola).
+      findUnique: async () => (await ceder(), { clienteObra: null }),
     },
     estimacionClienteCapa: {
       findFirst: async ({ where }: { where?: Fila }) => (await ceder(), capas.map(conRelaciones).find((c) => coincide(c, where)) ?? null),
