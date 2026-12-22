@@ -13,7 +13,7 @@ import {
   puedeRegistrarMovimientoFinancieroClienteOperativo,
 } from "@/lib/server/permisos";
 import type { UsuarioSesion } from "@/lib/server/session";
-import { totalEstimadoExterno } from "./estimaciones-externas";
+import { totalEstimadoExterno, totalNetoEstimadoExterno } from "./estimaciones-externas";
 import type { EsquemaContractual } from "@/lib/generated/prisma/enums";
 import {
   calcularImportesConcepto,
@@ -289,6 +289,10 @@ export type ControlContractual = {
     // Todo lo emitido de esta capa (trabajos + gastos cobrables + sus
     // administraciones + IVA): la base de pendienteFinancieroReal.
     totalEstimado: number;
+    // Todo lo que se le ha estimado al cliente en esta capa: lo emitido en
+    // ARQENTO (trabajos + gastos cobrables + administraciones + IVA) más las
+    // estimaciones anteriores a ARQENTO con IVA (diciembre 2026).
+    totalEstimadoCliente: number;
     totalCubierto: number;
     pendienteFinancieroReal: number;
     fondo: { aportado: number; aplicado: number; disponible: number } | null;
@@ -572,7 +576,7 @@ export async function obtenerControlContractual(
     capa === "privado" ? puedeVerFinancieroCliente(usuario) : puedeVerFinancieroClienteOperativo(usuario);
   const hastaSemanaFechaInicio = corte?.hastaSemanaFechaInicio;
 
-  const [montoContrato, totalEmitidoCapa, trabajosEmitidos, estimadoExterno, movimientosProyecto, capasEstaCapa] = await Promise.all([
+  const [montoContrato, totalEmitidoCapa, trabajosEmitidos, estimadoExterno, movimientosProyecto, capasEstaCapa, externoNeto] = await Promise.all([
     corte
       ? Promise.resolve(corte.montoContrato)
       : calcularMontoContrato(proyectoId, proyecto.esquemaContractual, porcentajesDefault, capa),
@@ -596,6 +600,7 @@ export async function obtenerControlContractual(
         estimacionCliente: { select: { capas: selectCapasConCobros(corte) } },
       },
     }),
+    puedeVerFinanciero ? totalNetoEstimadoExterno(proyectoId, capaEnum, hastaSemanaFechaInicio) : Promise.resolve(0),
   ]);
 
   // Avance contractual — SOLO trabajos, misma base que montoContrato. Nunca
@@ -627,6 +632,7 @@ export async function obtenerControlContractual(
 
     financiero = {
       totalEstimado: totalEmitidoCapa,
+      totalEstimadoCliente: totalEmitidoCapa + externoNeto,
       totalCubierto,
       pendienteFinancieroReal: totalEmitidoCapa - totalCubierto,
       fondo: fondoCapa.aportado > 0 ? { aportado: fondoCapa.aportado, aplicado: fondoCapa.aplicado, disponible: fondoCapa.disponible } : null,
