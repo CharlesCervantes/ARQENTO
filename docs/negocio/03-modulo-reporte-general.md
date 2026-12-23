@@ -336,3 +336,7 @@ No se implementa todavía, aunque el modelo de datos no lo bloquea a futuro:
 2. ~~Construir módulo de Usuarios / Inicio de sesión~~ — hecho.
 3. Construir módulo **Reporte General** por etapas (base de datos → vista de una semana
    → captura/edición → histórico → catálogos → migración del Excel → exportables).
+
+## Solo personas con pago al abrir una obra (diciembre 2026)
+
+Al abrir una obra solo aparecen las personas, contratistas y proveedores con pago en la semana (o arrastrado de semanas anteriores). Quien está en $0 y sin pagar no se lista. Un pago ya hecho (liquidado o con fondo puente) se sigue viendo para su recibo y para poder cancelar la liquidación. Los totales no cambian. La vista «Por persona» usa el mismo criterio.

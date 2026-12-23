@@ -384,6 +384,10 @@ export function ObraCard({
   const administracion = desglose.administracionInterna + desglose.administracionOtros;
   const sinParticipantes =
     obra.contratistas.length === 0 && obra.proveedores.length === 0 && obra.administracion.length === 0;
+  // Tiene participantes, pero nadie con pago esta semana (los de $0 no se listan).
+  const sinPagos =
+    !sinParticipantes &&
+    grupos.contratistas.length + grupos.administracionInterna.length + grupos.administracionOtros.length + grupos.gastos.length + grupos.anteriores.length === 0;
   const estadoProyecto = calcularEstadoProyecto(obra);
   const contratistasCuenta = new Set(grupos.contratistas.filter((f) => importeFila(f) > 0).map((f) => f.id)).size;
   const conReparto = grupos.administracionInterna.length > 0;
@@ -446,6 +450,8 @@ export function ObraCard({
             <p className="py-2 text-sm text-[var(--muted)]">
               Todavía no hay contratistas, proveedores ni personal asignado a esta obra.
             </p>
+          ) : sinPagos ? (
+            <p className="py-2 text-sm text-[var(--muted)]">Nadie tiene pagos en esta semana.</p>
           ) : (
             <>
               {grupos.contratistas.length > 0 && (

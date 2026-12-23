@@ -39,16 +39,27 @@ export function filasPago(obra: ReporteObra): FilaPago[] {
   ];
 }
 
+// Al abrir una obra solo se listan las personas con pago esta semana (o
+// arrastrado): quien está en $0 y sin pagar no aparece (diciembre 2026, a
+// petición de Administración). Un pago ya hecho se sigue viendo para su
+// recibo y para poder cancelar la liquidación. Mismo criterio que la vista
+// «Por persona». No cambia ningún total: esas filas suman cero.
+export const conMovimiento = (f: { montoEntreSemana: number; montoFinSemana: number; estatusPago: string | null }) =>
+  importeFila(f) !== 0 || f.estatusPago === "LIQUIDADO" || f.estatusPago === "PAGADO_PUENTE";
+
 export function agruparObra(obra: ReporteObra): GruposObra {
   const propia = (f: { deSemana: string | null }) => f.deSemana === null;
+  const contratistas = obra.contratistas.filter(conMovimiento);
+  const administracion = obra.administracion.filter(conMovimiento);
+  const todas = filasPago(obra).filter(conMovimiento);
   return {
-    contratistas: obra.contratistas.filter((f) => propia(f) && f.reposicion === null),
-    administracionInterna: obra.administracion.filter((f) => propia(f) && f.origen === "ADMINISTRACION_INTERNA"),
-    administracionOtros: obra.administracion.filter(
+    contratistas: contratistas.filter((f) => propia(f) && f.reposicion === null),
+    administracionInterna: administracion.filter((f) => propia(f) && f.origen === "ADMINISTRACION_INTERNA"),
+    administracionOtros: administracion.filter(
       (f) => propia(f) && f.origen !== "ADMINISTRACION_INTERNA" && f.reposicion === null
     ),
-    gastos: filasPago(obra).filter((f) => propia(f) && (f.seccion === "proveedores" || f.reposicion !== null)),
-    anteriores: filasPago(obra).filter((f) => !propia(f)),
+    gastos: todas.filter((f) => propia(f) && (f.seccion === "proveedores" || f.reposicion !== null)),
+    anteriores: todas.filter((f) => !propia(f)),
   };
 }
 
@@ -111,7 +122,7 @@ export function agruparPorPersona(obras: ReporteObra[]): GrupoPersona[] {
   const porNombre = new Map<string, GrupoPersona>();
   for (const obra of obras) {
     for (const f of filasPago(obra)) {
-      if (importeFila(f) === 0 && f.estatusPago !== "LIQUIDADO") continue;
+      if (!conMovimiento(f)) continue;
       const clave = normalizar(f.nombre);
       const grupo = porNombre.get(clave) ?? { nombre: f.nombre, pagos: [], total: 0, pendiente: 0, esPersonal: false, beneficiarioPersonalId: null, pagados: 0 };
       if (f.tipoBeneficiario === "ADMINISTRACION" && !grupo.esPersonal) {
