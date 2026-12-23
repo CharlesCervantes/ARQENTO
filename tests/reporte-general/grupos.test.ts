@@ -84,6 +84,26 @@ describe("agrupación por tipo de pago", () => {
   });
 });
 
+describe("solo quien tiene pago esta semana", () => {
+  test("los de $0 sin pagar no se listan; un pago hecho sí; el total no cambia", () => {
+    const o = obra(
+      "VILLAS",
+      {
+        contratistas: [fila("Ruben", 5000), fila("Sin trabajo", 0, { estatusPago: "SIN_MOVIMIENTO" }), fila("Pagado", 1200, { estatusPago: "LIQUIDADO" })],
+        administracion: [fila("Andres", 0, { origen: "ADMINISTRACION_INTERNA", estatusPago: "SIN_MOVIMIENTO" }), fila("Charles", 0, { origen: "ADMINISTRACION_INTERNA", estatusPago: "LIQUIDADO" })],
+        proveedores: [fila("Ferretería", 0, { origen: "ORDEN_COMPRA", estatusPago: "SIN_MOVIMIENTO" })],
+      },
+      { totalSemana: 6200 }
+    );
+    const g = agruparObra(o);
+    assert.deepEqual(g.contratistas.map((f) => f.nombre), ["Ruben", "Pagado"]);
+    assert.deepEqual(g.administracionInterna.map((f) => f.nombre), ["Charles"]);
+    assert.deepEqual(g.gastos, []);
+    assert.equal(desgloseObra(o).contratistas, 6200);
+    assert.equal(agruparPorPersona([o]).some((p) => p.nombre === "Sin trabajo"), false);
+  });
+});
+
 describe("vista por persona", () => {
   test("suma todas las obras de la persona; lo no aprobado no cuenta", () => {
     const personas = agruparPorPersona([mississippi]);
