@@ -3,6 +3,7 @@ import { EstadoPagoBadge } from "./estado-pago-badge";
 import { BotonLiquidar } from "./boton-liquidar";
 import { BotonCancelarLiquidacion } from "./boton-cancelar-liquidacion";
 import { CeldaRecibo } from "./celda-recibo";
+import { VerConcepto } from "./ver-concepto";
 import { RevisionCoincidencia } from "./revision-coincidencia";
 import { GRID_PROYECTOS } from "./grid-proyectos";
 import { COLOR_TIPO } from "./resumen-semana";
@@ -12,7 +13,6 @@ import { formatMoney, formatMoneyOrDash } from "@/lib/dinero";
 import { formatearFecha } from "@/lib/fecha";
 import { calcularEstadoProyecto } from "@/lib/reporte-general/estado";
 import type {
-  ConceptoContratadoFila,
   DetalleAdministracionInternaFila,
   DetallePagoFila,
   FilaContratista,
@@ -289,47 +289,6 @@ function VerGastosReposicion({ gastos }: { gastos: ResumenReposicionFila["gastos
   );
 }
 
-// «Ver concepto»: mismo estilo que el desglose de Contrato vigente. Muestra
-// los conceptos del contrato del contratista en esta obra; un beneficiario
-// antiguo sin contrato por conceptos muestra su texto de concepto.
-function VerConcepto({
-  conceptos,
-  conceptoLegado,
-}: {
-  conceptos: ConceptoContratadoFila[];
-  conceptoLegado: string | null;
-}) {
-  if (conceptos.length === 0 && !conceptoLegado) {
-    return <span className="text-[var(--muted)]">—</span>;
-  }
-  return (
-    <details className="relative inline-block text-left">
-      <summary className="cursor-pointer list-none underline decoration-dotted underline-offset-4 [&::-webkit-details-marker]:hidden">
-        Ver concepto
-      </summary>
-      <div className="absolute left-0 z-20 mt-1.5 max-h-72 w-80 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.16)]">
-        {conceptos.length === 0 ? (
-          <p className="whitespace-normal text-[var(--foreground)]">{conceptoLegado}</p>
-        ) : (
-          <ul className="space-y-2">
-            {conceptos.map((c, i) => (
-              <li key={i} className="whitespace-normal">
-                <p className="text-[var(--foreground)]">{c.descripcion}</p>
-                <p className="mt-0.5 flex justify-between gap-4 tabular-nums text-[var(--muted)]">
-                  <span>
-                    {c.cantidad.toLocaleString("es-MX", { maximumFractionDigits: 3 })} {c.unidad}
-                  </span>
-                  <span>{formatMoney(c.importe)}</span>
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </details>
-  );
-}
-
 // «Ver contrato»: los datos contractuales del contratista (antes eran cuatro
 // columnas) en un desplegable, para que la fila se lea de un vistazo.
 function VerContrato({ fila }: { fila: FilaContratista }) {
@@ -475,7 +434,7 @@ export function ObraCard({
                             <EtiquetaOrigen origen={fila.origen} />
                           </Td>
                           <Td>
-                            <VerConcepto conceptos={fila.conceptos} conceptoLegado={fila.concepto} />
+                            <VerConcepto nombre={fila.nombre} conceptos={fila.conceptos} fuente={fila.fuenteConceptos} conceptoLegado={fila.concepto} />
                           </Td>
                           <Td>
                             <VerContrato fila={fila} />
