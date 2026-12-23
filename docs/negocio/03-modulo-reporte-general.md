@@ -249,7 +249,7 @@ estado de aprobación `Aprobado` — ya no se captura manualmente como en el Exc
 
 **Noviembre 2026 (pantalla):**
 - Ya no se muestra «Entre semana» (ni tarjeta ni columnas). Nunca se usó: todo movimiento tenía $0 ahí. El dato se conserva y el Total semana lo sigue sumando.
-- En Contratistas, «Concepto» muestra «Ver concepto». Al hacer clic se ven los conceptos del contrato del contratista en esa obra (cantidad, unidad e importe). Un beneficiario antiguo sin contrato por conceptos muestra su texto de concepto.
+- En Contratistas, la columna «Concepto» dice de qué sale el pago. Si viene de un corte, aparece el concepto (o «N conceptos»). Al hacer clic se abre una ventana con **solo las líneas de ese corte**: cantidad ejecutada, unidad, importe y el total del corte. Un **saldo trasladado** muestra los conceptos del corte de la semana de donde viene. Si viene de otro saldo, se sigue la cadena hasta el corte original. Un pago sin corte (p. ej. manual) muestra los conceptos de su contrato en la obra, y la ventana lo indica. Un beneficiario antiguo sin contrato por conceptos muestra su texto de concepto (diciembre 2026).
 - Columna «Recibo», a la derecha de «Fin de semana»: si el movimiento viene de un corte de contratista, ofrece «Descargar» el recibo vigente o «Generar» si todavía no existe. Es el mismo recibo de Contratistas → Expediente (folio, datos congelados y bitácora). Solo Administrador y Director.
 
 ---

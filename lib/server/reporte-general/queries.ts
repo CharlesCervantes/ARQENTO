@@ -34,13 +34,21 @@ export type ResumenReposicionFila = {
 // deja claro en la UI de dónde sale cada importe). `id` sigue siendo el
 // beneficiarioProyectoId (agrupa lo contractual); `movimientoId` distingue
 // cada fila cuando hay más de una para el mismo beneficiario.
-// Concepto del contrato del contratista en esta obra («Ver concepto»).
+// Concepto de «Ver concepto»: una línea del corte del pago o, si el pago no
+// viene de un corte, un concepto del contrato del contratista en esta obra.
 export type ConceptoContratadoFila = {
   descripcion: string;
   unidad: string;
   cantidad: number;
   importe: number;
 };
+
+// De dónde salen los conceptos de «Ver concepto» (diciembre 2026): del corte
+// que originó el pago (un saldo trasladado sube por la cadena hasta su corte)
+// o, sin corte, del contrato completo.
+export type FuenteConceptos =
+  | { tipo: "CORTE"; semana: string; importeCorte: number }
+  | { tipo: "CONTRATO" };
 
 // Detalle del pago de un movimiento (diciembre 2026): importe original, lo
 // que realmente se pagó, la diferencia y dónde quedó el saldo.
@@ -91,6 +99,7 @@ export type FilaContratista = CamposPago & {
   nombre: string;
   concepto: string | null;
   conceptos: ConceptoContratadoFila[];
+  fuenteConceptos: FuenteConceptos;
   // Corte de contratista ligado a este movimiento y su recibo vigente, si ya
   // se generó (columna «Recibo»).
   corteId: string | null;
@@ -222,6 +231,8 @@ export async function obtenerReporteSemana(
                   select: {
                     id: true,
                     estatus: true,
+                    montoBruto: true,
+                    detalle: DETALLE_CORTE,
                     recibos: {
                       where: { estatus: "VIGENTE", movimientoSaldoId: null },
                       select: { id: true, archivoEvidenciaRef: true },
@@ -286,6 +297,10 @@ export async function obtenerReporteSemana(
   // Obra migrada: histórico importado ya estimado y pagado fuera de ARQENTO
   // (mismo cálculo que Contratistas, ver importeHistoricoPorBeneficiario).
   const historicoPorParticipacion = await importeHistoricoPorBeneficiario(proyectos.map((p) => p.id));
+  // «Ver concepto» de un saldo trasladado: el corte de donde viene el saldo.
+  const cortePorSaldo = await cortesOrigenDeSaldos(
+    proyectos.flatMap((p) => p.beneficiarios.flatMap((bp) => bp.movimientos.filter((m) => m.origen === "SALDO_TRASLADADO")))
+  );
 
   const pagadoPorParticipacion = new Map<string, number>();
   for (const fila of pagosHistoricos) {
@@ -374,6 +389,19 @@ export async function obtenerReporteSemana(
             origenSaldo && (origenSaldo.origen === "SALDO_TRASLADADO" || (origenSaldo.origen === "CORTE_CONTRATISTA" && origenSaldo.corte?.estatus === "GENERADO"))
           );
           const recibo = reciboDeSaldo ? (movimiento?.recibosSaldo[0] ?? null) : (corte?.recibos[0] ?? null);
+          // «Ver concepto»: solo lo del corte de este pago; sin corte, el contrato.
+          const corteConceptos =
+            movimiento?.origen === "SALDO_TRASLADADO"
+              ? (cortePorSaldo.get(movimiento.id) ?? null)
+              : movimiento?.corte && movimiento.corte.detalle.length > 0
+                ? { semana: etiquetaSemana(movimiento.semana), corte: movimiento.corte }
+                : null;
+          const conceptos = corteConceptos
+            ? corteConceptos.corte.detalle.map(lineaDeCorte)
+            : (conceptosPorBeneficiario.get(bp.id) ?? []);
+          const fuenteConceptos: FuenteConceptos = corteConceptos
+            ? { tipo: "CORTE", semana: corteConceptos.semana, importeCorte: Number(corteConceptos.corte.montoBruto) }
+            : { tipo: "CONTRATO" };
 
           contratistas.push({
             id: bp.id,
@@ -383,7 +411,8 @@ export async function obtenerReporteSemana(
             beneficiarioId: bp.beneficiarioId,
             tipoBeneficiario: bp.beneficiario.tipo,
             concepto: bp.concepto,
-            conceptos: conceptosPorBeneficiario.get(bp.id) ?? [],
+            conceptos,
+            fuenteConceptos,
             corteId: corte?.id ?? null,
             reciboId: recibo?.id ?? null,
             reciboFirmado: Boolean(recibo?.archivoEvidenciaRef),
@@ -485,6 +514,62 @@ export async function obtenerReporteSemana(
 }
 
 const etiquetaSemana = (s: { numero: number; anio: number }) => `Semana ${s.numero} · ${s.anio}`;
+
+// Líneas del corte para «Ver concepto», en el orden del catálogo.
+const DETALLE_CORTE = {
+  orderBy: [
+    { concepto: { partida: { orden: "asc" as const } } },
+    { concepto: { orden: "asc" as const } },
+    { concepto: { createdAt: "asc" as const } },
+  ],
+  select: { descripcionConcepto: true, unidad: true, cantidadEjecutada: true, importe: true },
+};
+
+type LineaCorte = { descripcionConcepto: string; unidad: string; cantidadEjecutada: unknown; importe: unknown };
+type CorteConDetalle = { montoBruto: unknown; detalle: LineaCorte[] };
+
+const lineaDeCorte = (l: LineaCorte): ConceptoContratadoFila => ({
+  descripcion: l.descripcionConcepto,
+  unidad: l.unidad,
+  cantidad: Number(l.cantidadEjecutada),
+  importe: Number(l.importe),
+});
+
+// Para cada saldo trasladado, el corte de contratista de donde viene: sube por
+// movimientoOrigenSaldo (un saldo puede venir de otro saldo) hasta el primer
+// movimiento con corte. Sin corte al final de la cadena (p. ej. un pago
+// manual), el saldo no aparece en el mapa.
+async function cortesOrigenDeSaldos(
+  saldos: { id: string; movimientoOrigenSaldoId: string | null }[]
+): Promise<Map<string, { semana: string; corte: CorteConDetalle }>> {
+  const resultado = new Map<string, { semana: string; corte: CorteConDetalle }>();
+  // saldo → movimiento de la cadena que falta revisar
+  let pendientes = new Map(saldos.filter((m) => m.movimientoOrigenSaldoId).map((m) => [m.id, m.movimientoOrigenSaldoId!]));
+  for (let salto = 0; salto < 20 && pendientes.size > 0; salto++) {
+    const origenes = await db.movimientoSemanal.findMany({
+      where: { id: { in: [...new Set(pendientes.values())] } },
+      select: {
+        id: true,
+        movimientoOrigenSaldoId: true,
+        semana: { select: { numero: true, anio: true } },
+        corte: { select: { montoBruto: true, detalle: DETALLE_CORTE } },
+      },
+    });
+    const porId = new Map(origenes.map((o) => [o.id, o]));
+    const siguientes = new Map<string, string>();
+    for (const [saldoId, origenId] of pendientes) {
+      const origen = porId.get(origenId);
+      if (!origen) continue;
+      if (origen.corte && origen.corte.detalle.length > 0) {
+        resultado.set(saldoId, { semana: etiquetaSemana(origen.semana), corte: origen.corte });
+      } else if (origen.movimientoOrigenSaldoId) {
+        siguientes.set(saldoId, origen.movimientoOrigenSaldoId);
+      }
+    }
+    pendientes = siguientes;
+  }
+  return resultado;
+}
 
 function detallePago(
   movimiento: {
