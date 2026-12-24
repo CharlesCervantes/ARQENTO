@@ -137,6 +137,19 @@ Decisión de Charles, por el material de La Noria que Mezquital pagó para Villa
 - Los préstamos de La Noria anteriores a esta opción se capturaron a mano.
   No se vuelven a generar.
 
+### Gasto pagado por una persona (24-dic-2026)
+
+Decisión de Charles, por gastos de obra que pagó Javi con su dinero.
+
+- La opción se llama ahora **«Otra obra o persona (préstamo)»**. La lista trae
+  primero las **personas** y otras partes activas de Préstamos que no son obra
+  (Javi, Sergio, Sr. Arturo…) y después las **obras**.
+- Al aprobar el gasto se crea el préstamo **de esa persona a la obra del
+  gasto** («presta Javi → la obra»), con las mismas reglas que el de otra obra:
+  mismo monto y fecha, origen «Gasto», sin reposición para nadie, y se cancela
+  junto con el gasto.
+- Una persona nueva se da de alta primero en Préstamos entre obras (Partes).
+
 ## Carga inicial (3-dic-2026)
 
 - **Saldo al corte del 13-nov-2026** (hoja «P.I. S-44 - 46»), un saldo por par.

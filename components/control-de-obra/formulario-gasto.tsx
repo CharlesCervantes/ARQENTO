@@ -1,5 +1,6 @@
 "use client";
 
+import type { OpcionPrestamista } from "@/lib/server/control-de-obra/gastos";
 import { useState, useEffect, useRef, useTransition } from "react";
 import { useActionState } from "react";
 import { createPortal } from "react-dom";
@@ -62,7 +63,7 @@ export function FormularioGasto({
   proyectosDisponibles,
   beneficiarios,
   beneficiarioVinculado,
-  obrasPrestamistas = [],
+  prestamistas = [],
   gasto,
   verPrivado,
   pagadorFijo = false,
@@ -82,9 +83,10 @@ export function FormularioGasto({
   proyectosDisponibles?: { id: string; nombre: string }[];
   beneficiarios: { id: string; nombre: string; tipo: string }[];
   beneficiarioVinculado: { id: string; nombre: string } | null;
-  // «Otra obra (préstamo)», diciembre 2026: obras que pueden haber pagado el
-  // gasto. Vacío = no se ofrece (solo quien ve Préstamos entre obras).
-  obrasPrestamistas?: { id: string; nombre: string }[];
+  // «Otra obra o persona (préstamo)», diciembre 2026: obras y personas de
+  // Préstamos (Javi, Sergio…) que pueden haber pagado el gasto. Vacío = no se
+  // ofrece (solo quien ve Préstamos entre obras).
+  prestamistas?: OpcionPrestamista[];
   gasto: FilaGasto | null;
   verPrivado: boolean;
   // Supervisor: no elige quién pagó — todo gasto que registra lo pagó él
@@ -142,8 +144,10 @@ export function FormularioGasto({
   const categoriasDisponibles = categoriasParaAmbito(ambito);
   // La obra que pagó nunca es la misma obra del gasto; gastos de empresa no aplican.
   const obraDelGastoId = proyectoId ?? gasto?.proyectoId ?? proyectoElegidoId;
-  const obrasDisponibles =
-    ambito === "obra" ? obrasPrestamistas.filter((o) => o.id !== obraDelGastoId) : [];
+  const prestamistasDisponibles =
+    ambito === "obra" ? prestamistas.filter((o) => o.valor !== `obra:${obraDelGastoId}`) : [];
+  const personasPrestamistas = prestamistasDisponibles.filter((o) => o.grupo === "PERSONA");
+  const obrasPrestamistas = prestamistasDisponibles.filter((o) => o.grupo === "OBRA");
 
   const pasos: Paso[] = esGlobal && !gasto ? ["destino", "gasto", "quien", "evidencia"] : ["gasto", "quien", "evidencia"];
   const [pasoIndex, setPasoIndex] = useState(0);
@@ -164,7 +168,7 @@ export function FormularioGasto({
     // Al registrar, por omisión «Yo pagué» (diciembre 2026), si el usuario
     // tiene beneficiario de pago vinculado; si no, «La empresa».
     if (!gasto) return beneficiarioVinculado ? "YO" : "EMPRESA";
-    if (gasto.obraPrestamistaId) return "OBRA";
+    if (gasto.prestamistaValor) return "OBRA";
     if (!gasto.pagadorBeneficiarioId) return "EMPRESA";
     if (beneficiarioVinculado && gasto.pagadorBeneficiarioId === beneficiarioVinculado.id) {
       return "YO";
@@ -446,32 +450,45 @@ export function FormularioGasto({
                 <BotonModo activo={quienPagoModo === "OTRO"} onClick={() => setQuienPagoModo("OTRO")}>
                   Otro beneficiario
                 </BotonModo>
-                {obrasDisponibles.length > 0 && (
+                {prestamistasDisponibles.length > 0 && (
                   <BotonModo activo={quienPagoModo === "OBRA"} onClick={() => setQuienPagoModo("OBRA")}>
-                    Otra obra (préstamo)
+                    Otra obra o persona (préstamo)
                   </BotonModo>
                 )}
               </div>
               {quienPagoModo === "OBRA" && (
                 <>
                   <select
-                    name="obraPrestamistaId"
+                    name="prestamista"
                     required={pasoActual === "quien"}
-                    defaultValue={gasto?.obraPrestamistaId ?? ""}
+                    defaultValue={gasto?.prestamistaValor ?? ""}
                     className="mt-1.5 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
                   >
                     <option value="" disabled>
-                      ¿Qué obra lo pagó?
+                      ¿Quién lo pagó?
                     </option>
-                    {obrasDisponibles.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.nombre}
-                      </option>
-                    ))}
+                    {personasPrestamistas.length > 0 && (
+                      <optgroup label="Personas">
+                        {personasPrestamistas.map((o) => (
+                          <option key={o.valor} value={o.valor}>
+                            {o.nombre}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {obrasPrestamistas.length > 0 && (
+                      <optgroup label="Obras">
+                        {obrasPrestamistas.map((o) => (
+                          <option key={o.valor} value={o.valor}>
+                            {o.nombre}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                   <p className="mt-1.5 text-xs text-[var(--muted)]">
-                    Sin reposición para nadie. Al aprobar el gasto se registra el préstamo de esa obra a esta en
-                    Préstamos entre obras, por el mismo monto. Si se cancela el gasto, se cancela el préstamo.
+                    Sin reposición para nadie. Al aprobar el gasto se registra el préstamo de quien lo pagó a esta
+                    obra en Préstamos entre obras, por el mismo monto. Si se cancela el gasto, se cancela el préstamo.
                   </p>
                 </>
               )}

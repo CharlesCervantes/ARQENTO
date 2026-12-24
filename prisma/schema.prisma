@@ -2261,6 +2261,10 @@ model GastoObra {
   // el préstamo de esa obra a esta (MovimientoPrestamo.gastoObraId).
   obraPrestamista       Proyecto?           @relation("GastoObraPrestamista", fields: [obraPrestamistaId], references: [id])
   obraPrestamistaId     String?
+  // Lo prestó una persona u otra parte de Préstamos que no es obra (Javi,
+  // Sergio…), diciembre 2026: mismo flujo que obraPrestamista; solo uno de los dos.
+  partePrestamista      PartePrestamo?      @relation("GastoPartePrestamista", fields: [partePrestamistaId], references: [id])
+  partePrestamistaId    String?
   prestamo              MovimientoPrestamo?
 
   // A quién se le pagó — opcional, Beneficiario tipo PROVEEDOR existente.
@@ -4519,8 +4523,9 @@ model PartePrestamo {
   activo        Boolean           @default(true)
   createdAt     DateTime          @default(now())
 
-  comoAcreedor MovimientoPrestamo[] @relation("PrestamoAcreedor")
-  comoDeudor   MovimientoPrestamo[] @relation("PrestamoDeudor")
+  comoAcreedor    MovimientoPrestamo[] @relation("PrestamoAcreedor")
+  comoDeudor      MovimientoPrestamo[] @relation("PrestamoDeudor")
+  gastosPrestados GastoObra[]          @relation("GastoPartePrestamista")
 
   @@unique([empresaId, nombre])
   @@index([empresaId])

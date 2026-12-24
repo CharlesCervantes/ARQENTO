@@ -32,6 +32,7 @@ export function datosGastoDesdeFormData(formData: FormData) {
     quienPagoModo: formData.get("quienPagoModo") || "EMPRESA",
     pagadorBeneficiarioId: opcional(formData.get("pagadorBeneficiarioId")),
     obraPrestamistaId: opcional(formData.get("obraPrestamistaId")),
+    prestamista: opcional(formData.get("prestamista")),
     proveedorBeneficiarioId: opcional(formData.get("proveedorBeneficiarioId")),
     comentario: opcional(formData.get("comentario")),
     requiereFactura: formData.get("requiereFactura") === "on",

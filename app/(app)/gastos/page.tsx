@@ -8,7 +8,7 @@ import {
   parametroAFecha,
 } from "@/lib/server/semanas";
 import { asegurarGastosRecurrentesGenerados } from "@/lib/server/control-de-obra/gastos-recurrentes";
-import { obtenerGastosGlobal, listarBeneficiariosParaGasto, listarObrasParaRegistrarGasto, listarObrasPrestamistas } from "@/lib/server/control-de-obra/gastos";
+import { obtenerGastosGlobal, listarBeneficiariosParaGasto, listarObrasParaRegistrarGasto, listarPrestamistasGasto } from "@/lib/server/control-de-obra/gastos";
 import { obtenerBeneficiarioVinculado } from "@/lib/server/catalogos";
 import { GastosGlobalView } from "@/components/control-de-obra/gastos-global-view";
 import { Card } from "@/components/ui/card";
@@ -43,13 +43,13 @@ export default async function GastosGlobalPage(props: PageProps<"/gastos">) {
   // (Gastos transversal — recurrentes, septiembre 2026).
   await asegurarGastosRecurrentesGenerados(usuario.empresa.id, semana.id);
 
-  const [gastos, proyectos, beneficiarios, beneficiarioVinculado, corte, obrasPrestamistas] = await Promise.all([
+  const [gastos, proyectos, beneficiarios, beneficiarioVinculado, corte, prestamistas] = await Promise.all([
     obtenerGastosGlobal(usuario, semana.id),
     listarObrasParaRegistrarGasto(usuario),
     listarBeneficiariosParaGasto(usuario),
     obtenerBeneficiarioVinculado(usuario),
     vistaPreviaCorteGastos(usuario.empresa.id),
-    listarObrasPrestamistas(usuario),
+    listarPrestamistasGasto(usuario),
   ]);
 
   const fechaAnterior = new Date(semana.fechaInicio);
@@ -96,7 +96,7 @@ export default async function GastosGlobalPage(props: PageProps<"/gastos">) {
         proyectosDisponibles={proyectos.map((p) => ({ id: p.id, nombre: p.nombre }))}
         beneficiarios={beneficiarios}
         beneficiarioVinculado={beneficiarioVinculado}
-        obrasPrestamistas={obrasPrestamistas}
+        prestamistas={prestamistas}
         pagadorFijo={capturaSoloGastosPropios(usuario)}
         corte={corte.corte}
         puedeFueraDeCorte={puedeRegistrarGastoFueraDeCorte(usuario)}

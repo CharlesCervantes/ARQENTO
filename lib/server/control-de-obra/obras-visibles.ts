@@ -98,11 +98,11 @@ export function filtroReposicionesVisibles(usuario: UsuarioSesion): Prisma.Repos
 
 /**
  * Obras donde puede registrar un gasto (diciembre 2026): el Supervisor, todas
- * las obras activas o pausadas de la empresa, aunque no las tenga asignadas
+ * las obras activas de la empresa (una pausada o cerrada ya no recibe gastos), aunque no las tenga asignadas
  * (hace gastos de otras obras que se cobran en ellas). Solo para registrar:
  * no le da acceso a ver nada más de esas obras.
  */
 export function filtroObrasParaRegistrarGasto(usuario: UsuarioSesion): Prisma.ProyectoWhereInput {
   if (!limitadoASusObras(usuario)) return {};
-  return { tipo: { not: "OFICINA" }, estatus: { in: ["ACTIVO", "PAUSADO"] } };
+  return { tipo: { not: "OFICINA" }, estatus: "ACTIVO" };
 }

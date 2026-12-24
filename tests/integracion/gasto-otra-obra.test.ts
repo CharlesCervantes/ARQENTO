@@ -99,7 +99,7 @@ describe("Gasto pagado por otra obra", () => {
   test("validaciones: otra obra distinta, no oficina, y solo quien ve Préstamos", async () => {
     await assert.rejects(g.crearGasto(admin, PROYECTO, SEMANA, datos({ obraPrestamistaId: PROYECTO })), /distinta/);
     await assert.rejects(g.crearGasto(admin, PROYECTO, SEMANA, datos({ obraPrestamistaId: OFICINA })), /no existe/);
-    await assert.rejects(g.crearGasto(admin, PROYECTO, SEMANA, datos({ obraPrestamistaId: undefined })), /Elige la obra/);
+    await assert.rejects(g.crearGasto(admin, PROYECTO, SEMANA, datos({ obraPrestamistaId: undefined })), /Elige quién pagó/);
     await assert.rejects(g.crearGasto(admin, OFICINA, SEMANA, datos()), /gasto de empresa/);
     await assert.rejects(g.crearGasto(sinModulo, PROYECTO, SEMANA, datos()), (e: Error) => e.name === "SinPermisoError");
     assert.equal(await db.gastoObra.count(), 0);
@@ -112,10 +112,54 @@ describe("Gasto pagado por otra obra", () => {
     assert.equal(gasto.pagadorBeneficiarioId, BENEFICIARIO);
   });
 
-  test("lista de obras que pueden pagar: sin oficina, y vacía sin permiso o para el Supervisor", async () => {
-    const obras = await g.listarObrasPrestamistas(admin);
-    assert.deepEqual(obras.map((o) => o.id).sort(), [MEZQUITAL, PROYECTO].sort());
-    assert.deepEqual(await g.listarObrasPrestamistas(sinModulo), []);
-    assert.deepEqual(await g.listarObrasPrestamistas(supervisor), []);
+  test("lista de quién puede pagar: personas de Préstamos y obras sin oficina; vacía sin permiso o para el Supervisor", async () => {
+    const javi = await db.partePrestamo.create({ data: { empresaId: EMPRESA, tipo: "PERSONA", nombre: "Javi (ficticio)" } });
+    await db.partePrestamo.create({ data: { empresaId: EMPRESA, tipo: "PERSONA", nombre: "Inactivo", activo: false } });
+    const lista = await g.listarPrestamistasGasto(admin);
+    assert.deepEqual(lista.map((o) => o.valor).sort(), [`parte:${javi.id}`, `obra:${MEZQUITAL}`, `obra:${PROYECTO}`].sort());
+    assert.deepEqual(await g.listarPrestamistasGasto(sinModulo), []);
+    assert.deepEqual(await g.listarPrestamistasGasto(supervisor), []);
+  });
+});
+
+// Caso real (24-dic-2026): Javi pagó gastos de una obra. Queda el préstamo
+// Javi → obra del gasto, sin reposición para nadie.
+describe("Gasto pagado por una persona (préstamo)", () => {
+  test("al aprobar: préstamo de la persona a la obra; en la lista se ve quién pagó", async () => {
+    const javi = await db.partePrestamo.create({ data: { empresaId: EMPRESA, tipo: "PERSONA", nombre: "Javi (ficticio)" } });
+    const gasto = await g.crearGasto(admin, PROYECTO, SEMANA, datos({ obraPrestamistaId: undefined, prestamista: `parte:${javi.id}` }));
+    assert.deepEqual([gasto.obraPrestamistaId, gasto.partePrestamistaId, gasto.pagadorBeneficiarioId], [null, javi.id, null]);
+    await g.aprobarGasto(admin, gasto.id);
+    const fila = await db.gastoObra.findUniqueOrThrow({ where: { id: gasto.id }, include: { prestamo: { include: { acreedor: true, deudor: true } } } });
+    assert.equal(fila.reposicionGastosId, null);
+    assert.equal(fila.prestamo!.acreedorId, javi.id);
+    assert.equal(fila.prestamo!.deudor.proyectoId, PROYECTO);
+    assert.equal(Number(fila.prestamo!.monto), 11880);
+    const panel = await p.obtenerPanelPrestamos(admin);
+    assert.deepEqual(panel.pares.map((x) => [x.deudor, x.acreedor, x.saldo]), [["Obra Prueba", "Javi (ficticio)", 11880]]);
+
+    await g.cancelarGastoAprobado(admin, gasto.id, "Prueba");
+    assert.equal((await db.movimientoPrestamo.findUniqueOrThrow({ where: { id: fila.prestamo!.id } })).estatus, "CANCELADO");
+  });
+
+  test("la persona tiene que existir, estar activa y no ser una obra", async () => {
+    const inactivo = await db.partePrestamo.create({ data: { empresaId: EMPRESA, tipo: "PERSONA", nombre: "Inactivo", activo: false } });
+    const deObra = await db.partePrestamo.create({ data: { empresaId: EMPRESA, tipo: "OBRA", proyectoId: MEZQUITAL } });
+    for (const id of [inactivo.id, deObra.id, "no-existe"]) {
+      await assert.rejects(g.crearGasto(admin, PROYECTO, SEMANA, datos({ prestamista: `parte:${id}` })), /no existe en Préstamos/);
+    }
+  });
+});
+
+describe("Obra cerrada o pausada: sin gastos nuevos", () => {
+  test("no aparece para registrar gastos y el servidor rechaza el gasto; gastos de empresa siguen", async () => {
+    for (const estatus of ["CERRADO", "PAUSADO"] as const) {
+      await db.proyecto.update({ where: { id: MEZQUITAL }, data: { estatus } });
+      assert.ok(!(await g.listarObrasParaRegistrarGasto(admin)).some((o) => o.id === MEZQUITAL));
+      assert.ok(!(await g.listarObrasParaRegistrarGasto(supervisor)).some((o) => o.id === MEZQUITAL));
+      await assert.rejects(g.crearGasto(admin, MEZQUITAL, SEMANA, datos({ quienPagoModo: "EMPRESA" })), /ya no recibe gastos nuevos/);
+    }
+    assert.ok((await g.listarObrasParaRegistrarGasto(admin)).some((o) => o.id === PROYECTO));
+    await g.crearGasto(admin, OFICINA, SEMANA, datos({ quienPagoModo: "EMPRESA", categoria: "OTRO_EMPRESA" }));
   });
 });

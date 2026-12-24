@@ -467,8 +467,8 @@ async function cancelarTx(tx: Tx, usuario: UsuarioSesion, empresaId: string, id:
 }
 
 // Gasto pagado por otra obra (diciembre 2026) --------------------------------
-// Al aprobar un gasto cuya obraPrestamistaId está llena se registra el préstamo
-// de esa obra a la obra del gasto, por el monto del gasto, ligado a él
+// Al aprobar un gasto cuya obraPrestamistaId (o partePrestamistaId, una
+// persona) está llena se registra el préstamo de quien pagó a la obra del gasto, por el monto del gasto, ligado a él
 // (gastoObraId, origen GASTO). Al cancelar el gasto se cancela el préstamo.
 
 async function parteDeObraTx(tx: Tx, empresaId: string, proyectoId: string): Promise<string> {
@@ -484,14 +484,15 @@ async function parteDeObraTx(tx: Tx, empresaId: string, proyectoId: string): Pro
 export async function crearPrestamoDeGastoTx(
   tx: Tx,
   ctx: { empresaId: string; usuarioId: string },
-  gasto: { id: string; proyectoId: string; obraPrestamistaId: string; semanaId: string; fecha: Date; monto: unknown; descripcion: string }
+  gasto: { id: string; proyectoId: string; obraPrestamistaId: string | null; partePrestamistaId: string | null; semanaId: string; fecha: Date; monto: unknown; descripcion: string }
 ) {
   const existente = await tx.movimientoPrestamo.findUnique({ where: { gastoObraId: gasto.id }, select: { id: true } });
   if (existente) return existente;
   const datos = {
     tipo: "PRESTAMO" as const,
     origen: "GASTO" as const,
-    acreedorId: await parteDeObraTx(tx, ctx.empresaId, gasto.obraPrestamistaId),
+    // Quien pagó: otra obra o una persona/parte de Préstamos (Javi, Sergio…).
+    acreedorId: gasto.partePrestamistaId ?? (await parteDeObraTx(tx, ctx.empresaId, gasto.obraPrestamistaId!)),
     deudorId: await parteDeObraTx(tx, ctx.empresaId, gasto.proyectoId),
     fecha: new Date(`${fechaIso(gasto.fecha)}T00:00:00Z`),
     monto: Number(gasto.monto),

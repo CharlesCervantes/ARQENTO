@@ -1,5 +1,6 @@
 "use client";
 
+import type { OpcionPrestamista } from "@/lib/server/control-de-obra/gastos";
 import { useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,7 @@ export function GastosGlobalView({
   proyectosDisponibles,
   beneficiarios,
   beneficiarioVinculado,
-  obrasPrestamistas = [],
+  prestamistas = [],
   verPrivado,
   pagadorFijo,
   corte,
@@ -46,7 +47,7 @@ export function GastosGlobalView({
   proyectosDisponibles: { id: string; nombre: string }[];
   beneficiarios: { id: string; nombre: string; tipo: string }[];
   beneficiarioVinculado: { id: string; nombre: string } | null;
-  obrasPrestamistas?: { id: string; nombre: string }[];
+  prestamistas?: OpcionPrestamista[];
   verPrivado: boolean;
   pagadorFijo: boolean;
   corte: CorteGastos | null;
@@ -95,7 +96,7 @@ export function GastosGlobalView({
                     · {formatearFecha(new Date(g.fecha))} ·{" "}
                     {CATEGORIA_GASTO_LABEL[g.categoria as keyof typeof CATEGORIA_GASTO_LABEL] ?? g.categoria}
                     {g.pagadorNombre && ` · Pagó: ${g.pagadorNombre}`}
-                    {g.obraPrestamistaNombre && ` · Pagó: ${g.obraPrestamistaNombre} (préstamo)`}
+                    {g.prestamistaNombre && ` · Pagó: ${g.prestamistaNombre} (préstamo)`}
                   </p>
                   {g.estatus === "PENDIENTE_REVISION" || g.estatus === "BORRADOR" ? (
                     <button
@@ -121,7 +122,7 @@ export function GastosGlobalView({
           proyectosDisponibles={proyectosDisponibles}
           beneficiarios={beneficiarios}
           beneficiarioVinculado={beneficiarioVinculado}
-          obrasPrestamistas={obrasPrestamistas}
+          prestamistas={prestamistas}
           pagadorFijo={pagadorFijo}
           gasto={gastoEditando}
           verPrivado={verPrivado}

@@ -91,11 +91,15 @@ const DatosGastoSchema = z.object({
   // server-side contra el Usuario de la sesión (ver resolverPagadorBeneficiarioId).
   // "OTRO" sí usa pagadorBeneficiarioId (quien captura no necesariamente
   // pagó). "EMPRESA" = sin reposición para nadie. "OBRA" = lo pagó otra obra
-  // (obraPrestamistaId): sin reposición; al aprobarse se registra el préstamo
-  // de esa obra a esta (diciembre 2026).
+  // (obraPrestamistaId) o una persona u otra parte de Préstamos
+  // (partePrestamistaId): sin reposición; al aprobarse se registra el
+  // préstamo de quien pagó a esta obra (diciembre 2026).
   quienPagoModo: z.enum(["YO", "OTRO", "EMPRESA", "OBRA"]).default("OTRO"),
   pagadorBeneficiarioId: z.string().trim().optional().nullable(),
   obraPrestamistaId: z.string().trim().optional().nullable(),
+  // «obra:<id>» o «parte:<id>» (selector de quién prestó). Si llega, manda
+  // sobre obraPrestamistaId.
+  prestamista: z.string().trim().optional().nullable(),
   proveedorBeneficiarioId: z.string().trim().optional().nullable(),
   comentario: z.string().trim().optional().nullable(),
   requiereFactura: z.coerce.boolean().default(false),
@@ -193,24 +197,43 @@ export async function verificarVersionGasto(usuario: UsuarioSesion, gastoId: str
 // ve Préstamos entre obras la elige; tiene que ser otra obra de la empresa
 // (no Gastos de empresa) y el gasto tiene que ser de una obra. null en
 // cualquier otro modo (el Supervisor nunca la elige).
-async function resolverObraPrestamista(
+// Persona u otra parte de Préstamos que no es obra (Javi, Sergio…), mismo
+// modo "OBRA": el selector manda «parte:<id>».
+type Prestamista = { obraPrestamistaId: string | null; partePrestamistaId: string | null };
+async function resolverPrestamista(
   usuario: UsuarioSesion,
   empresaId: string,
   proyectoId: string,
-  datos: Pick<DatosGasto, "quienPagoModo" | "obraPrestamistaId">
-): Promise<string | null> {
-  if (capturaSoloGastosPropios(usuario) || datos.quienPagoModo !== "OBRA") return null;
+  datos: Pick<DatosGasto, "quienPagoModo" | "obraPrestamistaId" | "prestamista">
+): Promise<Prestamista> {
+  const ninguno = { obraPrestamistaId: null, partePrestamistaId: null };
+  if (capturaSoloGastosPropios(usuario) || datos.quienPagoModo !== "OBRA") return ninguno;
   if (!puedeVerPrestamos(usuario)) throw new SinPermisoError();
-  if (!datos.obraPrestamistaId) throw new ValidacionError("Elige la obra que pagó el gasto.");
-  if (datos.obraPrestamistaId === proyectoId) throw new ValidacionError("La obra que pagó debe ser distinta a la obra del gasto.");
-  const [obra, destino] = await Promise.all([
-    db.proyecto.findFirst({ where: { id: datos.obraPrestamistaId, empresaId, tipo: { not: "OFICINA" } }, select: { id: true } }),
-    db.proyecto.findFirst({ where: { id: proyectoId, empresaId }, select: { tipo: true } }),
-  ]);
+  const [clase, id] = datos.prestamista ? datos.prestamista.split(":") : ["obra", datos.obraPrestamistaId];
+  if (!id || (clase !== "obra" && clase !== "parte")) throw new ValidacionError("Elige quién pagó el gasto (obra o persona).");
+  const destino = await db.proyecto.findFirst({ where: { id: proyectoId, empresaId }, select: { tipo: true } });
+  if (!destino || destino.tipo === "OFICINA") throw new ValidacionError("Un gasto de empresa no puede quedar como préstamo.");
+  if (clase === "parte") {
+    const parte = await db.partePrestamo.findFirst({ where: { id, empresaId, proyectoId: null, activo: true }, select: { id: true } });
+    if (!parte) throw new ValidacionError("La persona que pagó no existe en Préstamos.");
+    return { obraPrestamistaId: null, partePrestamistaId: parte.id };
+  }
+  if (id === proyectoId) throw new ValidacionError("La obra que pagó debe ser distinta a la obra del gasto.");
+  const obra = await db.proyecto.findFirst({ where: { id, empresaId, tipo: { not: "OFICINA" } }, select: { id: true } });
   if (!obra) throw new ValidacionError("La obra que pagó no existe.");
-  if (!destino || destino.tipo === "OFICINA") throw new ValidacionError("Un gasto de empresa no puede quedar como préstamo de una obra.");
-  return obra.id;
+  return { obraPrestamistaId: obra.id, partePrestamistaId: null };
 }
+
+// Obra cerrada, pausada o cancelada (diciembre 2026): ya no recibe gastos
+// nuevos, para nadie. Gastos de empresa (OFICINA) siempre.
+async function exigirObraRecibeGastos(empresaId: string, proyectoId: string) {
+  const obra = await db.proyecto.findFirst({ where: { id: proyectoId, empresaId }, select: { nombre: true, tipo: true, estatus: true } });
+  if (!obra) throw new RegistroNoEncontradoError("La obra");
+  if (obra.tipo !== "OFICINA" && obra.estatus !== "ACTIVO") {
+    throw new ValidacionError(`La obra ${obra.nombre} está ${ESTATUS_OBRA_TEXTO[obra.estatus]}: ya no recibe gastos nuevos.`);
+  }
+}
+const ESTATUS_OBRA_TEXTO: Record<string, string> = { ACTIVO: "activa", PAUSADO: "pausada", CERRADO: "cerrada", CANCELADO: "cancelada" };
 
 async function resolverPagadorBeneficiarioId(
   usuario: UsuarioSesion,
@@ -275,6 +298,7 @@ export async function crearGasto(
   } else {
     await obtenerProyecto(usuario, proyectoId);
   }
+  await exigirObraRecibeGastos(empresaId, proyectoId);
   const datos = DatosGastoSchema.parse(datosCrudos);
   requerirPermisoCategoria(usuario, datos.categoria);
   const tratamientoCliente = tratamientoAGuardar(datos.tratamientoCliente, null, puedeVerInformacionPrivada(usuario));
@@ -289,7 +313,7 @@ export async function crearGasto(
   });
 
   const pagadorBeneficiarioId = await resolverPagadorBeneficiarioId(usuario, empresaId, datos);
-  const obraPrestamistaId = await resolverObraPrestamista(usuario, empresaId, proyectoId, datos);
+  const prestamista = await resolverPrestamista(usuario, empresaId, proyectoId, datos);
   const tieneDetalle = (datos.detalle?.length ?? 0) > 0;
   const monto = tieneDetalle ? totalDetalleGasto(datos.detalle!) : datos.monto;
   const descripcion = datos.descripcion || (tieneDetalle ? descripcionDesdeDetalle(datos.detalle!) : "");
@@ -310,7 +334,7 @@ export async function crearGasto(
         monto,
         metodoPago: datos.metodoPago,
         pagadorBeneficiarioId,
-        obraPrestamistaId,
+        ...prestamista,
         proveedorBeneficiarioId: datos.proveedorBeneficiarioId || null,
         comentario: datos.comentario || null,
         requiereFactura: datos.requiereFactura,
@@ -409,7 +433,7 @@ export async function editarGasto(usuario: UsuarioSesion, gastoId: string, datos
     if (!ESTATUS_EDITABLES.includes(anterior.estatus as (typeof ESTATUS_EDITABLES)[number])) {
       throw new ValidacionError("Este gasto ya no se puede editar — su revisión ya avanzó.");
     }
-    const obraPrestamistaId = await resolverObraPrestamista(usuario, empresaId, anterior.proyectoId, datos);
+    const prestamista = await resolverPrestamista(usuario, empresaId, anterior.proyectoId, datos);
 
     const tratamientoCliente = tratamientoAGuardar(
       datos.tratamientoCliente,
@@ -427,7 +451,7 @@ export async function editarGasto(usuario: UsuarioSesion, gastoId: string, datos
         monto,
         metodoPago: datos.metodoPago,
         pagadorBeneficiarioId,
-        obraPrestamistaId,
+        ...prestamista,
         proveedorBeneficiarioId: datos.proveedorBeneficiarioId || null,
         comentario: datos.comentario || null,
         requiereFactura: datos.requiereFactura,
@@ -562,8 +586,8 @@ export async function aprobarGasto(usuario: UsuarioSesion, gastoId: string) {
 
     // Lo pagó otra obra (diciembre 2026): se registra el préstamo de esa obra
     // a esta, por el monto del gasto, ligado a él.
-    if (gasto.obraPrestamistaId) {
-      await crearPrestamoDeGastoTx(tx, { empresaId, usuarioId: usuario.id }, { ...gasto, obraPrestamistaId: gasto.obraPrestamistaId });
+    if (gasto.obraPrestamistaId || gasto.partePrestamistaId) {
+      await crearPrestamoDeGastoTx(tx, { empresaId, usuarioId: usuario.id }, gasto);
     }
 
     // Reclamo por capa — un gasto cobrable que se aprueba se reclama de
@@ -863,9 +887,11 @@ export type FilaGasto = {
   metodoPago: string;
   pagadorBeneficiarioId: string | null;
   pagadorNombre: string | null;
-  // Obra que pagó el gasto (préstamo entre obras, diciembre 2026).
+  // Quién prestó para el gasto (préstamo entre obras, diciembre 2026): otra
+  // obra o una persona/parte de Préstamos. prestamistaValor: «obra:…»/«parte:…».
   obraPrestamistaId: string | null;
-  obraPrestamistaNombre: string | null;
+  prestamistaValor: string | null;
+  prestamistaNombre: string | null;
   proveedorBeneficiarioId: string | null;
   proveedorNombre: string | null;
   comentario: string | null;
@@ -891,6 +917,7 @@ export type FilaGasto = {
 const SELECT_FILA_GASTO = {
   pagador: { select: { nombre: true } },
   obraPrestamista: { select: { nombre: true } },
+  partePrestamista: { select: { nombre: true } },
   proveedor: { select: { nombre: true } },
   capturadoPor: { select: { nombre: true } },
   revisadoPor: { select: { nombre: true } },
@@ -911,7 +938,8 @@ function aFilaGasto(usuario: UsuarioSesion, g: GastoObraConRelaciones): FilaGast
     pagadorBeneficiarioId: g.pagadorBeneficiarioId,
     pagadorNombre: g.pagador?.nombre ?? null,
     obraPrestamistaId: g.obraPrestamistaId,
-    obraPrestamistaNombre: g.obraPrestamista?.nombre ?? null,
+    prestamistaValor: g.obraPrestamistaId ? `obra:${g.obraPrestamistaId}` : g.partePrestamistaId ? `parte:${g.partePrestamistaId}` : null,
+    prestamistaNombre: g.obraPrestamista?.nombre ?? g.partePrestamista?.nombre ?? null,
     proveedorBeneficiarioId: g.proveedorBeneficiarioId,
     proveedorNombre: g.proveedor?.nombre ?? null,
     comentario: g.comentario,
@@ -1074,10 +1102,12 @@ export type DashboardGastos = {
 // Obras para el selector «Destino» del registro de gasto (diciembre 2026): el
 // Supervisor ve todas las activas o pausadas, aunque no las tenga asignadas;
 // los demás roles, las mismas de siempre.
+// Solo obras activas: una cerrada, pausada o cancelada ya no recibe gastos
+// (diciembre 2026; ver exigirObraRecibeGastos).
 export async function listarObrasParaRegistrarGasto(usuario: UsuarioSesion) {
   const empresaId = requerirEmpresa(usuario);
   if (!limitadoASusObras(usuario)) {
-    return db.proyecto.findMany({ where: { empresaId, tipo: { not: "OFICINA" } }, select: { id: true, nombre: true }, orderBy: { nombre: "asc" } });
+    return db.proyecto.findMany({ where: { empresaId, tipo: { not: "OFICINA" }, estatus: "ACTIVO" }, select: { id: true, nombre: true }, orderBy: { nombre: "asc" } });
   }
   return db.proyecto.findMany({
     where: { empresaId, ...filtroObrasParaRegistrarGasto(usuario) },
@@ -1190,12 +1220,26 @@ export async function obtenerResumenGastosEmpresaPorCategoria(
 // Obras que pueden quedar como «la que pagó» un gasto (diciembre 2026): las
 // obras de la empresa que no están canceladas, sin Gastos de empresa. Vacío
 // para quien no ve Préstamos entre obras (entonces no se ofrece la opción).
-export async function listarObrasPrestamistas(usuario: UsuarioSesion): Promise<{ id: string; nombre: string }[]> {
+// Quién pudo haber pagado el gasto como préstamo: otras obras y las personas
+// u otras partes activas de Préstamos (Javi, Sergio…).
+export type OpcionPrestamista = { valor: string; nombre: string; grupo: "OBRA" | "PERSONA" };
+export async function listarPrestamistasGasto(usuario: UsuarioSesion): Promise<OpcionPrestamista[]> {
   if (!puedeVerPrestamos(usuario) || capturaSoloGastosPropios(usuario)) return [];
   const empresaId = requerirEmpresa(usuario);
-  return db.proyecto.findMany({
-    where: { empresaId, tipo: { not: "OFICINA" }, estatus: { not: "CANCELADO" } },
-    select: { id: true, nombre: true },
-    orderBy: { nombre: "asc" },
-  });
+  const [obras, partes] = await Promise.all([
+    db.proyecto.findMany({
+      where: { empresaId, tipo: { not: "OFICINA" }, estatus: { not: "CANCELADO" } },
+      select: { id: true, nombre: true },
+      orderBy: { nombre: "asc" },
+    }),
+    db.partePrestamo.findMany({
+      where: { empresaId, proyectoId: null, activo: true },
+      select: { id: true, nombre: true },
+      orderBy: { nombre: "asc" },
+    }),
+  ]);
+  return [
+    ...partes.map((p) => ({ valor: `parte:${p.id}`, nombre: p.nombre ?? "—", grupo: "PERSONA" as const })),
+    ...obras.map((o) => ({ valor: `obra:${o.id}`, nombre: o.nombre, grupo: "OBRA" as const })),
+  ];
 }
