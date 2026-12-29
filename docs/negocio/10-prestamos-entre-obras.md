@@ -49,6 +49,13 @@ Desde el 29-dic-2026 esta pantalla vive como el último bloque del Reporte
 General (ver docs/negocio/03-modulo-reporte-general.md). /prestamos redirige
 ahí y ya no sale en el menú.
 
+**Semana de cada préstamo.** «Registrar préstamo» (arriba del reporte) no
+pide semana: el préstamo sale en la semana que contiene su **fecha**.
+«Registrar préstamos de esta obra» (dentro de cada obra) trabaja sobre los
+pagos liquidados de una semana: abre en la semana actual (o la de la derecha
+si la actual no se ve) y permite cambiar a la otra semana de la hoja; al
+cambiar se descarta lo capturado sin guardar.
+
 
 - **Posición de cada parte**: cuánto le deben o cuánto debe.
 - **Quién le debe a quién**: saldo neto por par, con **Liquidar** (puede ser
