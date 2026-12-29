@@ -38,7 +38,12 @@ export const ARQ = {
 };
 
 const TH_SEMANA = "px-3 py-2 text-left text-[11px] font-semibold tracking-[0.04em] uppercase";
-const CELDA = "border-b border-l border-[#f0ece4] px-3 py-2 align-top";
+const CELDA = "border-b border-l border-[#f0ece4] px-3 py-1.5 align-top";
+const BOTON_BARRA =
+  "inline-flex min-h-9 items-center rounded-[10px] border border-[#d9d2c4] bg-white px-3 text-[13px] font-semibold text-[#152420] transition-colors hover:bg-[#f6f3ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d322c]";
+// Piezas de estado/acciones de un pago en un solo renglón que se parte si no
+// cabe (sin los márgenes de cuando van apiladas).
+const RENGLON_PAGO = "flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] [&_*]:mt-0";
 const CELDA_ACTUAL = "bg-[#edf3ef] border-l-2 border-l-[#1d322c]";
 const NUM = "font-semibold tabular-nums text-[#152420] whitespace-nowrap";
 
@@ -73,24 +78,33 @@ function Monto({ valor, utilidad = false }: { valor: number | null; utilidad?: b
 
 function CeldaPago({ fila, proyectoId, permisos }: { fila: FilaPago; proyectoId: string; permisos: PermisosHoja }) {
   const aprobado = fila.estatusAprobacion === "APROBADO";
+  const conRecibo = aprobado && fila.seccion === "contratistas" && permisos.puedeVerRecibos && (fila.corteId !== null || fila.reciboDeSaldo);
   return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+    <div className="space-y-0.5">
+      <div className="flex min-w-0 items-baseline gap-x-2">
         <span className={cn(NUM, !aprobado && "text-[#9a9d99]")}>{formatMoney(importeFila(fila))}</span>
+        {fila.reposicion && (
+          <span className="min-w-0 text-[12px] text-[#3f3f3a]">
+            <VerGastosReposicion gastos={fila.reposicion.gastos} />
+          </span>
+        )}
         {!aprobado && <Chip tono="bor">Por validar</Chip>}
       </div>
-      {fila.reposicion && <VerGastosReposicion gastos={fila.reposicion.gastos} />}
-      {aprobado && <CeldaEstado fila={fila} puedeLiquidar={permisos.puedeLiquidar} proyectoId={proyectoId} />}
-      {aprobado && fila.seccion === "contratistas" && (
-        <CeldaRecibo
-          proyectoId={proyectoId}
-          corteId={fila.corteId}
-          movimientoSaldoId={fila.reciboDeSaldo ? fila.movimientoId : null}
-          reciboId={fila.reciboId}
-          reciboFirmado={fila.reciboFirmado}
-          puedeVerRecibos={permisos.puedeVerRecibos}
-          puedeGenerarRecibos={permisos.puedeGenerarRecibos}
-        />
+      {aprobado && (
+        <div className={RENGLON_PAGO}>
+          <CeldaEstado fila={fila} puedeLiquidar={permisos.puedeLiquidar} proyectoId={proyectoId} compacta />
+          {conRecibo && (
+            <CeldaRecibo
+              proyectoId={proyectoId}
+              corteId={fila.corteId}
+              movimientoSaldoId={fila.reciboDeSaldo ? fila.movimientoId : null}
+              reciboId={fila.reciboId}
+              reciboFirmado={fila.reciboFirmado}
+              puedeVerRecibos={permisos.puedeVerRecibos}
+              puedeGenerarRecibos={permisos.puedeGenerarRecibos}
+            />
+          )}
+        </div>
       )}
     </div>
   );
@@ -172,14 +186,14 @@ function Fila<T>({
 }) {
   return (
     <tr className="hover:bg-[#fbf9f5]">
-      <th scope="row" className="border-b border-[#ebe7df] px-3 py-2 text-left align-top text-[13px] font-medium text-[#152420]">
+      <th scope="row" className="border-b border-[#ebe7df] px-3 py-1.5 text-left align-top text-[13px] font-medium text-[#152420]">
         {fila.nombre}
         {fila.detalle && <span className="font-normal text-[#6b706c]"> · {fila.detalle}</span>}
         {extraNombre}
       </th>
       {[0, 1].map((i) => (
         <td key={i} className={cn(CELDA, actual === i && CELDA_ACTUAL)}>
-          {fila.celdas[i].length === 0 ? <Guion /> : <div className="space-y-2">{fila.celdas[i].map((v, k) => <div key={k}>{render(v, k)}</div>)}</div>}
+          {fila.celdas[i].length === 0 ? <Guion /> : <div className="space-y-1.5">{fila.celdas[i].map((v, k) => <div key={k}>{render(v, k)}</div>)}</div>}
         </td>
       ))}
       <td className={cn(CELDA, "text-right")}>
@@ -206,7 +220,7 @@ function FilaValores({
 }) {
   return (
     <tr>
-      <th scope="row" className={cn("border-b border-[#ebe7df] px-3 py-2 text-left text-[13px] font-bold", clase)}>
+      <th scope="row" className={cn("border-b border-[#ebe7df] px-3 py-1.5 text-left text-[13px] font-bold", clase)}>
         {titulo}
         {nota && <span className="font-medium text-[#5b5f5c]"> ({nota})</span>}
       </th>
@@ -226,7 +240,7 @@ function FilaEstimacion({ titulo, celdas, actual }: { titulo: string; celdas: Pa
   const emitido = celdas.map((c) => (c?.estatus === "EMITIDA" ? c.importe : null)) as Par<number | null>;
   return (
     <tr className="hover:bg-[#fbf9f5]">
-      <th scope="row" className="border-b border-[#ebe7df] px-3 py-2 text-left text-[13px] font-medium text-[#152420]">
+      <th scope="row" className="border-b border-[#ebe7df] px-3 py-1.5 text-left text-[13px] font-medium text-[#152420]">
         {titulo}
       </th>
       {[0, 1].map((i) => (
@@ -309,17 +323,13 @@ export function HojaObraView({
 
       <div className="border-t border-[#ebe7df]">
         <div className="flex flex-wrap items-start gap-2 px-4 py-3">
-          <Link href={`/control-de-obra/${proyectoId}/ejecucion/gastos`} className="inline-flex min-h-9 items-center rounded-[10px] border border-[#d9d2c4] bg-white px-3 text-[13px] font-semibold text-[#152420] hover:bg-[#f6f3ed]">
+          <Link href={`/control-de-obra/${proyectoId}/ejecucion/gastos`} className={BOTON_BARRA}>
             + Gasto aquí
           </Link>
-          <Link href={`/control-de-obra/${proyectoId}`} className="inline-flex min-h-9 items-center rounded-[10px] border border-[#d9d2c4] bg-white px-3 text-[13px] font-semibold text-[#152420] hover:bg-[#f6f3ed]">
+          <Link href={`/control-de-obra/${proyectoId}`} className={BOTON_BARRA}>
             Abrir obra
           </Link>
-          {verPrestamos && (
-            <div className="min-w-[220px]">
-              <BotonPrestamosObra proyectoId={proyectoId} semanaId={semanaPrestamos.id} />
-            </div>
-          )}
+          {verPrestamos && <BotonPrestamosObra proyectoId={proyectoId} semanaId={semanaPrestamos.id} claseBoton={BOTON_BARRA} />}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-separate border-spacing-0 text-[13px]">
@@ -412,7 +422,7 @@ export function HojaObraView({
 function FilaVacia({ actual, texto }: { actual: 0 | 1 | null; texto: string }) {
   return (
     <tr>
-      <th scope="row" className="border-b border-[#ebe7df] px-3 py-2 text-left text-[12px] font-normal text-[#9a9d99]">
+      <th scope="row" className="border-b border-[#ebe7df] px-3 py-1.5 text-left text-[12px] font-normal text-[#9a9d99]">
         {texto}
       </th>
       {[0, 1].map((i) => (
