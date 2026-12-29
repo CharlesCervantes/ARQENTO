@@ -329,7 +329,14 @@ export function HojaObraView({
           <Link href={`/control-de-obra/${proyectoId}`} className={BOTON_BARRA}>
             Abrir obra
           </Link>
-          {verPrestamos && <BotonPrestamosObra proyectoId={proyectoId} semanaId={semanaPrestamos.id} claseBoton={BOTON_BARRA} />}
+          {verPrestamos && (
+            <BotonPrestamosObra
+              proyectoId={proyectoId}
+              semanaId={semanaPrestamos.id}
+              semanas={semanas.map((s) => ({ id: s.id, etiqueta: `Semana ${s.numero}${s.esActual ? " · actual" : ""}` }))}
+              claseBoton={BOTON_BARRA}
+            />
+          )}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-separate border-spacing-0 text-[13px]">

@@ -23,11 +23,15 @@ export function BotonPrestamosObra({
   semanaId,
   resumen,
   claseBoton,
+  semanas,
 }: {
   proyectoId: string;
   semanaId: string;
   resumen?: string;
   claseBoton?: string;
+  // Semanas entre las que se puede cambiar dentro del diálogo (las que se ven
+  // en la hoja del Reporte General).
+  semanas?: { id: string; etiqueta: string }[];
 }) {
   const [abierto, setAbierto] = useState(false);
   const boton = (
@@ -46,7 +50,7 @@ export function BotonPrestamosObra({
     return (
       <>
         {boton}
-        {abierto && <Dialogo proyectoId={proyectoId} semanaId={semanaId} onClose={() => setAbierto(false)} />}
+        {abierto && <Dialogo proyectoId={proyectoId} semanaInicial={semanaId} semanas={semanas} onClose={() => setAbierto(false)} />}
       </>
     );
   }
@@ -54,13 +58,24 @@ export function BotonPrestamosObra({
     <div className="flex flex-col gap-2">
       {resumen && <p className="text-xs font-semibold text-[var(--brand)]">{resumen}</p>}
       {boton}
-      {abierto && <Dialogo proyectoId={proyectoId} semanaId={semanaId} onClose={() => setAbierto(false)} />}
+      {abierto && <Dialogo proyectoId={proyectoId} semanaInicial={semanaId} semanas={semanas} onClose={() => setAbierto(false)} />}
     </div>
   );
 }
 
-function Dialogo({ proyectoId, semanaId, onClose }: { proyectoId: string; semanaId: string; onClose: () => void }) {
+function Dialogo({
+  proyectoId,
+  semanaInicial,
+  semanas,
+  onClose,
+}: {
+  proyectoId: string;
+  semanaInicial: string;
+  semanas?: { id: string; etiqueta: string }[];
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [semanaId, setSemanaId] = useState(semanaInicial);
   const [datos, setDatos] = useState<DatosPrestamoObraSemana | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lineas, setLineas] = useState<Record<string, Linea[]>>({});
@@ -70,6 +85,19 @@ function Dialogo({ proyectoId, semanaId, onClose }: { proyectoId: string; semana
 
   useEffect(() => {
     ref.current?.showModal();
+  }, []);
+
+  // Cambiar de semana descarta lo capturado sin guardar y carga sus pagos.
+  const cambiarSemana = (id: string) => {
+    setSemanaId(id);
+    setDatos(null);
+    setError(null);
+    setLineas({});
+    setSeleccion(new Set());
+    setMasivo("");
+  };
+
+  useEffect(() => {
     let vigente = true;
     cargarPagosPrestamoAction(proyectoId, semanaId).then((r) => {
       if (!vigente) return;
@@ -139,6 +167,26 @@ function Dialogo({ proyectoId, semanaId, onClose }: { proyectoId: string; semana
           <h2 className="text-lg font-semibold">
             Préstamos · {datos?.obra.nombre ?? "…"} · Semana {datos?.semana.numero ?? ""}
           </h2>
+          {semanas && semanas.length > 1 && (
+            <div role="radiogroup" aria-label="Semana" className="mt-2 inline-flex rounded-lg border border-[var(--border)] p-0.5">
+              {semanas.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={s.id === semanaId}
+                  disabled={guardando}
+                  onClick={() => s.id !== semanaId && cambiarSemana(s.id)}
+                  className={cn(
+                    "min-h-8 rounded-md px-3 text-[13px] font-semibold transition-colors",
+                    s.id === semanaId ? "bg-[#1d322c] text-white" : "text-[var(--foreground)] hover:bg-black/5"
+                  )}
+                >
+                  {s.etiqueta}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="mt-1 text-sm text-[var(--muted)]">
             Elige con dinero de quién se pagó cada pago. Por omisión, con su propio dinero (no es préstamo).
           </p>
