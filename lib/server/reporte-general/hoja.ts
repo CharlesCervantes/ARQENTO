@@ -31,7 +31,7 @@ export type SemanaHoja = {
 
 export type HojaReporte = {
   semanas: Par<SemanaHoja>;
-  semanaActual: { numero: number; anio: number };
+  semanaActual: { id: string; numero: number; anio: number };
   obras: HojaObra[];
   gastosEmpresa: Par<ResumenGastosEmpresa> | null;
   privado: boolean;
@@ -83,7 +83,7 @@ export async function obtenerHojaReporte(usuario: UsuarioSesion, fecha: string |
 
   return {
     semanas: [aHoja(izquierda), aHoja(derecha)],
-    semanaActual: { numero: actual.numero, anio: actual.anio },
+    semanaActual: { id: actual.id, numero: actual.numero, anio: actual.anio },
     obras: armarHoja(reportes, extras, privado),
     gastosEmpresa: gastosEmpresa ? [gastosEmpresa[0], gastosEmpresa[1]] : null,
     privado,

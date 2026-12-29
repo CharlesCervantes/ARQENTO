@@ -407,3 +407,9 @@ Por obra: + Gasto aquí, Abrir obra y Préstamos de la semana.
   la vista general, porque es lo que se le debe a la persona, igual que antes.
 - Las estimaciones importadas de Excel (obras migradas) no salen en «Cobro al
   cliente».
+
+**«+ Gasto aquí» (diciembre 2026).** Abre ahí mismo el formulario de Proyecto →
+Gastos con la obra ya elegida (su nombre va en el título). El gasto se
+registra en la semana actual, con las mismas reglas del corte semanal que en
+Gastos; al guardar sale la confirmación de la semana asignada y el reporte se
+actualiza sin cerrar la obra. Solo aparece para quien puede capturar gastos.

@@ -71,6 +71,7 @@ export function FormularioGasto({
   puedeFueraDeCorte = false,
   onGuardado,
   onClose,
+  obraNombre,
 }: {
   // Ausentes = modal abierto desde el acceso global "+ Registrar gasto" (sin
   // proyecto de contexto) — aparece el Paso 1 Destino. Presentes = abierto
@@ -99,6 +100,9 @@ export function FormularioGasto({
   // Confirmación de la semana asignada que devuelve el servidor al crear.
   onGuardado?: (aviso: string | undefined) => void;
   onClose: () => void;
+  // Reporte General: nombre de la obra junto al título (ahí no hay contexto
+  // de proyecto en pantalla).
+  obraNombre?: string;
 }) {
   const esGlobal = !proyectoId;
 
@@ -215,6 +219,7 @@ export function FormularioGasto({
         <div className="mb-1 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-[var(--foreground)]">
             {gasto ? "Editar gasto" : "Nuevo gasto"}
+            {obraNombre && <span className="font-normal text-[var(--muted)]"> · {obraNombre}</span>}
           </h2>
           {pasos.length > 1 && (
             <p className="text-xs font-medium text-[var(--muted)]">

@@ -1,13 +1,21 @@
 import Link from "next/link";
 import { requireSession } from "@/lib/server/auth/dal";
 import {
+  capturaSoloGastosPropios,
   empresaTieneModulo,
+  puedeCapturarGastos,
   puedeConfigurarVistaPrivada,
+  puedeRegistrarGastoFueraDeCorte,
+  puedeVerInformacionPrivada,
   puedeGestionarRecibos,
   puedeLiquidarPagos,
   puedeVerRecibosFinancieros,
 } from "@/lib/server/permisos";
 import { obtenerPanelPrestamos } from "@/lib/server/prestamos";
+import { listarBeneficiariosParaGasto, listarObrasPrestamistas } from "@/lib/server/control-de-obra/gastos";
+import { obtenerBeneficiarioVinculado } from "@/lib/server/catalogos";
+import { vistaPreviaCorteGastos } from "@/lib/server/configuracion/corte-gastos";
+import type { DatosGastoHoja } from "@/components/reporte-general/boton-gasto-obra";
 import { obtenerOCrearSemana, formatearRangoSemana, fechaAParametro, parametroAFecha } from "@/lib/server/semanas";
 import { obtenerReporteSemana } from "@/lib/server/reporte-general/queries";
 import { obtenerHojaReporte } from "@/lib/server/reporte-general/hoja";
@@ -89,7 +97,10 @@ export default async function ReporteGeneralPage(props: PageProps<"/reporte-gene
   if (vista === "persona") return <VistaPorPersona empresaId={usuario.empresa.id} fechaParam={fechaParam} usuario={usuario} permisos={permisos} />;
 
   const hoja = await obtenerHojaReporte(usuario, fechaParam);
-  const panel = hoja.verPrestamos ? await obtenerPanelPrestamos(usuario) : null;
+  const [panel, datosGasto] = await Promise.all([
+    hoja.verPrestamos ? obtenerPanelPrestamos(usuario) : Promise.resolve(null),
+    puedeCapturarGastos(usuario) ? cargarDatosGasto(usuario, hoja.semanaActual) : Promise.resolve(null),
+  ]);
   const [izq, der] = hoja.semanas;
   const rangos: Par<string> = [rangoDe(izq), rangoDe(der)];
   const enActual = izq.esActual || der.esActual;
@@ -178,7 +189,7 @@ export default async function ReporteGeneralPage(props: PageProps<"/reporte-gene
         <Card className="p-6 text-sm text-[var(--muted)]">Ninguna obra tuvo movimientos en estas dos semanas.</Card>
       ) : (
         conMovimiento.map((o) => (
-          <HojaObraView key={o.proyecto.id} hoja={o} semanas={hoja.semanas} rangos={rangos} permisos={permisos} privado={hoja.privado} verPrestamos={hoja.verPrestamos} />
+          <HojaObraView key={o.proyecto.id} hoja={o} semanas={hoja.semanas} rangos={rangos} permisos={permisos} privado={hoja.privado} verPrestamos={hoja.verPrestamos} datosGasto={datosGasto} />
         ))
       )}
 
@@ -373,4 +384,29 @@ async function VistaPorPersona({
       )}
     </div>
   );
+}
+
+// «+ Gasto aquí» abre el formulario de gasto ahí mismo: lo que necesita se
+// carga una vez para todas las obras (mismos datos que Proyecto → Gastos).
+async function cargarDatosGasto(
+  usuario: Awaited<ReturnType<typeof requireSession>>,
+  semana: { id: string; numero: number; anio: number }
+): Promise<DatosGastoHoja> {
+  const [beneficiarios, beneficiarioVinculado, corte, obrasPrestamistas] = await Promise.all([
+    listarBeneficiariosParaGasto(usuario),
+    obtenerBeneficiarioVinculado(usuario),
+    vistaPreviaCorteGastos(usuario.empresa!.id),
+    listarObrasPrestamistas(usuario),
+  ]);
+  return {
+    semanaId: semana.id,
+    semana: { numero: semana.numero, anio: semana.anio },
+    beneficiarios,
+    beneficiarioVinculado,
+    obrasPrestamistas,
+    verPrivado: puedeVerInformacionPrivada(usuario),
+    pagadorFijo: capturaSoloGastosPropios(usuario),
+    corte: corte.corte,
+    puedeFueraDeCorte: puedeRegistrarGastoFueraDeCorte(usuario),
+  };
 }
