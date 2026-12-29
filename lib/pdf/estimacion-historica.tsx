@@ -75,6 +75,10 @@ const styles = StyleSheet.create({
   colDescripcionAngosta: { flex: 2.6 },
   colUnidad: { flex: 1, textAlign: "center" },
   colCantidad: { flex: 1, textAlign: "right" },
+  // Acumulado del concepto debajo de la cantidad de la semana (no cabe otra
+  // columna en la hoja).
+  celdaCantidad: { flex: 1, alignItems: "flex-end" },
+  acumulado: { fontSize: 7, color: "#6b7280", marginTop: 1 },
   colPU: { flex: 1, textAlign: "right" },
   colImporte: { flex: 1, textAlign: "right" },
   filaTotal: {
@@ -330,7 +334,10 @@ function PaginaEstimacionSemanal({ datos }: { datos: DatosDocumentoEstimacion })
             <View style={styles.tablaFila} key={i}>
               <Text style={colDescripcion}>{f.descripcionConcepto}</Text>
               <Text style={styles.colUnidad}>{f.unidad}</Text>
-              <Text style={styles.colCantidad}>{formatCantidad(f.cantidadEstaSemana)}</Text>
+              <View style={styles.celdaCantidad}>
+                <Text>{formatCantidad(f.cantidadEstaSemana)}</Text>
+                <Text style={styles.acumulado}>Acum. {formatCantidad(f.cantidadAcumulada)}</Text>
+              </View>
               <Text style={styles.colPU}>{formatMoney(f.precioUnitario)}</Text>
               <Text style={styles.colImporte}>{formatMoney(d.importe)}</Text>
               <Text style={styles.colImporte}>

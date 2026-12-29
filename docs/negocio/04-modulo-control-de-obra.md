@@ -1141,6 +1141,9 @@ Sí es obligatorio conservar toda la información funcional necesaria.
 - Conceptos y Gastos de obra / Materiales con las mismas columnas: Unidad,
   Cantidad, P.U., Importe, Adm. (con su %) y Total. En Precio Alzado la
   columna se rotula Util.
+- En cada concepto, debajo de la cantidad de la semana va en chico el
+  acumulado del concepto («Acum. 12.75»), como en los recibos; no cabe otra
+  columna. Cada capa muestra su propio acumulado.
 - El % va en el encabezado; si una semana tuviera conceptos con % distintos
   (override por concepto), se muestra en cada renglón.
 - La Adm. de gastos se reparte por línea en proporción a su importe; la suma
