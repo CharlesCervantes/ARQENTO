@@ -17,6 +17,7 @@ import { CeldaEstado, VerGastosReposicion } from "./obra-card";
 import { CeldaRecibo } from "./celda-recibo";
 import { VerConcepto } from "./ver-concepto";
 import { BotonPrestamosObra } from "@/components/prestamos/boton-prestamos-obra";
+import { BotonGastoObra, type DatosGastoHoja } from "./boton-gasto-obra";
 
 // Una obra del Reporte General en dos semanas (rediseño tipo Excel, diciembre
 // 2026). Cerrada por default: el resumen dice cuánto salió cada semana, lo
@@ -264,6 +265,7 @@ export function HojaObraView({
   permisos,
   privado,
   verPrestamos,
+  datosGasto = null,
 }: {
   hoja: HojaObra;
   semanas: Par<SemanaHoja>;
@@ -271,6 +273,8 @@ export function HojaObraView({
   permisos: PermisosHoja;
   privado: boolean;
   verPrestamos: boolean;
+  // Sin permiso de capturar gastos (null), «+ Gasto aquí» no aparece.
+  datosGasto?: DatosGastoHoja | null;
 }) {
   const actual: 0 | 1 | null = semanas[1].esActual ? 1 : semanas[0].esActual ? 0 : null;
   const proyectoId = hoja.proyecto.id;
@@ -323,9 +327,7 @@ export function HojaObraView({
 
       <div className="border-t border-[#ebe7df]">
         <div className="flex flex-wrap items-start gap-2 px-4 py-3">
-          <Link href={`/control-de-obra/${proyectoId}/ejecucion/gastos`} className={BOTON_BARRA}>
-            + Gasto aquí
-          </Link>
+          {datosGasto && <BotonGastoObra proyectoId={proyectoId} obraNombre={hoja.proyecto.nombre} datos={datosGasto} className={BOTON_BARRA} />}
           <Link href={`/control-de-obra/${proyectoId}`} className={BOTON_BARRA}>
             Abrir obra
           </Link>
