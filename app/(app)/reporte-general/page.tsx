@@ -1,88 +1,68 @@
+import Link from "next/link";
 import { requireSession } from "@/lib/server/auth/dal";
-import { empresaTieneModulo, puedeGestionarRecibos, puedeLiquidarPagos, puedeVerPrestamos, puedeVerRecibosFinancieros } from "@/lib/server/permisos";
-import { resumenPrestamosSemana } from "@/lib/server/prestamos";
 import {
-  obtenerOCrearSemana,
-  formatearRangoSemana,
-  fechaAParametro,
-  parametroAFecha,
-} from "@/lib/server/semanas";
+  empresaTieneModulo,
+  puedeConfigurarVistaPrivada,
+  puedeGestionarRecibos,
+  puedeLiquidarPagos,
+  puedeVerRecibosFinancieros,
+} from "@/lib/server/permisos";
+import { obtenerPanelPrestamos } from "@/lib/server/prestamos";
+import { obtenerOCrearSemana, formatearRangoSemana, fechaAParametro, parametroAFecha } from "@/lib/server/semanas";
 import { obtenerReporteSemana } from "@/lib/server/reporte-general/queries";
+import { obtenerHojaReporte } from "@/lib/server/reporte-general/hoja";
 import { obtenerMiReporte } from "@/lib/server/reporte-general/mi-reporte";
 import { limitadoASusObras } from "@/lib/server/control-de-obra/obras-visibles";
-import { MiReporteView } from "@/components/reporte-general/mi-reporte-view";
-import {
-  obraTieneEstado,
-  obraCoincideBusqueda,
-} from "@/lib/reporte-general/estado";
-import { asegurarGastosRecurrentesGenerados } from "@/lib/server/control-de-obra/gastos-recurrentes";
-import { obtenerResumenGastosEmpresaPorCategoria } from "@/lib/server/control-de-obra/gastos";
-import { obtenerProyectoOficinaId } from "@/lib/server/control-de-obra/proyecto-oficina";
-import { ResumenSemana } from "@/components/reporte-general/resumen-semana";
-import { NavegacionSemana } from "@/components/reporte-general/navegacion-semana";
-import { FiltrosProyectos } from "@/components/reporte-general/filtros-proyectos";
-import { TablaProyectosHeader } from "@/components/reporte-general/tabla-proyectos-header";
-import { GRID_PROYECTOS, ANCHO_MINIMO_TABLA } from "@/components/reporte-general/grid-proyectos";
-import { VistaPersonas } from "@/components/reporte-general/vista-personas";
 import { estadoRecibosPersonal } from "@/lib/server/reporte-general/recibos-personal";
-import { agruparObra, agruparPorPersona, coincideTexto, desgloseObra, filasPago, importeFila, sumarDesgloses } from "@/lib/reporte-general/grupos";
+import { hoyNegocio } from "@/lib/comercializacion/fechas";
+import { agruparPorPersona } from "@/lib/reporte-general/grupos";
+import type { Par } from "@/lib/reporte-general/hoja";
+import { CATEGORIA_GASTO_LABEL, type CategoriaGasto } from "@/lib/control-de-obra/categorias-gasto";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/dinero";
-import { ObraCard } from "@/components/reporte-general/obra-card";
+import { MiReporteView } from "@/components/reporte-general/mi-reporte-view";
+import { NavegacionSemana } from "@/components/reporte-general/navegacion-semana";
+import { VistaPersonas } from "@/components/reporte-general/vista-personas";
+import { HojaObraView, etiquetaSemana } from "@/components/reporte-general/hoja-obra";
+import {
+  BOTON_HOJA,
+  BOTON_HOJA_OSCURO,
+  BotonAbrirTodas,
+  BotonRegistrarPrestamo,
+  BotonVistaPrivada,
+} from "@/components/reporte-general/acciones-hoja";
+import { PanelPrestamosView } from "@/components/prestamos/panel-prestamos";
 import { Card } from "@/components/ui/card";
-import type { EstatusPago } from "@/lib/generated/prisma/enums";
 
-const ESTADO_A_ESTATUS: Record<string, EstatusPago> = {
-  pendientes: "PENDIENTE_PAGO",
-  puente: "PAGADO_PUENTE",
-  liquidados: "LIQUIDADO",
-};
+// Reporte General (rediseño tipo Excel, diciembre 2026): dos semanas lado a
+// lado —de inicio la pasada y la actual—, obra por obra hacia abajo con sus
+// personas, gastos, préstamos, total, cobro al cliente y utilidad. Abajo, los
+// Gastos de empresa y los Préstamos entre obras (reemplaza esa pantalla).
+// «Por persona» (para liquidar y recibos de Personal) sigue disponible por
+// semana. Reglas en docs/negocio/03-reporte-general.md.
 
-export default async function ReporteGeneralPage(
-  props: PageProps<"/reporte-general">
-) {
+const DIA = 86_400_000;
+const rangoDe = (s: { numero: number; anio: number; fechaInicio: Date; fechaFin: Date }) =>
+  formatearRangoSemana(s).replace(/^Semana \d+ · /, "").replace(/ \d{4}$/, "");
+const desplazar = (fecha: Date, dias: number) => fechaAParametro(new Date(fecha.getTime() + dias * DIA));
+
+export default async function ReporteGeneralPage(props: PageProps<"/reporte-general">) {
   const usuario = await requireSession();
 
   if (!usuario.empresa) {
-    return (
-      <Card className="p-6 text-sm text-[var(--muted)]">
-        Tu cuenta no tiene una empresa asignada.
-      </Card>
-    );
+    return <Card className="p-6 text-sm text-[var(--muted)]">Tu cuenta no tiene una empresa asignada.</Card>;
   }
-
   if (!empresaTieneModulo(usuario, "reporte_general")) {
-    return (
-      <Card className="p-6 text-sm text-[var(--muted)]">
-        Tu plan no incluye el módulo de Reporte General.
-      </Card>
-    );
+    return <Card className="p-6 text-sm text-[var(--muted)]">Tu plan no incluye el módulo de Reporte General.</Card>;
   }
 
   const searchParams = await props.searchParams;
-  const fechaParam =
-    typeof searchParams.fecha === "string" ? searchParams.fecha : undefined;
-  const estadoParam =
-    typeof searchParams.estado === "string" ? searchParams.estado : "todos";
-  const qParam = typeof searchParams.q === "string" ? searchParams.q : "";
-  const vistaParam = typeof searchParams.vista === "string" ? searchParams.vista : "obra";
+  const fechaParam = typeof searchParams.fecha === "string" ? searchParams.fecha : undefined;
+  const vista = searchParams.vista === "persona" ? "persona" : "obra";
 
-  const semana = await obtenerOCrearSemana(
-    usuario.empresa.id,
-    parametroAFecha(fechaParam)
-  );
-  // Perezoso e idempotente — asegura que los gastos recurrentes de esta
-  // semana ya existan aunque nadie haya entrado antes a Gastos (Gastos
-  // transversal — recurrentes, septiembre 2026).
-  await asegurarGastosRecurrentesGenerados(usuario.empresa.id, semana.id);
-
-  const fechaAnterior = new Date(semana.fechaInicio);
-  fechaAnterior.setDate(fechaAnterior.getDate() - 7);
-  const fechaSiguiente = new Date(semana.fechaInicio);
-  fechaSiguiente.setDate(fechaSiguiente.getDate() + 7);
-
-  // Supervisor: solo lo suyo. Se resuelve antes de consultar cualquier obra.
+  // Supervisor: solo lo suyo, por semana. Se resuelve antes de consultar cualquier obra.
   if (limitadoASusObras(usuario)) {
+    const semana = await obtenerOCrearSemana(usuario.empresa.id, parametroAFecha(fechaParam));
     return (
       <div className="space-y-6">
         <div>
@@ -91,183 +71,305 @@ export default async function ReporteGeneralPage(
         </div>
         <NavegacionSemana
           etiquetaSemana={`Semana ${semana.numero}`}
-          fechaAnteriorParametro={fechaAParametro(fechaAnterior)}
-          fechaSiguienteParametro={fechaAParametro(fechaSiguiente)}
+          fechaAnteriorParametro={desplazar(semana.fechaInicio, -7)}
+          fechaSiguienteParametro={desplazar(semana.fechaInicio, 7)}
         />
         <MiReporteView reporte={await obtenerMiReporte(usuario, semana.id)} />
       </div>
     );
   }
 
-  const proyectoOficinaId = await obtenerProyectoOficinaId(usuario.empresa.id);
-  const [reporteCompleto, resumenGastosEmpresa] = await Promise.all([
-    obtenerReporteSemana(usuario.empresa.id, semana.id),
-    proyectoOficinaId
-      ? obtenerResumenGastosEmpresaPorCategoria(usuario, proyectoOficinaId, semana.id)
-      : Promise.resolve(null),
-  ]);
-
-  // El Proyecto(tipo=OFICINA) es el vehículo interno de Gastos de Empresa —
-  // nunca se pinta como una obra más (su agregación por beneficiario está
-  // incompleta a propósito: un gasto de Empresa pagado directo, sin
-  // pagador, nunca genera MovimientoSemanal — obtenerResumenGastosEmpresaPorCategoria
-  // es la fuente correcta y completa para este bloque, ver ese comentario en
-  // gastos.ts). Se excluye por completo de la lista de obras (Gastos
-  // transversal, septiembre 2026).
-  const todasLasObras = reporteCompleto.filter((o) => o.proyecto.tipo !== "OFICINA");
-
-  const totalProyectos = todasLasObras.reduce((t, o) => t + o.totalSemana, 0);
-  const pendienteDePago = todasLasObras.reduce((t, o) => t + o.pendienteSemana, 0);
-  const pendienteAnteriores = todasLasObras.reduce((t, o) => t + o.pendienteAnteriores, 0);
-  const desgloseTotal = sumarDesgloses(todasLasObras.map(desgloseObra));
-  const obrasConPagos = todasLasObras.filter((o) => o.totalSemana > 0);
-  const pagosSemana = todasLasObras.reduce(
-    (t, o) => t + filasPago(o).filter((f) => f.deSemana === null && f.estatusAprobacion === "APROBADO" && importeFila(f) > 0).length,
-    0
-  );
-  const conAnteriores = todasLasObras.filter((o) => o.pendienteAnteriores > 0);
-  const pagosAnteriores = conAnteriores.reduce((t, o) => t + agruparObra(o).anteriores.length, 0);
-  const detalleAnteriores = `${pagosAnteriores} pago${pagosAnteriores === 1 ? "" : "s"} · ${conAnteriores.map((o) => o.proyecto.nombre).join(", ")}`;
-
-  const vista = vistaParam === "persona" ? "persona" : "obra";
-  const estatusFiltro = ESTADO_A_ESTATUS[estadoParam];
-  const obrasFiltradas = todasLasObras.filter((obra) => {
-    if (qParam && !obraCoincideBusqueda(obra, qParam)) return false;
-    if (estatusFiltro && !obraTieneEstado(obra, estatusFiltro)) return false;
-    return true;
-  });
-
-  // Una obra con pagos de semanas anteriores aún sin hacer cuenta como con
-  // movimiento: se ve en la semana actual.
-  const conMovimientos = obrasFiltradas.filter((o) => o.totalSemana > 0 || o.pendienteAnteriores > 0);
-  // Los filtros de estatus solo tienen sentido sobre movimientos existentes.
-  const sinMovimientos = estatusFiltro
-    ? []
-    : obrasFiltradas.filter((o) => o.totalSemana === 0 && o.pendienteAnteriores === 0);
-  const desgloseVisible = sumarDesgloses(conMovimientos.map(desgloseObra));
-  const totalVisible = conMovimientos.reduce((t, o) => t + o.totalSemana, 0);
-  const pendienteVisible = conMovimientos.reduce((t, o) => t + o.pendienteSemana, 0);
-
-  // Vista por persona: con un filtro de estado, solo los pagos en ese estado.
-  const personas = agruparPorPersona(conMovimientos)
-    .map((p) => (estatusFiltro ? { ...p, pagos: p.pagos.filter((f) => f.estatusPago === estatusFiltro) } : p))
-    .filter((p) => p.pagos.length > 0)
-    .filter((p) => !qParam || coincideTexto(p.nombre, qParam) || p.pagos.some((f) => coincideTexto(f.obra.nombre, qParam)));
-
   const puedeLiquidar = puedeLiquidarPagos(usuario);
-  const puedeVerRecibos = puedeVerRecibosFinancieros(usuario);
-  const puedeGenerarRecibos = puedeGestionarRecibos(usuario);
-  // Préstamos entre obras (diciembre 2026): botón por obra para Director/Administrador.
-  const resumenPrestamos = puedeVerPrestamos(usuario) && vista === "obra" ? await resumenPrestamosSemana(usuario, semana.id) : null;
-  const prestamosDe = (proyectoId: string) => (resumenPrestamos ? { semanaId: semana.id, resumen: resumenPrestamos[proyectoId] } : undefined);
-  // Recibos de Personal / Administración (diciembre 2026): solo en la vista Por persona.
-  const recibosPersonal =
-    vista === "persona" && puedeVerRecibos
-      ? await estadoRecibosPersonal(
-          usuario,
-          semana.id,
-          personas.flatMap((p) => (p.beneficiarioPersonalId ? [p.beneficiarioPersonalId] : []))
-        )
-      : {};
+  const permisos = {
+    puedeLiquidar,
+    puedeVerRecibos: puedeVerRecibosFinancieros(usuario),
+    puedeGenerarRecibos: puedeGestionarRecibos(usuario),
+  };
 
+  if (vista === "persona") return <VistaPorPersona empresaId={usuario.empresa.id} fechaParam={fechaParam} usuario={usuario} permisos={permisos} />;
+
+  const hoja = await obtenerHojaReporte(usuario, fechaParam);
+  const panel = hoja.verPrestamos ? await obtenerPanelPrestamos(usuario) : null;
+  const [izq, der] = hoja.semanas;
+  const rangos: Par<string> = [rangoDe(izq), rangoDe(der)];
+  const enActual = izq.esActual || der.esActual;
+  const conMovimiento = hoja.obras.filter((o) => o.conMovimiento);
+  const sinMovimiento = hoja.obras.filter((o) => !o.conMovimiento);
+  const saldosAbiertos = panel ? panel.pares.filter((p) => p.saldo > 0.005).length : 0;
+  const togglePrivado = puedeConfigurarVistaPrivada(usuario) && (usuario.empresa.privadoHabilitado ?? false);
+  const totalSemana = (i: 0 | 1) => conMovimiento.reduce((t, o) => t + o.total[i], 0);
+
+  return (
+    <div className="space-y-4 text-[#152420]">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="flex items-center gap-2 text-[12px] font-semibold tracking-[0.06em] text-[#a97a45] uppercase">
+            <span aria-hidden="true" className="h-[7px] w-[7px] rounded-[2px] bg-[#c99a63]" />
+            {usuario.empresa.nombre}
+          </p>
+          <h1 className="text-[28px] leading-tight font-bold tracking-tight">Reporte General</h1>
+          <p className="mt-1 text-[13px] text-[#5b5f5c]">Todo lo de cada obra en una sola hoja: pagos a personas, gastos, préstamos, cobro al cliente y utilidad.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/gastos" className={BOTON_HOJA_OSCURO}>
+            + Registrar gasto
+          </Link>
+          {panel && <BotonRegistrarPrestamo opciones={panel.opciones} hoy={hoyNegocio()} />}
+          {puedeLiquidar && (
+            <Link href={`/reporte-general?vista=persona${fechaParam ? `&fecha=${fechaParam}` : ""}`} className={BOTON_HOJA}>
+              Liquidar pagos
+            </Link>
+          )}
+          <a href={`/api/reporte-general/excel${fechaParam ? `?fecha=${fechaParam}` : ""}`} className={BOTON_HOJA}>
+            Descargar Excel
+          </a>
+        </div>
+      </header>
+
+      <nav aria-label="Semanas" className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#ebe7df] bg-white px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/reporte-general?fecha=${desplazar(der.fechaInicio, -14)}`} className={BOTON_HOJA} aria-label="Retroceder 2 semanas">
+            « 2 sem.
+          </Link>
+          <Link href={`/reporte-general?fecha=${desplazar(der.fechaInicio, -7)}`} className={BOTON_HOJA} aria-label="Retroceder 1 semana">
+            ‹
+          </Link>
+          <div className="px-2 text-center">
+            <p className="text-[15px] font-bold">
+              Semana {izq.numero} y Semana {der.numero} · {der.anio}
+            </p>
+            <p className="text-[12px] text-[#5b5f5c]">
+              {rangos[0]} – {rangos[1]}
+            </p>
+          </div>
+          <Link href={`/reporte-general?fecha=${desplazar(der.fechaInicio, 7)}`} className={BOTON_HOJA} aria-label="Avanzar 1 semana">
+            ›
+          </Link>
+          <Link href={`/reporte-general?fecha=${desplazar(der.fechaInicio, 14)}`} className={BOTON_HOJA} aria-label="Avanzar 2 semanas">
+            2 sem. »
+          </Link>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-2 rounded-full bg-[#1d322c] px-3 py-1.5 text-[12px] font-bold text-white">
+            <span aria-hidden="true" className="h-[7px] w-[7px] rounded-[2px] bg-[#c99a63]" />
+            Semana actual: S{hoja.semanaActual.numero}
+          </span>
+          {!der.esActual && (
+            <Link href="/reporte-general" className={BOTON_HOJA}>
+              Ir a la semana actual
+            </Link>
+          )}
+          <BotonAbrirTodas />
+          {togglePrivado && <BotonVistaPrivada activa={hoja.privado} />}
+        </div>
+      </nav>
+
+      {!hoja.privado && (
+        <p className="rounded-[12px] border border-dashed border-[#c99a63] bg-white px-3.5 py-2.5 text-[13px] text-[#5b5f5c]">
+          Vista general: sin Estimación Privada ni gastos «solo privado»; la utilidad se calcula solo con lo General.
+        </p>
+      )}
+
+      {!enActual && (
+        <p className="text-[12px] text-[#5b5f5c]">Estás viendo semanas que no incluyen la actual.</p>
+      )}
+
+      {conMovimiento.length === 0 ? (
+        <Card className="p-6 text-sm text-[var(--muted)]">Ninguna obra tuvo movimientos en estas dos semanas.</Card>
+      ) : (
+        conMovimiento.map((o) => (
+          <HojaObraView key={o.proyecto.id} hoja={o} semanas={hoja.semanas} rangos={rangos} permisos={permisos} privado={hoja.privado} verPrestamos={hoja.verPrestamos} />
+        ))
+      )}
+
+      {conMovimiento.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#d9d2c4] bg-[#efebe3] px-4 py-3 text-[14px] font-bold">
+          <span>Total de las obras</span>
+          <span className="flex flex-wrap gap-x-6 gap-y-1 tabular-nums">
+            <span>
+              S{izq.numero} {formatMoney(totalSemana(0))}
+            </span>
+            <span className={cn(der.esActual && "text-[#1d322c]")}>
+              S{der.numero} {formatMoney(totalSemana(1))}
+            </span>
+          </span>
+        </div>
+      )}
+
+      {sinMovimiento.length > 0 && (
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-1 py-1 text-xs font-semibold tracking-wide text-[#6b706c] uppercase select-none [&::-webkit-details-marker]:hidden">
+            <svg viewBox="0 0 20 20" className="h-3 w-3 shrink-0 transition-transform duration-200 ease-out group-open:rotate-90" fill="currentColor" aria-hidden="true">
+              <path d="M7 4l6 6-6 6V4z" />
+            </svg>
+            Sin movimientos · {sinMovimiento.length} obra{sinMovimiento.length === 1 ? "" : "s"}
+          </summary>
+          <ul className="mt-2 flex flex-wrap gap-2 px-1">
+            {sinMovimiento.map((o) => (
+              <li key={o.proyecto.id}>
+                <Link href={`/control-de-obra/${o.proyecto.id}`} className="inline-flex rounded-full border border-[#ebe7df] bg-white px-3 py-1 text-[12px] hover:bg-[#f6f3ed]">
+                  {o.proyecto.nombre}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {hoja.gastosEmpresa && (
+        <details className="group overflow-hidden rounded-[14px] border border-[#ebe7df] bg-white">
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+            <div>
+              <h2 className="text-[16px] font-bold">
+                Gastos de empresa <span className="text-[12px] font-medium text-[#6b706c]">· oficina, nómina administrativa</span>
+              </h2>
+              <p className="mt-0.5 text-[12px] text-[#5b5f5c]">
+                S{izq.numero} <strong className="tabular-nums">{formatMoney(hoja.gastosEmpresa[0].total)}</strong> · S{der.numero}{" "}
+                <strong className="tabular-nums">{formatMoney(hoja.gastosEmpresa[1].total)}</strong>
+              </p>
+            </div>
+          </summary>
+          <TablaGastosEmpresa gastos={hoja.gastosEmpresa} etiquetas={[etiquetaSemana(izq, rangos[0]), etiquetaSemana(der, rangos[1])]} actual={der.esActual ? 1 : izq.esActual ? 0 : null} />
+        </details>
+      )}
+
+      {panel && (
+        <details id="prestamos" className="group overflow-hidden rounded-[14px] border border-[#ebe7df] bg-white">
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+            <div>
+              <h2 className="text-[16px] font-bold">
+                Préstamos entre obras <span className="text-[12px] font-medium text-[#6b706c]">· quién le debe a quién hoy</span>
+              </h2>
+              <p className="mt-0.5 text-[12px] text-[#5b5f5c]">Saldos, movimientos, vista por cliente y liquidaciones.</p>
+            </div>
+            <span className="rounded-full bg-[#f6e7d3] px-2 py-0.5 text-[11px] font-semibold text-[#7c4a14]">
+              {saldosAbiertos} saldo{saldosAbiertos === 1 ? "" : "s"} abierto{saldosAbiertos === 1 ? "" : "s"}
+            </span>
+          </summary>
+          <div className="border-t border-[#ebe7df] p-4">
+            <PanelPrestamosView panel={panel} hoy={hoyNegocio()} />
+          </div>
+        </details>
+      )}
+
+      <p className="flex items-center justify-center gap-2 pt-2 text-[11px] font-semibold tracking-[0.2em] text-[#a97a45]">
+        <span aria-hidden="true" className="h-[7px] w-[7px] rounded-[2px] bg-[#c99a63]" />
+        ARQENTO
+      </p>
+    </div>
+  );
+}
+
+function TablaGastosEmpresa({
+  gastos,
+  etiquetas,
+  actual,
+}: {
+  gastos: NonNullable<Awaited<ReturnType<typeof obtenerHojaReporte>>["gastosEmpresa"]>;
+  etiquetas: Par<string>;
+  actual: 0 | 1 | null;
+}) {
+  const categorias = [...new Set([...gastos[0].categorias, ...gastos[1].categorias].map((c) => c.categoria))];
+  const monto = (i: 0 | 1, cat: string) => gastos[i].categorias.find((c) => c.categoria === cat)?.monto ?? 0;
+  const celda = "border-b border-l border-[#f0ece4] px-3 py-2 text-right tabular-nums";
+  const actualCls = "bg-[#edf3ef] border-l-2 border-l-[#1d322c]";
+  return (
+    <div className="overflow-x-auto border-t border-[#ebe7df]">
+      <table className="w-full min-w-[700px] border-separate border-spacing-0 text-[13px]">
+        <thead>
+          <tr className="text-[11px] font-semibold tracking-[0.04em] uppercase">
+            <th scope="col" className="bg-[#f6f3ed] px-3 py-2 text-left text-[#5b5f5c]">Categoría</th>
+            {[0, 1].map((i) => (
+              <th key={i} scope="col" className={cn("border-l border-[#f0ece4] px-3 py-2 text-right", actual === i ? "bg-[#1d322c] text-white" : "bg-[#f6f3ed] text-[#5b5f5c]")}>
+                {etiquetas[i]}
+              </th>
+            ))}
+            <th scope="col" className="border-l border-[#f0ece4] bg-[#f6f3ed] px-3 py-2 text-right text-[#5b5f5c]">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {categorias.length === 0 && (
+            <tr>
+              <td colSpan={4} className="px-3 py-3 text-[12px] text-[#9a9d99]">Sin gastos de empresa en estas semanas.</td>
+            </tr>
+          )}
+          {categorias.map((cat) => (
+            <tr key={cat}>
+              <th scope="row" className="border-b border-[#ebe7df] px-3 py-2 text-left font-medium">
+                {CATEGORIA_GASTO_LABEL[cat as CategoriaGasto] ?? cat}
+              </th>
+              {([0, 1] as const).map((i) => (
+                <td key={i} className={cn(celda, actual === i && actualCls)}>
+                  {monto(i, cat) ? formatMoney(monto(i, cat)) : "—"}
+                </td>
+              ))}
+              <td className={celda}>{formatMoney(monto(0, cat) + monto(1, cat))}</td>
+            </tr>
+          ))}
+          <tr className="font-bold">
+            <th scope="row" className="border-t-2 border-t-[#d9d2c4] bg-[#efebe3] px-3 py-2 text-left">Total</th>
+            {([0, 1] as const).map((i) => (
+              <td key={i} className={cn(celda, "border-t-2 border-t-[#d9d2c4] bg-[#efebe3]", actual === i && actualCls)}>
+                {formatMoney(gastos[i].total)}
+              </td>
+            ))}
+            <td className={cn(celda, "border-t-2 border-t-[#d9d2c4] bg-[#efebe3]")}>{formatMoney(gastos[0].total + gastos[1].total)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// «Por persona» (una semana): todos los pagos de cada persona sumando sus
+// obras, para liquidar de corrido y generar los recibos de Personal.
+async function VistaPorPersona({
+  empresaId,
+  fechaParam,
+  usuario,
+  permisos,
+}: {
+  empresaId: string;
+  fechaParam: string | undefined;
+  usuario: Awaited<ReturnType<typeof requireSession>>;
+  permisos: { puedeLiquidar: boolean; puedeVerRecibos: boolean; puedeGenerarRecibos: boolean };
+}) {
+  const semana = await obtenerOCrearSemana(empresaId, parametroAFecha(fechaParam));
+  const reporte = (await obtenerReporteSemana(empresaId, semana.id)).filter((o) => o.proyecto.tipo !== "OFICINA");
+  const conMovimientos = reporte.filter((o) => o.totalSemana > 0 || o.pendienteAnteriores > 0);
+  const personas = agruparPorPersona(conMovimientos).filter((p) => p.pagos.length > 0);
+  const recibos = permisos.puedeVerRecibos
+    ? await estadoRecibosPersonal(usuario, semana.id, personas.flatMap((p) => (p.beneficiarioPersonalId ? [p.beneficiarioPersonalId] : [])))
+    : {};
+  const volver = `/reporte-general${fechaParam ? `?fecha=${fechaParam}` : ""}`;
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[28px] leading-tight font-bold tracking-tight text-[var(--foreground)]">Reporte General</h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">Pagos de la semana por obra: contratistas, administración y gastos</p>
+          <Link href={volver} className="text-[13px] font-semibold text-[#1d322c] hover:text-[#a97a45]">
+            ← Volver al Reporte General
+          </Link>
+          <h1 className="mt-1 text-[28px] leading-tight font-bold tracking-tight text-[var(--foreground)]">Liquidar pagos por persona</h1>
+          <p className="mt-1 text-sm text-[var(--muted)]">Todos los pagos de cada persona en la semana, sumando sus obras.</p>
         </div>
         <NavegacionSemana
           etiquetaSemana={`Semana ${semana.numero}`}
-          rango={formatearRangoSemana(semana).replace(/^Semana \d+ · /, "")}
-          fechaAnteriorParametro={fechaAParametro(fechaAnterior)}
-          fechaSiguienteParametro={fechaAParametro(fechaSiguiente)}
-          estado={estadoParam}
-          q={qParam}
-          vista={vista}
+          rango={rangoDe(semana)}
+          fechaAnteriorParametro={desplazar(semana.fechaInicio, -7)}
+          fechaSiguienteParametro={desplazar(semana.fechaInicio, 7)}
+          vista="persona"
         />
       </div>
-
-      <ResumenSemana
-        total={totalProyectos}
-        pendiente={pendienteDePago}
-        desglose={desgloseTotal}
-        obras={obrasConPagos.length}
-        pagos={pagosSemana}
-        pendienteAnteriores={pendienteAnteriores}
-        detalleAnteriores={detalleAnteriores}
-        gastosEmpresa={resumenGastosEmpresa}
-      />
-
-      <FiltrosProyectos estadoActivo={estadoParam} vistaActiva={vista} fecha={fechaParam} q={qParam} />
-
-      {todasLasObras.length === 0 ? (
-        <Card className="p-6 text-sm text-[var(--muted)]">
-          Todavía no hay obras registradas para {usuario.empresa.nombre}.
-        </Card>
-      ) : obrasFiltradas.length === 0 ? (
-        <Card className="p-6 text-sm text-[var(--muted)]">
-          Ningún proyecto coincide con el filtro o la búsqueda actual.
-        </Card>
-      ) : vista === "persona" ? (
+      {personas.length === 0 ? (
+        <Card className="p-6 text-sm text-[var(--muted)]">Nadie tiene pagos en esta semana.</Card>
+      ) : (
         <VistaPersonas
           personas={personas}
-          puedeLiquidar={puedeLiquidar}
+          puedeLiquidar={permisos.puedeLiquidar}
           semanaId={semana.id}
-          recibos={recibosPersonal}
-          puedeGenerarRecibos={puedeGenerarRecibos}
+          recibos={recibos}
+          puedeGenerarRecibos={permisos.puedeGenerarRecibos}
         />
-      ) : (
-        <div className="space-y-6">
-          {conMovimientos.length > 0 && (
-            <Card className="overflow-hidden p-0">
-              <div className="overflow-x-auto">
-                <div className={ANCHO_MINIMO_TABLA}>
-                  <TablaProyectosHeader />
-                  {conMovimientos.map((obra, i) => (
-                    <ObraCard key={obra.proyecto.id} obra={obra} index={i} puedeLiquidar={puedeLiquidar} puedeVerRecibos={puedeVerRecibos} puedeGenerarRecibos={puedeGenerarRecibos} prestamos={prestamosDe(obra.proyecto.id)} />
-                  ))}
-                  <div className={cn(GRID_PROYECTOS, "border-t border-[var(--border)] bg-black/[0.02] px-6 py-4 font-bold")}>
-                    <span className="text-sm text-[var(--foreground)]">Total semana {semana.numero}</span>
-                    <span className="text-right text-sm tabular-nums">{formatMoney(desgloseVisible.contratistas)}</span>
-                    <span className="text-right text-sm tabular-nums">{formatMoney(desgloseVisible.administracionInterna + desgloseVisible.administracionOtros)}</span>
-                    <span className="text-right text-sm tabular-nums">{formatMoney(desgloseVisible.gastos)}</span>
-                    <span className="text-right text-base tabular-nums">{formatMoney(totalVisible)}</span>
-                    <span className={cn("text-right text-sm tabular-nums", pendienteVisible > 0 && "text-red-700")}>{formatMoney(pendienteVisible)}</span>
-                    <span />
-                  </div>
-                </div>
-              </div>
-            </Card>
-          )}
-
-          {sinMovimientos.length > 0 && (
-            <details>
-              <summary className="group flex cursor-pointer list-none items-center gap-1.5 px-1 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)] select-none [&::-webkit-details-marker]:hidden">
-                <svg
-                  viewBox="0 0 20 20"
-                  className="h-3 w-3 shrink-0 transition-transform duration-200 ease-out group-open:rotate-90"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <path d="M7 4l6 6-6 6V4z" />
-                </svg>
-                Sin movimientos · {sinMovimientos.length} proyecto
-                {sinMovimientos.length === 1 ? "" : "s"}
-              </summary>
-              <Card className="mt-2 overflow-hidden p-0">
-                <div className="overflow-x-auto">
-                  <div className={ANCHO_MINIMO_TABLA}>
-                    <TablaProyectosHeader />
-                    {sinMovimientos.map((obra, i) => (
-                      <ObraCard key={obra.proyecto.id} obra={obra} index={i} puedeLiquidar={puedeLiquidar} puedeVerRecibos={puedeVerRecibos} puedeGenerarRecibos={puedeGenerarRecibos} prestamos={prestamosDe(obra.proyecto.id)} />
-                    ))}
-                  </div>
-                </div>
-              </Card>
-            </details>
-          )}
-        </div>
       )}
     </div>
   );

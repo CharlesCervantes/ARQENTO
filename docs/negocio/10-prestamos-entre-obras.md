@@ -43,7 +43,12 @@ Nada se borra: un movimiento equivocado se cancela con motivo (bitácora).
 Si un préstamo lleva administración, la administración se captura aparte
 como gasto; aquí solo va el dinero prestado.
 
-## Pantalla (/prestamos)
+## Pantalla (al final del Reporte General)
+
+Desde el 29-dic-2026 esta pantalla vive como el último bloque del Reporte
+General (ver docs/negocio/03-modulo-reporte-general.md). /prestamos redirige
+ahí y ya no sale en el menú.
+
 
 - **Posición de cada parte**: cuánto le deben o cuánto debe.
 - **Quién le debe a quién**: saldo neto por par, con **Liquidar** (puede ser

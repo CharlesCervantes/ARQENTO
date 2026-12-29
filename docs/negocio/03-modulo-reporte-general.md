@@ -340,3 +340,70 @@ No se implementa todavía, aunque el modelo de datos no lo bloquea a futuro:
 ## Solo personas con pago al abrir una obra (diciembre 2026)
 
 Al abrir una obra solo aparecen las personas, contratistas y proveedores con pago en la semana (o arrastrado de semanas anteriores). Quien está en $0 y sin pagar no se lista. Un pago ya hecho (liquidado o con fondo puente) se sigue viendo para su recibo y para poder cancelar la liquidación. Los totales no cambian. La vista «Por persona» usa el mismo criterio.
+
+## Reporte General en dos semanas, tipo Excel (diciembre 2026)
+
+Reemplaza la pantalla anterior del Reporte General y la de Préstamos entre
+obras (mockup aprobado el 29-dic-2026).
+
+**Semanas.** Se ven dos semanas lado a lado. De inicio son la pasada y la
+actual. Se avanza o retrocede de una en una (‹ ›) o de dos en dos (« 2 sem. /
+2 sem. »). «Ir a la semana actual» regresa. La semana actual va en verde
+ARQENTO, y arriba siempre dice cuál es.
+
+**Obras.** Van una debajo de otra, cerradas por default. «Abrir todas» las
+abre. El renglón de cada obra dice cuánto salió cada semana, lo pendiente de
+pago y la utilidad. Al abrirla se ve su hoja:
+
+1. **Personas que cobraron**: contratistas (cortes), administración interna,
+   supervisión, nómina y pagos manuales. Cada celda tiene su estado, Liquidar,
+   cancelar liquidación y recibo, igual que antes. Un pago pendiente de una
+   semana anterior aparece en la semana actual en su propio renglón («pendiente
+   de S…») y no suma. Si su semana ya está a la izquierda, no se repite.
+2. **Gastos**: reposiciones a personas y proveedores (con Liquidar). También
+   los gastos que **pagó la empresa** directo y los que **pagó otra obra o
+   persona** (préstamo), agrupados por quién pagó. Un gasto en revisión se ve
+   y no suma.
+3. **Préstamos** (solo Director/Administrador con el módulo): recibió préstamo
+   de, prestó a, abonó a su deuda con, le abonaron.
+4. **Total de la semana = personas + gastos** (solo lo aprobado). Los
+   préstamos **no suman**: solo dicen quién puso el dinero de un pago o gasto
+   que ya está arriba, y sumarlos lo contaría dos veces.
+5. **Cobro al cliente**: Estimación General y Estimación Privada de la semana,
+   con su folio y si está cobrada, cubierta con fondo, con cobro parcial, por
+   cobrar o en borrador.
+6. **Utilidad**, por semana:
+   - **Privada** = estimado Privado de la semana (sin IVA) − total de la
+     semana. Es la regla de Administración (29-dic-2026): todo lo que se
+     gastó esa semana contra lo que se le estimó al cliente en la privada.
+   - **General** = estimado General (sin IVA) − salidas sin los gastos «solo
+     privado».
+   - Solo sale cuando la estimación de esa semana ya está **emitida**. En
+     borrador todavía no hay importe.
+   - El resumen de la obra usa la Privada si se ve; si no, la General.
+
+**Vista general.** Sin permiso de lo privado, o con la Vista privada apagada,
+no se ve la Estimación Privada, ni los gastos «solo privado», ni la utilidad
+privada. El total de la semana tampoco los suma. El interruptor «Vista
+privada» está en el mismo reporte para quien puede usarlo (es el de Mi
+perfil).
+
+**Abajo** van **Gastos de empresa** (por categoría, las dos semanas) y
+**Préstamos entre obras** (por obra, por cliente, movimientos, registrar y
+liquidar). /prestamos lleva aquí y ya no sale en el menú. El módulo
+`control_prestamos` sigue dando el permiso.
+
+**Acciones de arriba**:
+- Registrar gasto (Gastos).
+- Registrar préstamo.
+- Liquidar pagos: la vista «Por persona» de una semana, para liquidar de
+  corrido y generar recibos de Personal.
+- Descargar Excel: CSV con la misma hoja y el mismo filtro de lo privado.
+
+Por obra: + Gasto aquí, Abrir obra y Préstamos de la semana.
+
+**Fuera de alcance por ahora**:
+- Una reposición que incluye un gasto «solo privado» se muestra completa en
+  la vista general, porque es lo que se le debe a la persona, igual que antes.
+- Las estimaciones importadas de Excel (obras migradas) no salen en «Cobro al
+  cliente».

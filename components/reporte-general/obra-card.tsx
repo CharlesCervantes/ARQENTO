@@ -261,7 +261,7 @@ function EtiquetaOrigen({ origen }: { origen: string | null }) {
 // resumen muestra el primero y cuántos más hay; al abrirlo, cada gasto con su
 // fecha e importe. Se despliega dentro de la celda (no flota): la tabla recorta
 // lo que sobresale y la reposición suele ser la última fila.
-function VerGastosReposicion({ gastos }: { gastos: ResumenReposicionFila["gastos"] }) {
+export function VerGastosReposicion({ gastos }: { gastos: ResumenReposicionFila["gastos"] }) {
   if (gastos.length === 0) return <span className="text-[var(--muted)]">—</span>;
   const resumen = gastos.length === 1 ? gastos[0].descripcion : `${gastos[0].descripcion} y ${gastos.length - 1} más`;
   return (
