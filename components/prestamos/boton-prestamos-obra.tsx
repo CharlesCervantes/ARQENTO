@@ -17,18 +17,43 @@ const PROPIO = "";
 const DIVIDIR = "__dividir";
 const centavos = (s: string | number) => Math.round(Number(s) * 100);
 
-export function BotonPrestamosObra({ proyectoId, semanaId, resumen }: { proyectoId: string; semanaId: string; resumen?: string }) {
+// claseBoton: la hoja del Reporte General lo pinta igual que sus demás botones.
+export function BotonPrestamosObra({
+  proyectoId,
+  semanaId,
+  resumen,
+  claseBoton,
+}: {
+  proyectoId: string;
+  semanaId: string;
+  resumen?: string;
+  claseBoton?: string;
+}) {
   const [abierto, setAbierto] = useState(false);
+  const boton = (
+    <button
+      type="button"
+      onClick={() => setAbierto(true)}
+      className={
+        claseBoton ??
+        "min-h-11 w-full rounded-lg border border-dashed border-[var(--brand)] bg-[var(--brand)]/[0.06] text-sm font-semibold text-[var(--brand)] transition-colors hover:bg-[var(--brand)]/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]"
+      }
+    >
+      Registrar préstamos de esta obra
+    </button>
+  );
+  if (claseBoton) {
+    return (
+      <>
+        {boton}
+        {abierto && <Dialogo proyectoId={proyectoId} semanaId={semanaId} onClose={() => setAbierto(false)} />}
+      </>
+    );
+  }
   return (
     <div className="flex flex-col gap-2">
       {resumen && <p className="text-xs font-semibold text-[var(--brand)]">{resumen}</p>}
-      <button
-        type="button"
-        onClick={() => setAbierto(true)}
-        className="min-h-11 w-full rounded-lg border border-dashed border-[var(--brand)] bg-[var(--brand)]/[0.06] text-sm font-semibold text-[var(--brand)] transition-colors hover:bg-[var(--brand)]/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]"
-      >
-        Registrar préstamos de esta obra
-      </button>
+      {boton}
       {abierto && <Dialogo proyectoId={proyectoId} semanaId={semanaId} onClose={() => setAbierto(false)} />}
     </div>
   );

@@ -42,6 +42,7 @@ export function CeldaEstado({
   fila,
   puedeLiquidar,
   proyectoId,
+  compacta = false,
 }: {
   fila: {
     estatusPago: EstatusPago | null;
@@ -53,6 +54,9 @@ export function CeldaEstado({
   };
   puedeLiquidar: boolean;
   proyectoId: string;
+  // Hoja de dos semanas: sus piezas fluyen en renglón dentro de la celda del
+  // pago (display: contents) en lugar de apilarse.
+  compacta?: boolean;
 }) {
   const enRevision = fila.administracionInterna?.enRevision ?? false;
   if (enRevision) {
@@ -77,7 +81,7 @@ export function CeldaEstado({
     reposicion.abonado > 0 &&
     reposicion.saldoPendiente > 0;
   return (
-    <div>
+    <div className={compacta ? "contents" : undefined}>
       <EstadoPagoBadge estatus={fila.estatusPago} />
       {fila.estatusPago === "LIQUIDADO" && fila.fechaPago && (
         <p className="mt-0.5 text-[11px] text-[var(--muted)]">
