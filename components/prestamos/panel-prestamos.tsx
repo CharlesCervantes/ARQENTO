@@ -569,7 +569,7 @@ function useCerrarAlTerminar(estado: EstadoFormPrestamo, onClose: () => void) {
   }
 }
 
-function ModalPrestamo({ opciones, hoy, onClose }: { opciones: OpcionParte[]; hoy: string; onClose: () => void }) {
+export function ModalPrestamo({ opciones, hoy, onClose }: { opciones: OpcionParte[]; hoy: string; onClose: () => void }) {
   const [estado, accion, enviando] = useActionState<EstadoFormPrestamo, FormData>(registrarPrestamoAction, undefined);
   useCerrarAlTerminar(estado, onClose);
   const formulario = useRef<HTMLFormElement>(null);

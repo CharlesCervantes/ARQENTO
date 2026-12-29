@@ -38,7 +38,7 @@ export default async function AppLayout({
   }
 
   const modulosVisibles = await obtenerModulosVisibles(usuario);
-  const modulos = modulosVisibles.map((m) => ({
+  const modulos = modulosVisibles.filter((m) => RUTA_MODULO[m.clave]?.enMenu !== false).map((m) => ({
     clave: m.clave,
     nombre: RUTA_MODULO[m.clave]?.label ?? m.nombre,
     href: RUTA_MODULO[m.clave]?.href ?? null,
